@@ -1,0 +1,448 @@
+// Owns one Lightweight Charts instance: the price series in the chosen style, indicator series and
+// their panes, order/position price lines and fill markers. The React component feeds it bars and
+// trading state; everything imperative about the chart lives here.
+import {
+  AreaSeries,
+  BarSeries,
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  HistogramSeries,
+  LineSeries,
+  LineStyle,
+  TickMarkType,
+  createChart,
+  createSeriesMarkers,
+  type IChartApi,
+  type IPriceLine,
+  type ISeriesApi,
+  type ISeriesMarkersPluginApi,
+  type MouseEventParams,
+  type SeriesMarker,
+  type SeriesType,
+  type Time,
+  type UTCTimestamp,
+  type WhitespaceData,
+} from "lightweight-charts";
+import type { Candle, Interval, Side } from "../../lib/types";
+import { CHART_THEME, FONT_FAMILY } from "./chart-theme";
+import { computeIndicator, indicatorDef, type IndicatorId, type IndicatorPlot } from "./indicators";
+import { isDailyOrLonger } from "./period";
+
+export type ChartType = "candles" | "hollow" | "bars" | "line" | "area";
+
+export const CHART_TYPES: { id: ChartType; label: string }[] = [
+  { id: "candles", label: "Candles" },
+  { id: "hollow", label: "Hollow candles" },
+  { id: "bars", label: "Bars (OHLC)" },
+  { id: "line", label: "Line" },
+  { id: "area", label: "Area" },
+];
+
+export function isChartType(value: unknown): value is ChartType {
+  return CHART_TYPES.some((t) => t.id === value);
+}
+
+export interface PriceLineSpec {
+  price: number;
+  color: string;
+  title: string;
+  dashed: boolean;
+}
+
+export interface FillMarkerSpec {
+  /** Fill time, unix ms. Snapped to the bar it landed in. */
+  time: number;
+  side: Side;
+  text: string;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad = (n: number) => String(n).padStart(2, "0");
+const toTime = (ms: number) => (ms / 1000) as UTCTimestamp;
+const fromTime = (time: Time) => (time as number) * 1000;
+
+interface IndicatorSeries {
+  id: IndicatorId;
+  plots: { plot: IndicatorPlot; api: ISeriesApi<"Line"> | ISeriesApi<"Histogram"> }[];
+}
+
+export class ChartController {
+  readonly chart: IChartApi;
+  private main: ISeriesApi<SeriesType>;
+  private markers: ISeriesMarkersPluginApi<Time>;
+  private bars: Candle[] = [];
+  private chartType: ChartType;
+  private precision = 2;
+  private daily = false;
+  private seriesVisible = true;
+  private indicators: IndicatorSeries[] = [];
+  private priceLineSpecs: PriceLineSpec[] = [];
+  private priceLines: IPriceLine[] = [];
+  private fillSpecs: FillMarkerSpec[] = [];
+
+  constructor(container: HTMLElement, options: { chartType: ChartType; indicators: IndicatorId[] }) {
+    this.chartType = options.chartType;
+    this.chart = createChart(container, {
+      autoSize: true,
+      layout: {
+        background: { type: ColorType.Solid, color: CHART_THEME.bg },
+        textColor: CHART_THEME.text,
+        fontFamily: FONT_FAMILY,
+        fontSize: 11,
+        panes: { separatorColor: CHART_THEME.grid, separatorHoverColor: "rgba(41, 98, 255, 0.25)" },
+      },
+      grid: {
+        vertLines: { color: CHART_THEME.grid },
+        horzLines: { color: CHART_THEME.grid },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: CHART_THEME.crosshair, labelBackgroundColor: CHART_THEME.labelBg },
+        horzLine: { color: CHART_THEME.crosshair, labelBackgroundColor: CHART_THEME.labelBg },
+      },
+      rightPriceScale: { borderColor: CHART_THEME.border },
+      timeScale: {
+        borderColor: CHART_THEME.border,
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 8,
+        tickMarkFormatter: (time: Time, type: TickMarkType) => this.formatTick(time, type),
+      },
+      localization: { timeFormatter: (time: Time) => this.formatCrosshairTime(time) },
+    });
+    this.main = this.createMainSeries();
+    this.markers = createSeriesMarkers(this.main, []);
+    this.setIndicators(options.indicators);
+  }
+
+  destroy() {
+    this.chart.remove();
+  }
+
+  // ---- Data -------------------------------------------------------------------------------
+
+  /** Replaces all bars (new pair or interval) and jumps to the latest. */
+  setBars(bars: Candle[]) {
+    this.bars = bars.slice();
+    this.applyAllData();
+    this.chart.timeScale().scrollToRealTime();
+  }
+
+  /** Adds older history in front. Bars that overlap what's loaded are dropped. */
+  prependBars(older: Candle[]) {
+    const first = this.bars[0]?.time ?? Infinity;
+    const fresh = older.filter((b) => b.time < first);
+    if (!fresh.length) return;
+    this.bars = [...fresh, ...this.bars];
+    this.applyAllData();
+  }
+
+  /** Live update of the forming bar, or a new bar after it. Older bars are ignored. */
+  updateBar(bar: Candle) {
+    const last = this.bars.at(-1);
+    if (!last || bar.time < last.time) return;
+    const appended = bar.time > last.time;
+    if (appended) this.bars.push(bar);
+    else this.bars[this.bars.length - 1] = bar;
+
+    this.updateMainPoint(bar);
+    const index = this.bars.length - 1;
+    for (const indicator of this.indicators) {
+      const plots = computeIndicator(indicator.id, this.bars);
+      indicator.plots.forEach(({ api }, i) => {
+        api.update(this.plotPoint(plots[i], index) as never);
+      });
+    }
+    if (appended) this.applyMarkers();
+  }
+
+  lastBar(): Candle | null {
+    return this.bars.at(-1) ?? null;
+  }
+
+  oldestTime(): number | null {
+    return this.bars[0]?.time ?? null;
+  }
+
+  hasBars(): boolean {
+    return this.bars.length > 0;
+  }
+
+  // ---- Appearance -------------------------------------------------------------------------
+
+  setInterval(interval: Interval) {
+    this.daily = isDailyOrLonger(interval);
+    this.chart.applyOptions({ timeScale: { timeVisible: !this.daily } });
+  }
+
+  setPrecision(precision: number) {
+    if (precision === this.precision) return;
+    this.precision = precision;
+    this.main.applyOptions({ priceFormat: this.priceFormat() });
+    for (const indicator of this.indicators) {
+      for (const { plot, api } of indicator.plots) {
+        if (!plot.volume && indicator.id !== "RSI") api.applyOptions({ priceFormat: this.priceFormat() });
+      }
+    }
+  }
+
+  setChartType(type: ChartType) {
+    if (type === this.chartType) return;
+    this.chartType = type;
+    this.markers.detach();
+    this.chart.removeSeries(this.main);
+    this.priceLines = [];
+    this.main = this.createMainSeries();
+    this.markers = createSeriesMarkers(this.main, []);
+    this.setMainData();
+    this.applyPriceLines();
+    this.applyMarkers();
+  }
+
+  setSeriesVisible(visible: boolean) {
+    this.seriesVisible = visible;
+    this.main.applyOptions({ visible });
+  }
+
+  /** Rebuilds every indicator series; sub-pane indicators get one pane each, in order. */
+  setIndicators(ids: IndicatorId[]) {
+    for (const indicator of this.indicators) {
+      for (const { api } of indicator.plots) this.chart.removeSeries(api);
+    }
+    this.indicators = [];
+
+    for (const id of ids) {
+      const def = indicatorDef(id);
+      // Empty panes are removed with their last series, so a new sub pane goes at the end.
+      const paneIndex = def.pane === "main" ? 0 : this.chart.panes().length;
+      const plots = computeIndicator(id, this.bars).map((plot) => {
+        const common = {
+          color: plot.color,
+          priceLineVisible: false,
+          lastValueVisible: plot.type === "histogram" || def.pane === "sub",
+          priceFormat: plot.volume
+            ? ({ type: "volume" } as const)
+            : id === "RSI"
+              ? ({ type: "price", precision: 2, minMove: 0.01 } as const)
+              : this.priceFormat(),
+        };
+        const api =
+          plot.type === "histogram"
+            ? this.chart.addSeries(HistogramSeries, common, paneIndex)
+            : this.chart.addSeries(
+                LineSeries,
+                { ...common, lineWidth: 1, crosshairMarkerVisible: false },
+                paneIndex,
+              );
+        for (const level of plot.levels ?? []) {
+          api.createPriceLine({
+            price: level,
+            color: CHART_THEME.text,
+            lineWidth: 1,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: false,
+            title: "",
+          });
+        }
+        return { plot, api };
+      });
+      this.indicators.push({ id, plots });
+    }
+
+    this.indicators.forEach((indicator) => this.setIndicatorData(indicator));
+    const panes = this.chart.panes();
+    panes.forEach((pane, i) => pane.setStretchFactor(i === 0 ? 3 : 1));
+  }
+
+  // ---- Trading overlays -------------------------------------------------------------------
+
+  setPriceLines(specs: PriceLineSpec[]) {
+    this.priceLineSpecs = specs;
+    for (const line of this.priceLines) this.main.removePriceLine(line);
+    this.priceLines = [];
+    this.applyPriceLines();
+  }
+
+  setFills(specs: FillMarkerSpec[]) {
+    this.fillSpecs = specs;
+    this.applyMarkers();
+  }
+
+  // ---- Events -----------------------------------------------------------------------------
+
+  /** Calls back with the bar under the crosshair, or null when the crosshair leaves the bars. */
+  onCrosshair(callback: (bar: Candle | null) => void): () => void {
+    const handler = (param: MouseEventParams<Time>) => {
+      callback(param.time === undefined ? null : this.barAt(fromTime(param.time)));
+    };
+    this.chart.subscribeCrosshairMove(handler);
+    return () => this.chart.unsubscribeCrosshairMove(handler);
+  }
+
+  /** Calls back when the user scrolls close to the oldest loaded bar. */
+  onNearOldest(callback: () => void, threshold = 30): () => void {
+    const timeScale = this.chart.timeScale();
+    const handler = (range: { from: number } | null) => {
+      if (range && this.bars.length > 0 && range.from < threshold) callback();
+    };
+    timeScale.subscribeVisibleLogicalRangeChange(handler);
+    return () => timeScale.unsubscribeVisibleLogicalRangeChange(handler);
+  }
+
+  screenshot(): string {
+    return this.chart.takeScreenshot().toDataURL("image/png");
+  }
+
+  // ---- Internals --------------------------------------------------------------------------
+
+  private priceFormat() {
+    return { type: "price" as const, precision: this.precision, minMove: 1 / 10 ** this.precision };
+  }
+
+  private createMainSeries(): ISeriesApi<SeriesType> {
+    const base = { priceFormat: this.priceFormat(), visible: this.seriesVisible };
+    const { up, down, accent } = CHART_THEME;
+    switch (this.chartType) {
+      case "candles":
+      case "hollow":
+        return this.chart.addSeries(CandlestickSeries, {
+          ...base,
+          upColor: this.chartType === "hollow" ? "rgba(0, 0, 0, 0)" : up,
+          downColor: down,
+          borderUpColor: up,
+          borderDownColor: down,
+          wickUpColor: up,
+          wickDownColor: down,
+        });
+      case "bars":
+        return this.chart.addSeries(BarSeries, { ...base, upColor: up, downColor: down });
+      case "line":
+        return this.chart.addSeries(LineSeries, { ...base, color: accent, lineWidth: 2 });
+      case "area":
+        return this.chart.addSeries(AreaSeries, {
+          ...base,
+          lineColor: accent,
+          lineWidth: 2,
+          topColor: "rgba(41, 98, 255, 0.28)",
+          bottomColor: "rgba(41, 98, 255, 0.02)",
+        });
+    }
+  }
+
+  private isOhlc() {
+    return this.chartType === "candles" || this.chartType === "hollow" || this.chartType === "bars";
+  }
+
+  private mainPoint(bar: Candle) {
+    const time = toTime(bar.time);
+    return this.isOhlc()
+      ? { time, open: bar.open, high: bar.high, low: bar.low, close: bar.close }
+      : { time, value: bar.close };
+  }
+
+  private setMainData() {
+    // The series type changes with the chart style; its data shape follows `mainPoint`.
+    this.main.setData(this.bars.map((b) => this.mainPoint(b)) as never);
+  }
+
+  private updateMainPoint(bar: Candle) {
+    this.main.update(this.mainPoint(bar) as never);
+  }
+
+  private plotPoint(plot: IndicatorPlot, index: number) {
+    const time = toTime(this.bars[index].time);
+    const value = plot.values[index];
+    if (value === null || value === undefined) return { time } satisfies WhitespaceData<Time>;
+    return plot.colors ? { time, value, color: plot.colors[index] } : { time, value };
+  }
+
+  private setIndicatorData(indicator: IndicatorSeries) {
+    const plots = computeIndicator(indicator.id, this.bars);
+    indicator.plots.forEach(({ api }, i) => {
+      api.setData(this.bars.map((_, index) => this.plotPoint(plots[i], index)) as never);
+    });
+  }
+
+  private applyAllData() {
+    this.setMainData();
+    this.indicators.forEach((indicator) => this.setIndicatorData(indicator));
+    this.applyMarkers();
+  }
+
+  private applyPriceLines() {
+    this.priceLines = this.priceLineSpecs.map((spec) =>
+      this.main.createPriceLine({
+        price: spec.price,
+        color: spec.color,
+        lineWidth: 1,
+        lineStyle: spec.dashed ? LineStyle.Dashed : LineStyle.Solid,
+        axisLabelVisible: true,
+        title: spec.title,
+      }),
+    );
+  }
+
+  /** Markers must sit on a bar's time, so each fill snaps to the bar it landed in. */
+  private applyMarkers() {
+    const markers: SeriesMarker<Time>[] = [];
+    for (const fill of this.fillSpecs) {
+      const bar = this.barAt(fill.time);
+      if (!bar) continue;
+      const buy = fill.side === "buy";
+      markers.push({
+        time: toTime(bar.time),
+        position: buy ? "belowBar" : "aboveBar",
+        shape: buy ? "arrowUp" : "arrowDown",
+        color: buy ? CHART_THEME.up : CHART_THEME.down,
+        text: fill.text,
+      });
+    }
+    markers.sort((a, b) => (a.time as number) - (b.time as number));
+    this.markers.setMarkers(markers);
+  }
+
+  /** The bar whose open time is the latest at or before `ms`. */
+  private barAt(ms: number): Candle | null {
+    const bars = this.bars;
+    if (!bars.length || ms < bars[0].time) return null;
+    let lo = 0;
+    let hi = bars.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (bars[mid].time <= ms) lo = mid;
+      else hi = mid - 1;
+    }
+    return bars[lo];
+  }
+
+  private dateParts(time: Time) {
+    const d = new Date(fromTime(time));
+    return this.daily
+      ? { y: d.getUTCFullYear(), mo: d.getUTCMonth(), day: d.getUTCDate(), h: 0, mi: 0, s: 0 }
+      : { y: d.getFullYear(), mo: d.getMonth(), day: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds() };
+  }
+
+  /** Axis labels in local time (UTC dates for daily and weekly bars). */
+  private formatTick(time: Time, type: TickMarkType): string {
+    const p = this.dateParts(time);
+    switch (type) {
+      case TickMarkType.Year:
+        return String(p.y);
+      case TickMarkType.Month:
+        return MONTHS[p.mo];
+      case TickMarkType.DayOfMonth:
+        return String(p.day);
+      case TickMarkType.Time:
+        return `${pad(p.h)}:${pad(p.mi)}`;
+      case TickMarkType.TimeWithSeconds:
+        return `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`;
+    }
+  }
+
+  private formatCrosshairTime(time: Time): string {
+    const p = this.dateParts(time);
+    const date = `${p.day} ${MONTHS[p.mo]} '${String(p.y).slice(2)}`;
+    return this.daily ? date : `${date}  ${pad(p.h)}:${pad(p.mi)}`;
+  }
+}

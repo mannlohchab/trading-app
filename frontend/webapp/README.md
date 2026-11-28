@@ -4,7 +4,20 @@ A desktop trading terminal for the TradingGurukul backend ([`../../elysia-backen
 
 The mobile app's web build (`app/`, `expo start --web`) is still the full-product web client: AI, backtests, news, community and calendar. This terminal covers trading only.
 
-**Stack:** React Router 8 in SPA mode (`ssr: false`), Tailwind 4, klinecharts 10 and Better Auth's React client.
+**Stack:** React Router 8 in SPA mode (`ssr: false`), Tailwind 4, [TradingView Lightweight Charts](https://tradingview.github.io/lightweight-charts/) 5 and Better Auth's React client.
+
+## Chart
+
+Lightweight Charts only draws series. The terminal adds the rest in `app/components/chart/`:
+
+| File | What it does |
+|---|---|
+| `TradingChart.tsx` | Loads 500 bars from `/market/candles` and pages further back as you scroll left (by `endTime`). Live bars come from the WebSocket's `candles:` topic; between candle updates, the streamed last price moves the forming bar. Also draws resting orders (dashed) and positions (solid) as price lines, and fills as markers. |
+| `chart-controller.ts` | Everything imperative about the chart: the price series in the chosen style (candles, hollow, bars, line, area), indicator series and their panes, price lines, markers and local-time axis labels. |
+| `indicators.ts` | MA 20, EMA 50, Bollinger 20/2 (on the price), and Volume, RSI 14 and MACD 12/26/9 (each in its own pane), computed in the browser. |
+| `ChartToolbar.tsx`, `ChartLegend.tsx` | Interval, style and indicator menus, snapshot and fullscreen; OHLC legend with bid/ask buttons that switch the order form's side. |
+
+The chart style and indicators are saved in `localStorage`. There are no drawing tools; Lightweight Charts has none built in. Its Apache 2.0 licence requires crediting TradingView, which the TradingView logo in the chart's corner does (`layout.attributionLogo`, on by default), so leave it on.
 
 ## How it talks to the backend
 

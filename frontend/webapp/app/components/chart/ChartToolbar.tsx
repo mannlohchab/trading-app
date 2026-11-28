@@ -1,28 +1,21 @@
-import type { CandleType } from "klinecharts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Interval } from "../../lib/types";
-import { MAIN_INDICATORS, SUB_INDICATORS } from "./indicator-catalog";
+import { CHART_TYPES, type ChartType } from "./chart-controller";
+import { INDICATORS, type IndicatorId } from "./indicators";
+import { INTERVALS } from "./period";
 
-const INTERVALS: Interval[] = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"];
-
-const CHART_TYPES: { id: CandleType; label: string }[] = [
-  { id: "candle_solid", label: "Candles" },
-  { id: "candle_stroke", label: "Hollow candles" },
-  { id: "candle_up_stroke", label: "Hollow up candles" },
-  { id: "candle_down_stroke", label: "Hollow down candles" },
-  { id: "ohlc", label: "Bars (OHLC)" },
-  { id: "area", label: "Area" },
-];
+const MAIN_INDICATORS = INDICATORS.filter((i) => i.pane === "main");
+const SUB_INDICATORS = INDICATORS.filter((i) => i.pane === "sub");
 
 type MenuId = "type" | "indicators";
 
 interface ChartToolbarProps {
   interval: Interval;
   onIntervalChange: (interval: Interval) => void;
-  chartType: CandleType;
-  onChartTypeChange: (type: CandleType) => void;
-  activeIndicators: string[];
-  onToggleIndicator: (name: string) => void;
+  chartType: ChartType;
+  onChartTypeChange: (type: ChartType) => void;
+  activeIndicators: IndicatorId[];
+  onToggleIndicator: (id: IndicatorId) => void;
   onSnapshot: () => void;
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -124,25 +117,25 @@ export function ChartToolbar({
           )}
         </button>
         {menu === "indicators" && (
-          <Menu className="max-h-[420px] w-64 overflow-y-auto">
+          <Menu className="w-64">
             <MenuTitle>On the price chart</MenuTitle>
             {MAIN_INDICATORS.map((indicator) => (
               <MenuRow
-                key={indicator.name}
+                key={indicator.id}
                 label={indicator.label}
-                hint={indicator.name}
-                checked={activeIndicators.includes(indicator.name)}
-                onClick={() => onToggleIndicator(indicator.name)}
+                hint={indicator.params ? `${indicator.id} ${indicator.params}` : indicator.id}
+                checked={activeIndicators.includes(indicator.id)}
+                onClick={() => onToggleIndicator(indicator.id)}
               />
             ))}
             <MenuTitle>In a separate pane</MenuTitle>
             {SUB_INDICATORS.map((indicator) => (
               <MenuRow
-                key={indicator.name}
+                key={indicator.id}
                 label={indicator.label}
-                hint={indicator.name}
-                checked={activeIndicators.includes(indicator.name)}
-                onClick={() => onToggleIndicator(indicator.name)}
+                hint={indicator.params ? `${indicator.id} ${indicator.params}` : indicator.id}
+                checked={activeIndicators.includes(indicator.id)}
+                onClick={() => onToggleIndicator(indicator.id)}
               />
             ))}
           </Menu>

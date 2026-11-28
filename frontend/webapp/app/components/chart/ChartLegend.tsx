@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { pairName } from "../../lib/api/market";
 import { formatUsd } from "../../lib/format";
+import { baseAsset } from "../../lib/marketAssets";
 import type { Side } from "../../lib/types";
 
 const BUY = "var(--color-ex-up)";
@@ -248,8 +249,8 @@ function WaveIcon() {
 }
 
 function CoinBadge({ symbol }: { symbol: string }) {
-  if (symbol === "BTCUSD") return <BtcLogo className="size-4 shrink-0" />;
-  const base = symbol.endsWith("USD") ? symbol.slice(0, -3) : symbol;
+  const base = baseAsset(symbol);
+  if (base === "BTC") return <BtcLogo className="size-4 shrink-0" />;
   const label = base.slice(0, 3);
   return (
     <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-ex-panel-2 text-[7px] font-bold text-chart-text">
