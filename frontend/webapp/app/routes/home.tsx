@@ -4,6 +4,7 @@ import type { Route } from "./+types/home";
 import { AuthLoading } from "../components/AuthShell";
 import { BottomPanel } from "../components/BottomPanel";
 import { OrderForm } from "../components/OrderForm";
+import { Sidebar } from "../components/Sidebar";
 import { RightDock } from "../components/RightDock";
 import { TopNav } from "../components/TopNav";
 import { TradingChart } from "../components/chart/TradingChart";
@@ -27,18 +28,23 @@ export default function Home() {
 
   return (
     <TradingStoreProvider>
-      <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-ex-bg">
-        <TopNav />
-        <div className="flex min-h-0 flex-1 gap-0">
-          <TradingChart />
-          {orderOpen && (
-            <aside className="flex w-[300px] shrink-0 flex-col border-l border-ex-border bg-ex-panel">
-              <OrderForm />
-            </aside>
-          )}
-          <RightDock orderOpen={orderOpen} onToggleOrder={() => setOrderOpen((open) => !open)} />
+      <div className="flex h-dvh min-h-0 gap-2 overflow-hidden bg-ex-bg p-2">
+        <Sidebar />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+          <TopNav />
+          <div className="flex min-h-0 flex-1 gap-2">
+            <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-ex-border">
+              <TradingChart />
+            </div>
+            {orderOpen && (
+              <aside className="flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border border-ex-border bg-ex-panel">
+                <OrderForm />
+              </aside>
+            )}
+            <RightDock orderOpen={orderOpen} onToggleOrder={() => setOrderOpen((open) => !open)} />
+          </div>
+          <BottomPanel />
         </div>
-        <BottomPanel />
       </div>
     </TradingStoreProvider>
   );

@@ -41,11 +41,11 @@
   --font-mono: "Söhne", "Sohne", "Soehne", ui-sans-serif, system-ui, sans-serif;
 
   /* Exchange chrome — TradingView dark */
-  --color-ex-bg: #000000;
-  --color-ex-panel: #000000;
-  --color-ex-panel-2: #1e222d;
-  --color-ex-border: #1e222d;
-  --color-ex-border-strong: #2a2e39;
+  --color-ex-bg: #07080b;
+  --color-ex-panel: #0d0f14;
+  --color-ex-panel-2: #171a22;
+  --color-ex-border: #1b1e27;
+  --color-ex-border-strong: #292d39;
   --color-ex-text: #d1d4dc;
   --color-ex-muted: #787b86;
   --color-ex-up: #089981;
@@ -62,9 +62,9 @@
   --color-ex-slate-muted: #787b86;
 
   /* Chart pane — near-black TradingView */
-  --color-chart-bg: #000000;
-  --color-chart-panel: #000000;
-  --color-chart-border: #1e222d;
+  --color-chart-bg: #0d0f14;
+  --color-chart-panel: #0d0f14;
+  --color-chart-border: #1b1e27;
   --color-chart-text: #d1d4dc;
   --color-chart-muted: #787b86;
 }

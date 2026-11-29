@@ -76,7 +76,7 @@ export function BottomPanel() {
     ]);
 
   return (
-    <div className="flex h-48 shrink-0 flex-col border-t border-ex-border bg-ex-panel">
+    <div className="flex h-52 shrink-0 flex-col overflow-hidden rounded-xl border border-ex-border bg-ex-panel">
       <div className="flex h-9 shrink-0 items-center gap-0 border-b border-ex-border px-1 text-xs">
         {tabs.map((t) => (
           <button

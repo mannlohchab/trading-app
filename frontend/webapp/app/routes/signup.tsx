@@ -42,11 +42,12 @@ export default function SignupPage() {
 
   return (
     <AuthShell
+      title="Create an account"
       subtitle="Create an account. You'll verify your phone number next."
       footer={
         <>
           Already have an account?{" "}
-          <Link to="/login" className="font-medium text-ex-text underline">
+          <Link to="/login" className="font-semibold text-violet-700">
             Log in
           </Link>
         </>
