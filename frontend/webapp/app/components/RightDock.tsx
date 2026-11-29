@@ -1,6 +1,8 @@
 interface RightDockProps {
   orderOpen: boolean;
   onToggleOrder: () => void;
+  aiOpen: boolean;
+  onToggleAi: () => void;
 }
 
 function DockButton({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
@@ -19,10 +21,11 @@ function DockButton({ active, label, onClick }: { active: boolean; label: string
   );
 }
 
-export function RightDock({ orderOpen, onToggleOrder }: RightDockProps) {
+export function RightDock({ orderOpen, onToggleOrder, aiOpen, onToggleAi }: RightDockProps) {
   return (
     <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-l border-ex-border bg-ex-panel p-1.5">
       <DockButton active={orderOpen} label="Trade" onClick={onToggleOrder} />
+      <DockButton active={aiOpen} label="AI" onClick={onToggleAi} />
     </div>
   );
 }

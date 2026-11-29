@@ -19,13 +19,15 @@ import {
   BarCountdown,
   ChartFooter,
   DrawingRail,
+  DrawingToolbar,
   rangeSpanMs,
-  type DrawingTool,
   type RangePreset,
 } from "./ChartChrome";
 import { CHART_THEME } from "./chart-theme";
 import { ChartLegend, type OhlcSnapshot } from "./ChartLegend";
 import { ChartToolbar } from "./ChartToolbar";
+import { loadDrawings, registerLiveChart, saveDrawings } from "./drawing-store";
+import { toolDef, type Drawing, type DrawingKind } from "./drawings";
 import { DEFAULT_INDICATORS, isIndicatorId, type IndicatorId } from "./indicators";
 import { intervalMs } from "./period";
 
@@ -40,18 +42,6 @@ function barsForRange(range: RangePreset): number {
   if (span === null) return MAX_PAGE;
   const bar = intervalMs(range.interval) ?? WEEK_MS;
   return Math.min(MAX_PAGE, Math.max(PAGE_SIZE, Math.ceil(span / bar) + 10));
-}
-
-const drawingsKey = (symbol: string) => `terminal.hlines.${symbol}`;
-
-function savedDrawings(symbol: string): number[] {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(drawingsKey(symbol)) ?? "null");
-    if (Array.isArray(saved)) return saved.filter((p): p is number => typeof p === "number" && p > 0);
-  } catch {
-    // No saved drawings.
-  }
-  return [];
 }
 
 const CHART_TYPE_KEY = "terminal.chartType";
@@ -103,12 +93,14 @@ export function TradingChart() {
   const [seriesVisible, setSeriesVisible] = useState(true);
   /** Bumped when indicator series change, so the legend re-reads their values. */
   const [legendTick, setLegendTick] = useState(0);
-  const [tool, setTool] = useState<DrawingTool>("cursor");
-  const toolRef = useRef(tool);
-  toolRef.current = tool;
+  const [tool, setTool] = useState<DrawingKind | null>(null);
   const [magnet, setMagnet] = useState(false);
-  const [drawings, setDrawings] = useState<number[]>([]);
+  const [drawingCount, setDrawingCount] = useState(0);
   const [drawingsVisible, setDrawingsVisible] = useState(true);
+  /** A copy of the selected drawing, for the colour / delete toolbar. */
+  const [selectedDrawing, setSelectedDrawing] = useState<Drawing | null>(null);
+  const symbolRef = useRef(symbol);
+  symbolRef.current = symbol;
   const [scaleMode, setScaleMode] = useState<ScaleMode>("normal");
   const [autoScale, setAutoScale] = useState(true);
   /** A range preset waiting for its interval's history to load. */
@@ -245,38 +237,51 @@ export function TradingChart() {
     controller?.setAutoScale(autoScale);
   }, [controller, autoScale]);
 
-  // Horizontal lines are kept per pair in this browser.
+  // Drawings: the layer owns them; React mirrors the count and the selection, and saves changes.
   useEffect(() => {
-    setDrawings(savedDrawings(symbol));
-    setTool("cursor");
-  }, [symbol]);
-
-  useEffect(() => {
-    controller?.setDrawings(drawings, drawingsVisible);
-  }, [controller, drawings, drawingsVisible]);
-
-  const saveDrawings = useCallback(
-    (next: number[]) => {
-      setDrawings(next);
-      window.localStorage.setItem(drawingsKey(symbol), JSON.stringify(next));
-    },
-    [symbol],
-  );
+    if (!controller) return;
+    const layer = controller.drawings;
+    const snapshot = () => {
+      const selected = layer.selected();
+      setSelectedDrawing(selected ? { ...selected } : null);
+    };
+    layer.setEvents({
+      onChange: (list) => {
+        setDrawingCount(list.length);
+        snapshot();
+        saveDrawings(symbolRef.current, list);
+      },
+      onSelect: snapshot,
+      onToolDone: () => setTool(null),
+    });
+    // Drawings from other panels (the AI assistant's levels) for the pair on screen.
+    const unregister = registerLiveChart((pair, drawings) => {
+      if (pair !== symbolRef.current) return false;
+      layer.add(drawings);
+      setDrawingsVisible(true);
+      return true;
+    });
+    return () => {
+      unregister();
+      layer.setEvents({});
+    };
+  }, [controller]);
 
   useEffect(() => {
     if (!controller) return;
-    return controller.onPriceClick((price) => {
-      if (toolRef.current !== "hline") return;
-      const rounded = Number(price.toFixed(pricePrecision));
-      setDrawings((current) => {
-        const next = [...current, rounded];
-        window.localStorage.setItem(drawingsKey(symbol), JSON.stringify(next));
-        return next;
-      });
-      setDrawingsVisible(true);
-      setTool("cursor");
-    });
-  }, [controller, pricePrecision, symbol]);
+    const list = loadDrawings(symbol);
+    controller.drawings.setDrawings(list);
+    setDrawingCount(list.length);
+    setTool(null);
+  }, [controller, symbol]);
+
+  useEffect(() => {
+    controller?.drawings.setTool(tool);
+  }, [controller, tool]);
+
+  useEffect(() => {
+    controller?.drawings.setVisible(drawingsVisible);
+  }, [controller, drawingsVisible]);
 
   const onRange = useCallback(
     (range: RangePreset) => {
@@ -402,10 +407,10 @@ export function TradingChart() {
             onToggleMagnet={() => setMagnet((on) => !on)}
             drawingsVisible={drawingsVisible}
             onToggleDrawingsVisible={() => setDrawingsVisible((v) => !v)}
-            drawingCount={drawings.length}
-            onClearDrawings={() => saveDrawings([])}
+            drawingCount={drawingCount}
+            onClearDrawings={() => controller?.drawings.clear()}
           />
-          <div className={`relative min-h-0 min-w-0 flex-1 bg-chart-panel ${tool === "hline" ? "cursor-crosshair" : ""}`}>
+          <div className="relative min-h-0 min-w-0 flex-1 bg-chart-panel">
             <ChartLegend
               symbol={ticker.symbol}
               interval={interval}
@@ -425,10 +430,17 @@ export function TradingChart() {
             />
             <div ref={containerRef} className="absolute inset-0 bg-chart-panel" />
             <BarCountdown controller={controller} interval={interval} />
-            {tool === "hline" && (
-              <div className="pointer-events-none absolute bottom-10 left-1/2 z-10 -translate-x-1/2 rounded bg-chart-hover px-3 py-1 text-body text-chart-text shadow">
-                Click the chart to place a horizontal line
+            {tool && (
+              <div className="pointer-events-none absolute bottom-10 left-1/2 z-10 -translate-x-1/2 rounded-md bg-chart-hover px-3 py-1.5 text-body text-chart-text shadow-lg">
+                {toolDef(tool).label}: click {toolDef(tool).points === 1 ? "the chart to place it" : `${toolDef(tool).points} points on the chart`} · Esc to cancel
               </div>
+            )}
+            {selectedDrawing && !tool && (
+              <DrawingToolbar
+                drawing={selectedDrawing}
+                onColor={(color) => controller?.drawings.setColor(selectedDrawing.id, color)}
+                onDelete={() => controller?.drawings.remove(selectedDrawing.id)}
+              />
             )}
             {loading && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-body text-chart-muted">
