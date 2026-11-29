@@ -4,6 +4,7 @@ import { pairName } from "../lib/api/market";
 import { displayName, useAuth } from "../lib/auth";
 import { formatCompact, formatPct, formatUsd } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
+import { Logo } from "./Logo";
 import { MarketPicker } from "./MarketPicker";
 
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
@@ -30,7 +31,7 @@ export function TopNav() {
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-6 border-b border-ex-border bg-ex-panel px-4">
-      <span className="text-price font-bold tracking-tight text-ex-text">ZRS</span>
+      <Logo className="size-8 shrink-0 text-white" />
 
       {/* Pair + 24h stats */}
       <button
