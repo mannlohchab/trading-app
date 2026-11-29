@@ -1,11 +1,11 @@
 /** Dark chart palette. Keep in sync with the chart and ex-* tokens in app.css. */
 export const CHART_THEME = {
-  bg: "#0d0f14",
-  grid: "#161922",
-  border: "#1b1e27",
+  bg: "#000000",
+  grid: "#1e222d",
+  border: "#1e222d",
   text: "#787b86",
   crosshair: "#787b86",
-  labelBg: "#171a22",
+  labelBg: "#1e222d",
   up: "#089981",
   down: "#f23645",
   accent: "#2962ff",

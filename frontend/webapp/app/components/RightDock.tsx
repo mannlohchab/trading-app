@@ -21,7 +21,7 @@ function DockButton({ active, label, onClick }: { active: boolean; label: string
 
 export function RightDock({ orderOpen, onToggleOrder }: RightDockProps) {
   return (
-    <div className="flex w-9 shrink-0 flex-col items-center gap-1 rounded-xl border border-ex-border bg-ex-panel p-1">
+    <div className="flex w-9 shrink-0 flex-col items-center gap-1 border-l border-ex-border bg-ex-panel p-1">
       <DockButton active={orderOpen} label="Trade" onClick={onToggleOrder} />
     </div>
   );

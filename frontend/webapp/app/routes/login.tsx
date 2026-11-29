@@ -42,18 +42,17 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      title="Log in"
-      subtitle="Welcome back! Please enter your details."
+      subtitle="Log in to the paper trading terminal"
       footer={
         <>
           No account?{" "}
-          <Link to="/signup">
+          <Link to="/signup" className="font-medium text-ex-text underline">
             Sign up
           </Link>
         </>
       }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+      <form onSubmit={onSubmit} className="flex flex-col gap-3">
         <AuthField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <AuthField
           label="Password"

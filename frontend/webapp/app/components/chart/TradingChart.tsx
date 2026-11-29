@@ -267,7 +267,7 @@ export function TradingChart() {
   }, [controller, interval, symbol]);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-chart-bg">
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden border-r border-ex-border bg-chart-bg">
       <div ref={panelRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-chart-panel">
         <ChartToolbar
           interval={interval}

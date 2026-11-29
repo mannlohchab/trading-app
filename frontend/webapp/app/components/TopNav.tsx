@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { pairName } from "../lib/api/market";
+import { displayName, useAuth } from "../lib/auth";
 import { formatCompact, formatPct, formatUsd } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
 import { MarketPicker } from "./MarketPicker";
@@ -15,13 +17,22 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 
 export function TopNav() {
   const { symbol, ticker, live, pricePrecision, account } = useTradingStore();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [marketsOpen, setMarketsOpen] = useState(false);
   const up = ticker.changePct24h >= 0;
   const hasQuote = ticker.symbol === symbol && ticker.last > 0;
 
+  const onLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
+
   return (
-    <header className="flex h-14 shrink-0 items-center gap-4 rounded-xl border border-ex-border bg-ex-panel px-3">
-            {/* Pair + 24h stats */}
+    <header className="flex h-12 shrink-0 items-center gap-4 border-b border-ex-border bg-ex-panel px-3">
+      <span className="text-[15px] font-bold tracking-tight text-ex-text">ZRS</span>
+
+      {/* Pair + 24h stats */}
       <button
         type="button"
         onClick={() => setMarketsOpen(true)}
@@ -70,6 +81,18 @@ export function TopNav() {
             Paper USDT <span className="text-ex-text">{formatUsd(account.available, 2)}</span>
           </div>
         )}
+        {user && (
+          <span className="hidden max-w-[180px] truncate text-[12px] text-ex-muted md:inline" title={user.email}>
+            {displayName(user)}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => void onLogout()}
+          className="rounded border border-ex-border px-3 py-1.5 text-[12px] font-medium text-ex-text hover:bg-ex-panel-2"
+        >
+          Log Out
+        </button>
       </div>
       <MarketPicker open={marketsOpen} onClose={() => setMarketsOpen(false)} />
     </header>

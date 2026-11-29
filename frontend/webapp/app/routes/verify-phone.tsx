@@ -66,10 +66,9 @@ export default function VerifyPhonePage() {
 
   return (
     <AuthShell
-      title="Verify your phone"
       subtitle={sentTo ? `Enter the code we sent to ${sentTo}` : "Verify your phone number to start trading"}
       footer={
-        <button type="button" onClick={() => void logout()} className="font-semibold text-violet-700">
+        <button type="button" onClick={() => void logout()} className="font-medium text-ex-text underline">
           Use a different account
         </button>
       }
@@ -105,11 +104,11 @@ export default function VerifyPhonePage() {
           pendingLabel={sentTo ? "Verifying…" : "Sending…"}
         />
         {sentTo && (
-          <div className="flex justify-between text-[13px] text-slate-500">
-            <button type="button" className="hover:text-slate-900" onClick={() => { setSentTo(null); setError(null); }}>
+          <div className="flex justify-between text-[12px] text-ex-muted">
+            <button type="button" className="hover:text-ex-text" onClick={() => { setSentTo(null); setError(null); }}>
               Change number
             </button>
-            <button type="button" className="hover:text-slate-900" disabled={pending} onClick={() => { setError(null); void onSend(); }}>
+            <button type="button" className="hover:text-ex-text" disabled={pending} onClick={() => { setError(null); void onSend(); }}>
               Resend code
             </button>
           </div>
