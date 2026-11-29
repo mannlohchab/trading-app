@@ -10,7 +10,7 @@ function DockButton({ active, label, onClick }: { active: boolean; label: string
       title={label}
       aria-pressed={active}
       onClick={onClick}
-      className={`w-full rounded px-1 py-2 text-[10px] font-semibold uppercase tracking-wide [writing-mode:vertical-rl] ${
+      className={`w-full rounded-md px-1 py-3 text-label font-semibold uppercase tracking-wide [writing-mode:vertical-rl] ${
         active ? "bg-ex-panel-2 text-ex-text" : "text-ex-muted hover:text-ex-text"
       }`}
     >
@@ -21,7 +21,7 @@ function DockButton({ active, label, onClick }: { active: boolean; label: string
 
 export function RightDock({ orderOpen, onToggleOrder }: RightDockProps) {
   return (
-    <div className="flex w-9 shrink-0 flex-col items-center gap-1 border-l border-ex-border bg-ex-panel p-1">
+    <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-l border-ex-border bg-ex-panel p-1.5">
       <DockButton active={orderOpen} label="Trade" onClick={onToggleOrder} />
     </div>
   );

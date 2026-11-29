@@ -426,12 +426,12 @@ export function TradingChart() {
             <div ref={containerRef} className="absolute inset-0 bg-chart-panel" />
             <BarCountdown controller={controller} interval={interval} />
             {tool === "hline" && (
-              <div className="pointer-events-none absolute bottom-10 left-1/2 z-10 -translate-x-1/2 rounded bg-chart-hover px-3 py-1 text-[12px] text-chart-text shadow">
+              <div className="pointer-events-none absolute bottom-10 left-1/2 z-10 -translate-x-1/2 rounded bg-chart-hover px-3 py-1 text-body text-chart-text shadow">
                 Click the chart to place a horizontal line
               </div>
             )}
             {loading && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-xs text-chart-muted">
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-body text-chart-muted">
                 Loading chart…
               </div>
             )}

@@ -107,7 +107,7 @@ export class ChartController {
         background: { type: ColorType.Solid, color: CHART_THEME.bg },
         textColor: CHART_THEME.text,
         fontFamily: FONT_FAMILY,
-        fontSize: 11,
+        fontSize: 12,
         panes: { separatorColor: CHART_THEME.grid, separatorHoverColor: "rgba(41, 98, 255, 0.25)" },
       },
       grid: {

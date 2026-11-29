@@ -8,9 +8,9 @@ import { MarketPicker } from "./MarketPicker";
 
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col leading-tight">
-      <span className="text-[10px] text-ex-muted">{label}</span>
-      <span className="font-mono text-[12px] text-ex-text">{children}</span>
+    <div className="flex flex-col gap-0.5 leading-tight">
+      <span className="text-label text-ex-muted">{label}</span>
+      <span className="font-mono text-body text-ex-text">{children}</span>
     </div>
   );
 }
@@ -29,28 +29,28 @@ export function TopNav() {
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-4 border-b border-ex-border bg-ex-panel px-3">
-      <span className="text-[15px] font-bold tracking-tight text-ex-text">ZRS</span>
+    <header className="flex h-14 shrink-0 items-center gap-6 border-b border-ex-border bg-ex-panel px-4">
+      <span className="text-price font-bold tracking-tight text-ex-text">ZRS</span>
 
       {/* Pair + 24h stats */}
       <button
         type="button"
         onClick={() => setMarketsOpen(true)}
-        className="flex items-center gap-2 rounded px-2 py-1 hover:bg-ex-panel-2"
+        className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-ex-panel-2"
         title="Change market"
       >
         <span className="flex flex-col items-start leading-tight">
-          <span className="text-[14px] font-semibold text-ex-text">{symbol}</span>
-          <span className="text-[10px] text-ex-muted">{pairName(symbol)}</span>
+          <span className="text-[15px] font-semibold text-ex-text">{symbol}</span>
+          <span className="text-label text-ex-muted">{pairName(symbol)}</span>
         </span>
         <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" className="text-ex-muted">
           <path d="M7 10l5 5 5-5z" />
         </svg>
       </button>
 
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-7">
         <div className="flex items-center gap-1.5">
-          <span className={`font-mono text-[16px] font-semibold ${up ? "text-ex-up" : "text-ex-down"}`}>
+          <span className={`font-mono text-price font-semibold ${up ? "text-ex-up" : "text-ex-down"}`}>
             {hasQuote ? formatUsd(ticker.last, pricePrecision) : "—"}
           </span>
           <span
@@ -59,7 +59,7 @@ export function TopNav() {
           />
         </div>
         {hasQuote && (
-          <div className="hidden items-center gap-5 md:flex">
+          <div className="hidden items-center gap-7 md:flex">
             <Stat label="24h change">
               <span className={up ? "text-ex-up" : "text-ex-down"}>
                 {ticker.change24h >= 0 ? "+" : ""}
@@ -75,21 +75,21 @@ export function TopNav() {
         )}
       </div>
 
-      <div className="ml-auto flex items-center gap-3 text-xs">
+      <div className="ml-auto flex items-center gap-4 text-body">
         {account && (
-          <div className="hidden font-mono text-[11px] text-ex-muted sm:block">
+          <div className="hidden font-mono text-body text-ex-muted sm:block">
             Paper USDT <span className="text-ex-text">{formatUsd(account.available, 2)}</span>
           </div>
         )}
         {user && (
-          <span className="hidden max-w-[180px] truncate text-[12px] text-ex-muted md:inline" title={user.email}>
+          <span className="hidden max-w-[180px] truncate text-body text-ex-muted md:inline" title={user.email}>
             {displayName(user)}
           </span>
         )}
         <button
           type="button"
           onClick={() => void onLogout()}
-          className="rounded border border-ex-border px-3 py-1.5 text-[12px] font-medium text-ex-text hover:bg-ex-panel-2"
+          className="rounded-md border border-ex-border-strong px-3.5 py-1.5 text-body font-medium text-ex-text hover:bg-ex-panel-2"
         >
           Log Out
         </button>

@@ -60,13 +60,13 @@ export function ChartToolbar({
   return (
     <div
       ref={barRef}
-      className="relative z-20 flex h-10 shrink-0 items-center gap-1 border-b border-chart-border bg-chart-panel px-2 text-[13px] text-chart-text"
+      className="relative z-20 flex h-11 shrink-0 items-center gap-1.5 border-b border-chart-border bg-chart-panel px-3 text-control text-chart-text"
     >
       <button
         type="button"
         onClick={() => setPickerOpen(true)}
         title="Symbol search"
-        className="flex h-7 w-32 items-center gap-2 rounded-md bg-chart-hover px-2.5 text-left hover:brightness-125"
+        className="flex h-8 w-36 items-center gap-2 rounded-md bg-chart-hover px-3 text-left hover:brightness-125"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-chart-muted">
           <circle cx="11" cy="11" r="7" />
@@ -93,7 +93,7 @@ export function ChartToolbar({
             type="button"
             title="More intervals"
             onClick={() => toggleMenu("intervals")}
-            className="flex h-7 w-5 items-center justify-center rounded text-chart-muted hover:bg-chart-hover hover:text-chart-text"
+            className="flex h-8 w-6 items-center justify-center rounded text-chart-muted hover:bg-chart-hover hover:text-chart-text"
           >
             <Caret />
           </button>
@@ -144,7 +144,7 @@ export function ChartToolbar({
         <button
           type="button"
           onClick={() => toggleMenu("indicators")}
-          className={`flex h-7 items-center gap-1.5 rounded px-2 font-semibold ${
+          className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 font-semibold ${
             menu === "indicators" ? "bg-chart-hover text-chart-text" : "text-chart-text hover:bg-chart-hover"
           }`}
         >
@@ -205,7 +205,7 @@ function IntervalBtn({ active, onClick, children }: { active: boolean; onClick: 
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`h-7 rounded px-2 font-semibold transition-colors ${
+      className={`h-8 min-w-8 rounded-md px-2 font-semibold transition-colors ${
         active ? "text-chart-accent" : "text-chart-muted hover:bg-chart-hover hover:text-chart-text"
       }`}
     >
@@ -226,7 +226,7 @@ function Menu({ className = "w-56", children }: { className?: string; children: 
 
 function MenuTitle({ children }: { children: ReactNode }) {
   return (
-    <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-chart-muted">{children}</div>
+    <div className="px-3 pb-1 pt-1.5 text-micro font-semibold uppercase tracking-wide text-chart-muted">{children}</div>
   );
 }
 
@@ -246,19 +246,19 @@ function MenuRow({
       type="button"
       onClick={onClick}
       aria-pressed={checked}
-      className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs ${
+      className={`flex w-full items-center gap-2 px-3 py-2 text-left text-body ${
         checked ? "bg-chart-hover text-chart-text" : "text-chart-muted hover:bg-chart-hover hover:text-chart-text"
       }`}
     >
       <span className="w-3 shrink-0 text-chart-accent">{checked ? "✓" : ""}</span>
       <span className="flex-1">{label}</span>
-      {hint && <span className="font-mono text-[10px] opacity-60">{hint}</span>}
+      {hint && <span className="font-mono text-micro opacity-60">{hint}</span>}
     </button>
   );
 }
 
 function Sep() {
-  return <div className="mx-1 h-5 w-px bg-chart-border" />;
+  return <div className="mx-1.5 h-6 w-px bg-chart-border" />;
 }
 
 function Caret() {
@@ -286,7 +286,7 @@ function IconBtn({
       title={label}
       aria-label={label}
       onClick={onClick}
-      className={`flex h-7 w-7 items-center justify-center rounded ${
+      className={`flex size-8 items-center justify-center rounded-md ${
         active ? "bg-chart-hover text-chart-text" : "text-chart-text/80 hover:bg-chart-hover hover:text-chart-text"
       }`}
     >

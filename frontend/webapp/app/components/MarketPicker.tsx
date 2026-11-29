@@ -63,9 +63,9 @@ export function MarketPicker({ open, onClose }: { open: boolean; onClose: () => 
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search pairs, e.g. ETH or solana"
-          className="w-full border-b border-ex-border bg-ex-bg px-3 py-2.5 text-[13px] text-ex-text outline-none placeholder:text-ex-muted"
+          className="w-full border-b border-ex-border bg-ex-bg px-3 py-2.5 text-control text-ex-text outline-none placeholder:text-ex-muted"
         />
-        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-1.5 text-[11px] text-ex-muted">
+        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-1.5 text-label text-ex-muted">
           <span>Pair</span>
           <span className="text-right">Last</span>
           <span className="w-16 text-right">24h</span>
@@ -73,7 +73,7 @@ export function MarketPicker({ open, onClose }: { open: boolean; onClose: () => 
         </div>
         <ul className="max-h-[400px] overflow-y-auto">
           {rows.length === 0 && (
-            <li className="px-3 py-4 text-center text-[12px] text-ex-muted">
+            <li className="px-3 py-4 text-center text-body text-ex-muted">
               {markets.length === 0 || searching ? "Loading…" : "No matches"}
             </li>
           )}
@@ -85,14 +85,14 @@ export function MarketPicker({ open, onClose }: { open: boolean; onClose: () => 
                   setSymbol(m.market);
                   onClose();
                 }}
-                className={`grid w-full grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-2 text-left font-mono text-[12px] hover:bg-ex-panel-2 ${
+                className={`grid w-full grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-2 text-left font-mono text-body hover:bg-ex-panel-2 ${
                   m.market === symbol ? "text-ex-accent" : "text-ex-text"
                 }`}
               >
                 <span className="truncate">
                   {m.base}
                   <span className="text-ex-muted">/{m.quote}</span>
-                  <span className="ml-2 font-sans text-[11px] text-ex-muted">{m.name}</span>
+                  <span className="ml-2 font-sans text-label text-ex-muted">{m.name}</span>
                 </span>
                 <span className="text-right">{formatPrice(m.last)}</span>
                 <span className={`w-16 text-right ${m.changePct24h >= 0 ? "text-ex-up" : "text-ex-down"}`}>

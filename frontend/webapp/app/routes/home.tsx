@@ -32,7 +32,7 @@ export default function Home() {
         <div className="flex min-h-0 flex-1 gap-0">
           <TradingChart />
           {orderOpen && (
-            <aside className="flex w-[300px] shrink-0 flex-col border-l border-ex-border bg-ex-panel">
+            <aside className="flex w-[320px] shrink-0 flex-col border-l border-ex-border bg-ex-panel">
               <OrderForm />
             </aside>
           )}

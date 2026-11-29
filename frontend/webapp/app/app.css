@@ -40,12 +40,24 @@
   --font-sans: "Söhne", "Sohne", "Soehne", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Söhne", "Sohne", "Soehne", ui-sans-serif, system-ui, sans-serif;
 
-  /* Exchange chrome — TradingView dark */
-  --color-ex-bg: #000000;
-  --color-ex-panel: #000000;
-  --color-ex-panel-2: #1e222d;
-  --color-ex-border: #1e222d;
-  --color-ex-border-strong: #2a2e39;
+  /* One type scale for the whole terminal: captions, labels, body, controls, prices. */
+  --text-micro: 11px;
+  --text-micro--line-height: 14px;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
+  --text-control: 14px;
+  --text-control--line-height: 20px;
+  --text-price: 18px;
+  --text-price--line-height: 24px;
+
+  /* Exchange chrome — same navy as the chart pane */
+  --color-ex-bg: #0c0e14;
+  --color-ex-panel: #0c0e14;
+  --color-ex-panel-2: #1a1e29;
+  --color-ex-border: #1c2030;
+  --color-ex-border-strong: #2a2f3d;
   --color-ex-text: #d1d4dc;
   --color-ex-muted: #787b86;
   --color-ex-up: #089981;
@@ -80,7 +92,15 @@ body {
   margin: 0;
   color-scheme: dark;
   @apply bg-ex-bg text-ex-text font-sans antialiased;
-  font-size: 13px;
+}
+
+/* Keep the root at 16px so rem-based spacing is true to size; text starts at the body size. */
+html {
+  font-size: 16px;
+}
+
+body {
+  @apply text-body;
 }
 
 #root,

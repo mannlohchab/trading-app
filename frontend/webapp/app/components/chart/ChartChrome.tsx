@@ -31,7 +31,7 @@ export function DrawingRail({
   onClearDrawings,
 }: DrawingRailProps) {
   return (
-    <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-chart-border bg-chart-panel py-2">
+    <div className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-chart-border bg-chart-panel py-2.5">
       <RailBtn label="Crosshair" active={tool === "cursor"} onClick={() => onToolChange("cursor")}>
         <path d="M12 4v16M4 12h16" />
       </RailBtn>
@@ -86,9 +86,9 @@ function RailBtn({
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      className={`relative flex size-8 items-center justify-center rounded-md disabled:opacity-30 ${
+      className={`relative flex size-9 items-center justify-center rounded-md disabled:opacity-30 ${
         active
-          ? "bg-chart-hover text-chart-accent before:absolute before:-left-1.5 before:h-5 before:w-0.5 before:rounded-full before:bg-chart-accent"
+          ? "bg-chart-hover text-chart-accent before:absolute before:-left-1.5 before:h-6 before:w-0.5 before:rounded-full before:bg-chart-accent"
           : "text-chart-text/80 hover:bg-chart-hover hover:text-chart-text"
       }`}
     >
@@ -139,13 +139,13 @@ interface ChartFooterProps {
 
 export function ChartFooter({ onRange, scaleMode, onScaleModeChange, autoScale, onAutoScale }: ChartFooterProps) {
   return (
-    <div className="flex h-8 shrink-0 items-center gap-0.5 border-t border-chart-border bg-chart-panel px-2 text-[12px]">
+    <div className="flex h-10 shrink-0 items-center gap-1 border-t border-chart-border bg-chart-panel px-3 text-body">
       {RANGES.map((range) => (
         <button
           key={range.id}
           type="button"
           onClick={() => onRange(range)}
-          className="h-6 rounded px-2 font-medium text-chart-text/80 hover:bg-chart-hover hover:text-chart-text"
+          className="h-7 min-w-9 rounded-md px-2 font-medium text-chart-text/80 hover:bg-chart-hover hover:text-chart-text"
         >
           {range.id}
         </button>
@@ -174,7 +174,7 @@ function ScaleBtn({ active, onClick, children }: { active: boolean; onClick: () 
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`h-6 rounded px-1.5 font-medium hover:bg-chart-hover ${
+      className={`h-7 rounded-md px-2 font-medium hover:bg-chart-hover ${
         active ? "text-chart-accent" : "text-chart-text/80 hover:text-chart-text"
       }`}
     >
@@ -202,7 +202,7 @@ function Clock() {
     return () => window.clearInterval(id);
   }, []);
   return (
-    <span className="px-1 font-mono text-[11px] text-chart-text/80" suppressHydrationWarning>
+    <span className="px-1 font-mono text-body text-chart-text/80" suppressHydrationWarning>
       {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())} {utcOffsetLabel(now)}
     </span>
   );
@@ -252,7 +252,7 @@ export function BarCountdown({ controller, interval }: { controller: ChartContro
   if (!state) return null;
   return (
     <div
-      className="pointer-events-none absolute z-10 px-1.5 font-mono text-[11px] leading-[16px] text-white"
+      className="pointer-events-none absolute z-10 px-1.5 font-mono text-label leading-[18px] text-white"
       style={{
         top: state.y + 10,
         left: `calc(100% - ${state.width}px)`,

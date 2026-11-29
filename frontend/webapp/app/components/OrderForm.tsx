@@ -151,18 +151,18 @@ export function OrderForm() {
   return (
     <form onSubmit={onSubmit} className="flex h-full min-h-0 flex-col overflow-hidden bg-ex-panel">
       {/* Header */}
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-ex-border px-3">
-        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ex-panel-2 text-[8px] font-bold text-ex-text">
+      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-ex-border px-4">
+        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ex-panel-2 text-[9px] font-bold text-ex-text">
           {base.slice(0, 3)}
         </span>
-        <span className="text-[14px] font-semibold tracking-tight text-ex-text">{symbol}</span>
-        <span className="truncate text-[12px] text-ex-muted">{pairName(symbol)}</span>
-        <span className="ml-auto rounded bg-ex-panel-2 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ex-muted">
+        <span className="text-control font-semibold tracking-tight text-ex-text">{symbol}</span>
+        <span className="truncate text-body text-ex-muted">{pairName(symbol)}</span>
+        <span className="ml-auto rounded bg-ex-panel-2 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-ex-muted">
           Paper
         </span>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {/* Sell / Buy */}
         <div className="grid grid-cols-2 overflow-hidden rounded-lg">
           <button
@@ -172,8 +172,8 @@ export function OrderForm() {
               sellActive ? "bg-ex-down-dim text-ex-down" : "bg-ex-bg text-ex-text hover:bg-ex-panel-2"
             }`}
           >
-            <span className="text-[13px] font-semibold">Sell</span>
-            <span className="font-mono text-[12px] font-medium tabular-nums">
+            <span className="text-control font-semibold">Sell</span>
+            <span className="font-mono text-body font-medium tabular-nums">
               {bid > 0 ? formatUsd(bid, pricePrecision) : "—"}
             </span>
           </button>
@@ -184,15 +184,15 @@ export function OrderForm() {
               !sellActive ? "bg-ex-up-dim text-ex-up" : "bg-ex-bg text-ex-text hover:bg-ex-panel-2"
             }`}
           >
-            <span className="text-[13px] font-semibold">Buy</span>
-            <span className="font-mono text-[12px] font-medium tabular-nums">
+            <span className="text-control font-semibold">Buy</span>
+            <span className="font-mono text-body font-medium tabular-nums">
               {ask > 0 ? formatUsd(ask, pricePrecision) : "—"}
             </span>
           </button>
         </div>
 
         {/* Market / Limit / Stop */}
-        <div className="flex gap-4 border-b border-ex-border text-[13px]">
+        <div className="flex gap-4 border-b border-ex-border text-control">
           {(["market", "limit", "stop"] as const).map((t) => (
             <button
               key={t}
@@ -226,14 +226,14 @@ export function OrderForm() {
 
         {/* Size */}
         <div className="space-y-1.5">
-          <span className="text-[12px] text-ex-muted">{sizeUnit === "quote" ? `Amount (${quote})` : `Quantity (${base})`}</span>
+          <span className="text-body text-ex-muted">{sizeUnit === "quote" ? `Amount (${quote})` : `Quantity (${base})`}</span>
           <div className="flex overflow-hidden rounded-lg border border-ex-border focus-within:border-ex-border-strong">
             <input
               value={amount}
               inputMode="decimal"
               placeholder="0.00"
               onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-              className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-[14px] text-ex-text outline-none placeholder:text-ex-muted"
+              className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-control text-ex-text outline-none placeholder:text-ex-muted"
             />
             <button
               type="button"
@@ -247,7 +247,7 @@ export function OrderForm() {
                   setSizeUnit("quote");
                 }
               }}
-              className="flex items-center gap-1 border-l border-ex-border bg-ex-bg px-3 text-[12px] text-ex-text"
+              className="flex items-center gap-1 border-l border-ex-border bg-ex-bg px-3 text-body text-ex-text"
             >
               {sizeUnit === "quote" ? quote : base}
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -261,20 +261,20 @@ export function OrderForm() {
                 key={pct}
                 type="button"
                 onClick={() => fillPercent(pct)}
-                className="rounded border border-ex-border py-1 text-[11px] text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
+                className="rounded-md border border-ex-border py-1.5 text-label text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
               >
                 {pct}%
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-ex-muted">
+          <p className="text-label text-ex-muted">
             {sizeUnit === "quote" ? `≈ ${quantity || "0"} ${base}` : `≈ ${formatUsd(notional, 2)} ${quote}`}
           </p>
         </div>
 
         {/* Order info */}
         <div className="space-y-2">
-          <div className="text-[13px] font-semibold text-ex-text">Order info</div>
+          <div className="text-control font-semibold text-ex-text">Order info</div>
           <InfoRow
             label="Available"
             value={
@@ -288,23 +288,23 @@ export function OrderForm() {
           <InfoRow label={side === "buy" ? "Est. cost" : "Est. proceeds"} value={qty > 0 ? `${formatUsd(cost, 2)} ${quote}` : "—"} />
           <InfoRow label="Fee (0.1%)" value={qty > 0 ? `${formatUsd(fee, 2)} ${quote}` : "—"} />
           {orderType === "market" && side === "buy" && (
-            <p className="text-[11px] text-ex-muted">
+            <p className="text-label text-ex-muted">
               Market buys reserve a 2% price buffer; unused cash is released on fill.
             </p>
           )}
         </div>
 
-        {accountError && !account && <p className="text-[12px] text-ex-down">{accountError}</p>}
+        {accountError && !account && <p className="text-body text-ex-down">{accountError}</p>}
         {error && (
-          <p className="text-[12px] text-ex-down" role="alert">
+          <p className="text-body text-ex-down" role="alert">
             {error}
           </p>
         )}
-        {flash && <p className="text-[12px] text-ex-up">{flash}</p>}
+        {flash && <p className="text-body text-ex-up">{flash}</p>}
       </div>
 
       {/* Submit */}
-      <div className="shrink-0 border-t border-ex-border p-3">
+      <div className="shrink-0 border-t border-ex-border p-4">
         <button
           type="submit"
           disabled={submitting}
@@ -312,11 +312,11 @@ export function OrderForm() {
             sellActive ? "bg-ex-down" : "bg-ex-up"
           }`}
         >
-          <span className="text-[16px] font-bold leading-tight">
+          <span className="text-price font-bold leading-tight">
             {submitting ? "Submitting…" : sellActive ? `Sell ${base}` : `Buy ${base}`}
           </span>
           {!submitting && (
-            <span className="text-[11px] font-medium opacity-90">
+            <span className="text-label font-medium opacity-90">
               {quantity || "0"} {base} · {TYPE_LABEL[orderType].toUpperCase()}
             </span>
           )}
@@ -339,15 +339,15 @@ function PriceInput({
 }) {
   return (
     <div className="space-y-1.5">
-      <span className="text-[12px] text-ex-muted">{label}</span>
+      <span className="text-body text-ex-muted">{label}</span>
       <div className="flex overflow-hidden rounded-lg border border-ex-border focus-within:border-ex-border-strong">
         <input
           value={value}
           inputMode="decimal"
           onChange={(e) => onChange(e.target.value.replace(",", "."))}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-[14px] text-ex-text outline-none"
+          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-control text-ex-text outline-none"
         />
-        <span className="flex items-center px-3 text-[12px] text-ex-muted">{unit}</span>
+        <span className="flex items-center px-3 text-body text-ex-muted">{unit}</span>
       </div>
     </div>
   );
@@ -355,7 +355,7 @@ function PriceInput({
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between text-[12px]">
+    <div className="flex items-center justify-between text-body">
       <span className="text-ex-muted">{label}</span>
       <span className="font-mono font-semibold text-ex-text">{value}</span>
     </div>

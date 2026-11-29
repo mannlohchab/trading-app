@@ -76,26 +76,26 @@ export function BottomPanel() {
     ]);
 
   return (
-    <div className="flex h-48 shrink-0 flex-col border-t border-ex-border bg-ex-panel">
-      <div className="flex h-9 shrink-0 items-center gap-0 border-b border-ex-border px-1 text-xs">
+    <div className="flex h-56 shrink-0 flex-col border-t border-ex-border bg-ex-panel">
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-ex-border px-2 text-control">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`relative px-3 py-2 ${
+            className={`relative flex h-full items-center px-3.5 ${
               tab === t.id
-                ? "font-medium text-ex-text after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-ex-accent"
+                ? "font-medium text-ex-text after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-ex-accent"
                 : "text-ex-muted hover:text-ex-text"
             }`}
           >
             {t.label}
-            {typeof t.count === "number" && t.count > 0 ? <span className="ml-1 text-ex-accent">{t.count}</span> : null}
+            {typeof t.count === "number" && t.count > 0 ? <span className="ml-1.5 rounded bg-ex-panel-2 px-1.5 text-label text-ex-accent">{t.count}</span> : null}
           </button>
         ))}
-        {actionError && <span className="ml-3 truncate text-[11px] text-ex-down">{actionError}</span>}
+        {actionError && <span className="ml-3 truncate text-label text-ex-down">{actionError}</span>}
         {account && (
-          <div className="ml-auto hidden items-center gap-4 pr-3 font-mono text-[11px] text-ex-muted lg:flex">
+          <div className="ml-auto hidden items-center gap-6 pr-3 font-mono text-body text-ex-muted lg:flex">
             <span>
               Equity <span className="text-ex-text">{account.equity !== null ? formatUsd(account.equity, 2) : "—"}</span>
             </span>
@@ -201,15 +201,15 @@ export function BottomPanel() {
 
 function Table({ headers, rows, empty }: { headers: string[]; rows: ReactNode[][]; empty: string }) {
   if (rows.length === 0) {
-    return <div className="flex h-full items-center justify-center text-[13px] text-ex-muted">{empty}</div>;
+    return <div className="flex h-full items-center justify-center text-control text-ex-muted">{empty}</div>;
   }
 
   return (
-    <table className="w-full text-left text-xs">
-      <thead className="sticky top-0 bg-ex-panel text-[10px] text-ex-muted">
+    <table className="w-full text-left text-body">
+      <thead className="sticky top-0 bg-ex-panel text-label text-ex-muted">
         <tr>
           {headers.map((h, i) => (
-            <th key={h || `action-${i}`} className="px-3 py-2 font-normal">
+            <th key={h || `action-${i}`} className="px-4 py-2.5 font-medium">
               {h}
             </th>
           ))}
@@ -219,7 +219,7 @@ function Table({ headers, rows, empty }: { headers: string[]; rows: ReactNode[][
         {rows.map((row, i) => (
           <tr key={i} className="border-t border-ex-border/70 hover:bg-ex-panel-2">
             {row.map((cell, j) => (
-              <td key={j} className="px-3 py-1.5">
+              <td key={j} className="px-4 py-2.5">
                 {cell}
               </td>
             ))}

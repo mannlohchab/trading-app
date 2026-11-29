@@ -54,9 +54,9 @@ export function ChartLegend({
   const changePct = ohlc && ohlc.open !== 0 ? (change / ohlc.open) * 100 : 0;
 
   return (
-    <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col items-start gap-1.5 text-[12px]">
-      <div className="group pointer-events-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <span className="font-semibold text-chart-text">{pairName(symbol)}</span>
+    <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col items-start gap-2 text-body">
+      <div className="group pointer-events-auto flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <span className="text-control font-semibold text-chart-text">{pairName(symbol)}</span>
         <Dot />
         <span className="text-chart-text">{intervalLabel(interval)}</span>
         <Dot />
@@ -65,7 +65,7 @@ export function ChartLegend({
           {seriesVisible ? <EyeIcon /> : <EyeOffIcon />}
         </RowIcon>
         {ohlc && (
-          <span className="flex flex-wrap items-center gap-x-2 font-mono text-[11px]">
+          <span className="flex flex-wrap items-center gap-x-2.5 font-mono text-body">
             <Value letter="O" className={color}>{formatUsd(ohlc.open, precision)}</Value>
             <Value letter="H" className={color}>{formatUsd(ohlc.high, precision)}</Value>
             <Value letter="L" className={color}>{formatUsd(ohlc.low, precision)}</Value>
@@ -80,7 +80,7 @@ export function ChartLegend({
 
       <div className="pointer-events-auto flex items-stretch">
         <TradeBtn side="sell" price={bid} precision={precision} onClick={() => onTradeClick("sell")} />
-        <span className="flex min-w-[40px] items-center justify-center border-y border-chart-border bg-chart-bg px-1.5 font-mono text-[11px] text-chart-text">
+        <span className="flex min-w-[48px] items-center justify-center border-y border-chart-border bg-chart-bg px-2 font-mono text-body text-chart-text">
           {spread > 0 ? formatUsd(spread, precision) : "—"}
         </span>
         <TradeBtn side="buy" price={ask} precision={precision} onClick={() => onTradeClick("buy")} />
@@ -92,7 +92,7 @@ export function ChartLegend({
             type="button"
             onClick={() => setIndicatorsOpen((open) => !open)}
             title={indicatorsOpen ? "Hide indicator legend" : "Show indicator legend"}
-            className="pointer-events-auto flex h-5 items-center gap-1 rounded border border-chart-border bg-chart-bg px-1.5 text-[11px] text-chart-text hover:bg-chart-hover"
+            className="pointer-events-auto flex h-6 items-center gap-1 rounded-md border border-chart-border bg-chart-bg px-2 text-label text-chart-text hover:bg-chart-hover"
           >
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
               {indicatorsOpen ? <path d="M2.5 7.5 6 4l3.5 3.5" /> : <path d="M2.5 4.5 6 8l3.5-3.5" />}
@@ -102,7 +102,7 @@ export function ChartLegend({
 
           {indicatorsOpen &&
             indicators.map(({ def, visible, values }) => (
-              <div key={def.id} className="group pointer-events-auto flex items-center gap-1.5">
+              <div key={def.id} className="group pointer-events-auto flex items-center gap-2">
                 <span className={visible ? "text-chart-text" : "text-chart-muted"}>
                   {def.short} {def.params.replace(/,/g, "")}
                 </span>
@@ -110,7 +110,7 @@ export function ChartLegend({
                   values.map((v, i) => (
                     <span
                       key={i}
-                      className="font-mono text-[11px]"
+                      className="font-mono text-body"
                       style={{ color: v.volume ? "var(--color-chart-muted)" : v.color }}
                     >
                       {v.value === null ? "∅" : v.volume ? formatCompact(v.value) : formatUsd(v.value, def.id === "RSI" ? 2 : precision)}
@@ -161,14 +161,14 @@ function TradeBtn({
     <button
       type="button"
       onClick={onClick}
-      className={`flex min-w-[72px] flex-col items-center justify-center border px-2.5 py-0.5 leading-tight ${
+      className={`flex min-w-[88px] flex-col items-center justify-center border px-3 py-1 leading-tight ${
         buy
           ? "rounded-r border-chart-buy text-chart-buy hover:bg-chart-buy/10"
           : "rounded-l border-chart-down text-chart-down hover:bg-chart-down/10"
       }`}
     >
-      <span className="font-mono text-[13px] font-semibold">{price > 0 ? formatUsd(price, precision) : "—"}</span>
-      <span className="text-[9px] font-semibold tracking-wider">{buy ? "BUY" : "SELL"}</span>
+      <span className="font-mono text-control font-semibold">{price > 0 ? formatUsd(price, precision) : "—"}</span>
+      <span className="text-micro font-semibold tracking-wider">{buy ? "BUY" : "SELL"}</span>
     </button>
   );
 }
@@ -198,7 +198,7 @@ function RowIcon({
       title={label}
       aria-label={label}
       onClick={onClick}
-      className={`flex size-[18px] items-center justify-center rounded text-chart-muted hover:bg-chart-hover hover:text-chart-text ${
+      className={`flex size-5 items-center justify-center rounded text-chart-muted hover:bg-chart-hover hover:text-chart-text ${
         hover ? "opacity-0 group-hover:opacity-100 focus:opacity-100" : ""
       }`}
     >
