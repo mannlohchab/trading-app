@@ -1,17 +1,71 @@
 // The pieces around the chart canvas: the drawing-tool rail on the left, the range / clock / scale
 // bar along the bottom, and the bar-close countdown under the last-price label.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Interval } from "../../lib/types";
 import type { ChartController, ScaleMode } from "./chart-controller";
+import {
+  DRAWING_COLORS,
+  DRAWING_TOOLS,
+  TOOL_GROUPS,
+  toolDef,
+  type Drawing,
+  type DrawingKind,
+  type ToolGroupId,
+} from "./drawings";
 import { intervalMs } from "./period";
 
 // ---- Drawing rail -------------------------------------------------------------------------
 
-export type DrawingTool = "cursor" | "hline";
+const TOOL_ICONS: Record<DrawingKind, ReactNode> = {
+  trend: (
+    <>
+      <path d="M6.3 17.7 17.7 6.3" />
+      <circle cx="5" cy="19" r="1.8" />
+      <circle cx="19" cy="5" r="1.8" />
+    </>
+  ),
+  ray: (
+    <>
+      <path d="M6.3 17.7 21 3" />
+      <circle cx="5" cy="19" r="1.8" />
+      <circle cx="12" cy="12" r="1.8" />
+    </>
+  ),
+  extended: (
+    <>
+      <path d="M3 21 21 3" />
+      <circle cx="9" cy="15" r="1.8" />
+      <circle cx="15" cy="9" r="1.8" />
+    </>
+  ),
+  arrow: <path d="M5 19 19 5M11 5h8v8" />,
+  hline: (
+    <>
+      <path d="M3 12h18" />
+      <circle cx="12" cy="12" r="1.8" />
+    </>
+  ),
+  hray: (
+    <>
+      <path d="M7 12h14" />
+      <circle cx="5" cy="12" r="1.8" />
+    </>
+  ),
+  vline: (
+    <>
+      <path d="M12 3v18" />
+      <circle cx="12" cy="12" r="1.8" />
+    </>
+  ),
+  fib: <path d="M3 5h18M3 9.5h18M3 14h18M3 19h18M6 19 18 5" />,
+  channel: <path d="M3 14 14 3M10 21 21 10M6.5 17.5 17.5 6.5" />,
+  rect: <rect x="4" y="6" width="16" height="12" rx="1" />,
+  measure: <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />,
+};
 
 interface DrawingRailProps {
-  tool: DrawingTool;
-  onToolChange: (tool: DrawingTool) => void;
+  tool: DrawingKind | null;
+  onToolChange: (tool: DrawingKind | null) => void;
   magnet: boolean;
   onToggleMagnet: () => void;
   drawingsVisible: boolean;
@@ -30,19 +84,104 @@ export function DrawingRail({
   drawingCount,
   onClearDrawings,
 }: DrawingRailProps) {
+  // Each group's button shows (and starts) the tool last picked from it.
+  const [lastUsed, setLastUsed] = useState<Record<ToolGroupId, DrawingKind>>({
+    lines: "trend",
+    fib: "fib",
+    shapes: "rect",
+    measure: "measure",
+  });
+  const [openGroup, setOpenGroup] = useState<ToolGroupId | null>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!tool) return;
+    const group = toolDef(tool).group;
+    setLastUsed((current) => (current[group] === tool ? current : { ...current, [group]: tool }));
+  }, [tool]);
+
+  useEffect(() => {
+    if (!openGroup) return;
+    const onDown = (e: PointerEvent) => {
+      if (!railRef.current?.contains(e.target as Node)) setOpenGroup(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenGroup(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [openGroup]);
+
   return (
-    <div className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-chart-border bg-chart-panel py-2.5">
-      <RailBtn label="Crosshair" active={tool === "cursor"} onClick={() => onToolChange("cursor")}>
+    <div
+      ref={railRef}
+      className="relative z-20 flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-chart-border bg-chart-panel py-2.5"
+    >
+      <RailBtn label="Crosshair" active={tool === null} onClick={() => onToolChange(null)}>
         <path d="M12 4v16M4 12h16" />
       </RailBtn>
-      <RailBtn
-        label="Horizontal line (click the chart to place it)"
-        active={tool === "hline"}
-        onClick={() => onToolChange(tool === "hline" ? "cursor" : "hline")}
-      >
-        <path d="M3 12h18" />
-        <circle cx="12" cy="12" r="2" fill="currentColor" />
-      </RailBtn>
+
+      {TOOL_GROUPS.map((group) => {
+        const current = tool && toolDef(tool).group === group.id ? tool : lastUsed[group.id];
+        const active = tool !== null && toolDef(tool).group === group.id;
+        const tools = DRAWING_TOOLS.filter((t) => t.group === group.id);
+        return (
+          <div key={group.id} className="group/tool relative">
+            <RailBtn
+              label={toolDef(current).label}
+              active={active}
+              onClick={() => {
+                setOpenGroup(null);
+                onToolChange(active ? null : current);
+              }}
+            >
+              {TOOL_ICONS[current]}
+            </RailBtn>
+            {tools.length > 1 && (
+              <button
+                type="button"
+                aria-label={`More ${group.label.toLowerCase()}`}
+                title={group.label}
+                onClick={() => setOpenGroup((g) => (g === group.id ? null : group.id))}
+                className={`absolute -right-1 bottom-0 flex h-4 w-3 items-center justify-center rounded-sm text-chart-muted hover:bg-chart-hover hover:text-chart-text ${
+                  openGroup === group.id ? "opacity-100" : "opacity-60 group-hover/tool:opacity-100"
+                }`}
+              >
+                <svg width="6" height="6" viewBox="0 0 6 6" fill="currentColor" aria-hidden>
+                  <path d="M1 0l4 3-4 3z" />
+                </svg>
+              </button>
+            )}
+            {openGroup === group.id && (
+              <div className="absolute left-full top-0 z-30 ml-2 w-56 overflow-hidden rounded-md border border-chart-border bg-chart-panel py-1 shadow-xl shadow-black/50">
+                <div className="px-3 pb-1 pt-1.5 text-micro font-semibold uppercase tracking-wide text-chart-muted">
+                  {group.label}
+                </div>
+                {tools.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setOpenGroup(null);
+                      onToolChange(t.id);
+                    }}
+                    className={`flex w-full items-center gap-3 px-3 py-2 text-left text-body ${
+                      tool === t.id ? "bg-chart-hover text-chart-accent" : "text-chart-text hover:bg-chart-hover"
+                    }`}
+                  >
+                    <ToolIcon>{TOOL_ICONS[t.id]}</ToolIcon>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
 
       <div className="mt-auto flex flex-col items-center gap-1">
         <RailBtn label={magnet ? "Magnet on" : "Magnet off"} active={magnet} onClick={onToggleMagnet}>
@@ -62,6 +201,14 @@ export function DrawingRail({
         </RailBtn>
       </div>
     </div>
+  );
+}
+
+function ToolIcon({ children }: { children: ReactNode }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {children}
+    </svg>
   );
 }
 
@@ -92,10 +239,54 @@ function RailBtn({
           : "text-chart-text/80 hover:bg-chart-hover hover:text-chart-text"
       }`}
     >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        {children}
-      </svg>
+      <ToolIcon>{children}</ToolIcon>
     </button>
+  );
+}
+
+// ---- Selected drawing toolbar --------------------------------------------------------------
+
+export function DrawingToolbar({
+  drawing,
+  onColor,
+  onDelete,
+}: {
+  drawing: Drawing;
+  onColor: (color: string) => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1 rounded-md border border-chart-border bg-chart-panel px-2 py-1.5 shadow-xl shadow-black/40">
+      <span className="flex items-center gap-1.5 pr-2 text-body text-chart-text">
+        <ToolIcon>{TOOL_ICONS[drawing.kind]}</ToolIcon>
+        {toolDef(drawing.kind).label}
+      </span>
+      <div className="mx-1 h-5 w-px bg-chart-border" />
+      {DRAWING_COLORS.map((color) => (
+        <button
+          key={color}
+          type="button"
+          title="Colour"
+          aria-label={`Colour ${color}`}
+          aria-pressed={drawing.color === color}
+          onClick={() => onColor(color)}
+          className={`size-5 rounded-full border-2 ${drawing.color === color ? "border-white" : "border-transparent hover:border-white/40"}`}
+          style={{ background: color }}
+        />
+      ))}
+      <div className="mx-1 h-5 w-px bg-chart-border" />
+      <button
+        type="button"
+        title="Delete (Del)"
+        aria-label="Delete drawing"
+        onClick={onDelete}
+        className="flex size-7 items-center justify-center rounded-md text-chart-text/80 hover:bg-chart-hover hover:text-chart-down"
+      >
+        <ToolIcon>
+          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+        </ToolIcon>
+      </button>
+    </div>
   );
 }
 

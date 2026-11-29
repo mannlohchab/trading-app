@@ -27,8 +27,9 @@ import {
 } from "lightweight-charts";
 import type { Candle, Interval, Side } from "../../lib/types";
 import { CHART_THEME, FONT_FAMILY } from "./chart-theme";
+import { DrawingLayer } from "./drawings";
 import { computeIndicator, indicatorDef, type IndicatorDef, type IndicatorId, type IndicatorPlot } from "./indicators";
-import { isDailyOrLonger } from "./period";
+import { intervalMs, isDailyOrLonger } from "./period";
 
 export type ChartType = "candles" | "hollow" | "bars" | "line" | "area";
 
@@ -95,9 +96,9 @@ export class ChartController {
   private fillSpecs: FillMarkerSpec[] = [];
   private plotCache = new Map<IndicatorId, IndicatorPlot[]>();
   private hiddenIndicators = new Set<IndicatorId>();
-  private drawingPrices: number[] = [];
-  private drawingsVisible = true;
-  private drawingLines: IPriceLine[] = [];
+  private barSpan = 60_000;
+  /** The user's drawings, painted on the price series. */
+  readonly drawings: DrawingLayer;
 
   constructor(container: HTMLElement, options: { chartType: ChartType; indicators: IndicatorId[] }) {
     this.chartType = options.chartType;
@@ -132,10 +133,20 @@ export class ChartController {
     });
     this.main = this.createMainSeries();
     this.markers = createSeriesMarkers(this.main, []);
+    this.drawings = new DrawingLayer({
+      chart: this.chart,
+      container,
+      bars: () => this.bars,
+      barSpan: () => this.barSpan,
+      precision: () => this.precision,
+      formatTime: (ms) => this.formatCrosshairTime(toTime(ms)),
+    });
+    this.drawings.attachTo(this.main);
     this.setIndicators(options.indicators);
   }
 
   destroy() {
+    this.drawings.destroy();
     this.chart.remove();
   }
 
@@ -193,6 +204,7 @@ export class ChartController {
 
   setInterval(interval: Interval) {
     this.daily = isDailyOrLonger(interval);
+    this.barSpan = intervalMs(interval) ?? 7 * 86_400_000;
     this.chart.applyOptions({ timeScale: { timeVisible: !this.daily } });
   }
 
@@ -211,14 +223,14 @@ export class ChartController {
     if (type === this.chartType) return;
     this.chartType = type;
     this.markers.detach();
+    this.drawings.detach();
     this.chart.removeSeries(this.main);
     this.priceLines = [];
     this.main = this.createMainSeries();
     this.markers = createSeriesMarkers(this.main, []);
+    this.drawings.attachTo(this.main);
     this.setMainData();
     this.applyPriceLines();
-    this.drawingLines = [];
-    this.applyDrawings();
     this.applyMarkers();
   }
 
@@ -313,15 +325,7 @@ export class ChartController {
   /** Magnet snaps the crosshair to the bar's open, high, low or close. */
   setMagnet(on: boolean) {
     this.chart.applyOptions({ crosshair: { mode: on ? CrosshairMode.MagnetOHLC : CrosshairMode.Normal } });
-  }
-
-  /** Horizontal lines the user drew, by price. */
-  setDrawings(prices: number[], visible: boolean) {
-    this.drawingPrices = prices;
-    this.drawingsVisible = visible;
-    for (const line of this.drawingLines) this.main.removePriceLine(line);
-    this.drawingLines = [];
-    this.applyDrawings();
+    this.drawings.setMagnet(on);
   }
 
   setScaleMode(mode: ScaleMode) {
@@ -382,17 +386,6 @@ export class ChartController {
     };
     this.chart.subscribeCrosshairMove(handler);
     return () => this.chart.unsubscribeCrosshairMove(handler);
-  }
-
-  /** Calls back with the price clicked in the price pane. */
-  onPriceClick(callback: (price: number) => void): () => void {
-    const handler = (param: MouseEventParams<Time>) => {
-      if (!param.point || (param.paneIndex ?? 0) !== 0) return;
-      const price = this.main.coordinateToPrice(param.point.y);
-      if (price !== null) callback(price);
-    };
-    this.chart.subscribeClick(handler);
-    return () => this.chart.unsubscribeClick(handler);
   }
 
   /** Calls back whenever the visible range scrolls or zooms. */
@@ -506,20 +499,6 @@ export class ChartController {
         lineStyle: spec.dashed ? LineStyle.Dashed : LineStyle.Solid,
         axisLabelVisible: true,
         title: spec.title,
-      }),
-    );
-  }
-
-  private applyDrawings() {
-    if (!this.drawingsVisible) return;
-    this.drawingLines = this.drawingPrices.map((price) =>
-      this.main.createPriceLine({
-        price,
-        color: CHART_THEME.drawing,
-        lineWidth: 1,
-        lineStyle: LineStyle.Solid,
-        axisLabelVisible: true,
-        title: "",
       }),
     );
   }
