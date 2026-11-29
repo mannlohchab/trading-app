@@ -62,11 +62,16 @@
   --color-ex-slate-muted: #787b86;
 
   /* Chart pane — near-black TradingView */
-  --color-chart-bg: #000000;
-  --color-chart-panel: #000000;
-  --color-chart-border: #1e222d;
+  --color-chart-bg: #0c0e14;
+  --color-chart-panel: #0c0e14;
+  --color-chart-border: #1c2030;
+  --color-chart-hover: #1a1e29;
   --color-chart-text: #d1d4dc;
-  --color-chart-muted: #787b86;
+  --color-chart-muted: #8a8e9b;
+  --color-chart-up: #22ab94;
+  --color-chart-down: #f23645;
+  --color-chart-buy: #2962ff;
+  --color-chart-accent: #ff9800;
 }
 
 html,

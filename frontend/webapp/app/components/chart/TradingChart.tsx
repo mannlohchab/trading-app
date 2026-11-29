@@ -13,7 +13,16 @@ import {
   type ChartType,
   type FillMarkerSpec,
   type PriceLineSpec,
+  type ScaleMode,
 } from "./chart-controller";
+import {
+  BarCountdown,
+  ChartFooter,
+  DrawingRail,
+  rangeSpanMs,
+  type DrawingTool,
+  type RangePreset,
+} from "./ChartChrome";
 import { CHART_THEME } from "./chart-theme";
 import { ChartLegend, type OhlcSnapshot } from "./ChartLegend";
 import { ChartToolbar } from "./ChartToolbar";
@@ -22,6 +31,28 @@ import { intervalMs } from "./period";
 
 /** Bars per request; the backend serves at most 1000. */
 const PAGE_SIZE = 500;
+const MAX_PAGE = 1000;
+const WEEK_MS = 7 * 86_400_000;
+
+/** Bars needed for a range preset, so it opens fully loaded. */
+function barsForRange(range: RangePreset): number {
+  const span = rangeSpanMs(range);
+  if (span === null) return MAX_PAGE;
+  const bar = intervalMs(range.interval) ?? WEEK_MS;
+  return Math.min(MAX_PAGE, Math.max(PAGE_SIZE, Math.ceil(span / bar) + 10));
+}
+
+const drawingsKey = (symbol: string) => `terminal.hlines.${symbol}`;
+
+function savedDrawings(symbol: string): number[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(drawingsKey(symbol)) ?? "null");
+    if (Array.isArray(saved)) return saved.filter((p): p is number => typeof p === "number" && p > 0);
+  } catch {
+    // No saved drawings.
+  }
+  return [];
+}
 
 const CHART_TYPE_KEY = "terminal.chartType";
 const INDICATORS_KEY = "terminal.indicators";
@@ -42,7 +73,7 @@ function savedIndicators(): IndicatorId[] {
 }
 
 const toOhlc = (bar: Candle | null): OhlcSnapshot | null =>
-  bar && { open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume };
+  bar && { time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume };
 
 export function TradingChart() {
   const {
@@ -70,6 +101,18 @@ export function TradingChart() {
   const [chartType, setChartType] = useState<ChartType>(savedChartType);
   const [indicators, setIndicators] = useState<IndicatorId[]>(savedIndicators);
   const [seriesVisible, setSeriesVisible] = useState(true);
+  /** Bumped when indicator series change, so the legend re-reads their values. */
+  const [legendTick, setLegendTick] = useState(0);
+  const [tool, setTool] = useState<DrawingTool>("cursor");
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  const [magnet, setMagnet] = useState(false);
+  const [drawings, setDrawings] = useState<number[]>([]);
+  const [drawingsVisible, setDrawingsVisible] = useState(true);
+  const [scaleMode, setScaleMode] = useState<ScaleMode>("normal");
+  const [autoScale, setAutoScale] = useState(true);
+  /** A range preset waiting for its interval's history to load. */
+  const pendingRangeRef = useRef<RangePreset | null>(null);
 
   // Create the chart once. Style and indicator changes are applied by the effects below.
   const initialRef = useRef({ chartType, indicators });
@@ -103,11 +146,16 @@ export function TradingChart() {
     setOhlc(null);
     setLoading(true);
 
-    fetchCandles(symbol, interval, PAGE_SIZE, undefined, abort.signal)
+    const pending = pendingRangeRef.current?.interval === interval ? pendingRangeRef.current : null;
+    pendingRangeRef.current = null;
+    const limit = pending ? barsForRange(pending) : PAGE_SIZE;
+
+    fetchCandles(symbol, interval, limit, undefined, abort.signal)
       .then(({ candles }) => {
         if (disposed) return;
         controller.setBars(candles);
-        hasMore = candles.length >= PAGE_SIZE;
+        if (pending) controller.showSpan(rangeSpanMs(pending));
+        hasMore = candles.length >= limit;
         setOhlc(toOhlc(controller.lastBar()));
       })
       .catch((err) => {
@@ -182,7 +230,73 @@ export function TradingChart() {
   useEffect(() => {
     controller?.setIndicators(indicators);
     window.localStorage.setItem(INDICATORS_KEY, JSON.stringify(indicators));
+    setLegendTick((n) => n + 1);
   }, [controller, indicators]);
+
+  useEffect(() => {
+    controller?.setMagnet(magnet);
+  }, [controller, magnet]);
+
+  useEffect(() => {
+    controller?.setScaleMode(scaleMode);
+  }, [controller, scaleMode]);
+
+  useEffect(() => {
+    controller?.setAutoScale(autoScale);
+  }, [controller, autoScale]);
+
+  // Horizontal lines are kept per pair in this browser.
+  useEffect(() => {
+    setDrawings(savedDrawings(symbol));
+    setTool("cursor");
+  }, [symbol]);
+
+  useEffect(() => {
+    controller?.setDrawings(drawings, drawingsVisible);
+  }, [controller, drawings, drawingsVisible]);
+
+  const saveDrawings = useCallback(
+    (next: number[]) => {
+      setDrawings(next);
+      window.localStorage.setItem(drawingsKey(symbol), JSON.stringify(next));
+    },
+    [symbol],
+  );
+
+  useEffect(() => {
+    if (!controller) return;
+    return controller.onPriceClick((price) => {
+      if (toolRef.current !== "hline") return;
+      const rounded = Number(price.toFixed(pricePrecision));
+      setDrawings((current) => {
+        const next = [...current, rounded];
+        window.localStorage.setItem(drawingsKey(symbol), JSON.stringify(next));
+        return next;
+      });
+      setDrawingsVisible(true);
+      setTool("cursor");
+    });
+  }, [controller, pricePrecision, symbol]);
+
+  const onRange = useCallback(
+    (range: RangePreset) => {
+      if (!controller) return;
+      if (range.interval === interval && controller.hasBars()) {
+        controller.showSpan(rangeSpanMs(range));
+        return;
+      }
+      pendingRangeRef.current = range;
+      setInterval(range.interval);
+    },
+    [controller, interval, setInterval],
+  );
+
+  const indicatorLegend = useMemo(
+    () => controller?.indicatorLegend(ohlc?.time ?? null) ?? [],
+    // legendTick re-reads values after the series are rebuilt or shown/hidden.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [controller, ohlc, legendTick],
+  );
 
   useEffect(() => {
     controller?.setSeriesVisible(seriesVisible);
@@ -267,7 +381,7 @@ export function TradingChart() {
   }, [controller, interval, symbol]);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden border-r border-ex-border bg-chart-bg">
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden border-r border-chart-border bg-chart-bg">
       <div ref={panelRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-chart-panel">
         <ChartToolbar
           interval={interval}
@@ -280,25 +394,56 @@ export function TradingChart() {
           fullscreen={fullscreen}
           onToggleFullscreen={() => void toggleFullscreen()}
         />
-        <div className="relative min-h-0 flex-1 bg-chart-panel">
-          <ChartLegend
-            symbol={ticker.symbol}
-            interval={interval}
-            ohlc={ohlc}
-            bid={ticker.bid}
-            ask={ticker.ask}
-            precision={pricePrecision}
-            seriesVisible={seriesVisible}
-            onToggleSeries={() => setSeriesVisible((v) => !v)}
-            onTradeClick={setOrderSideFocus}
+        <div className="flex min-h-0 flex-1">
+          <DrawingRail
+            tool={tool}
+            onToolChange={setTool}
+            magnet={magnet}
+            onToggleMagnet={() => setMagnet((on) => !on)}
+            drawingsVisible={drawingsVisible}
+            onToggleDrawingsVisible={() => setDrawingsVisible((v) => !v)}
+            drawingCount={drawings.length}
+            onClearDrawings={() => saveDrawings([])}
           />
-          <div ref={containerRef} className="absolute inset-0 bg-chart-panel" />
-          {loading && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-xs text-chart-muted">
-              Loading chart…
-            </div>
-          )}
+          <div className={`relative min-h-0 min-w-0 flex-1 bg-chart-panel ${tool === "hline" ? "cursor-crosshair" : ""}`}>
+            <ChartLegend
+              symbol={ticker.symbol}
+              interval={interval}
+              ohlc={ohlc}
+              bid={ticker.bid}
+              ask={ticker.ask}
+              precision={pricePrecision}
+              indicators={indicatorLegend}
+              seriesVisible={seriesVisible}
+              onToggleSeries={() => setSeriesVisible((v) => !v)}
+              onToggleIndicatorVisible={(id, visible) => {
+                controller?.setIndicatorVisible(id, visible);
+                setLegendTick((n) => n + 1);
+              }}
+              onRemoveIndicator={toggleIndicator}
+              onTradeClick={setOrderSideFocus}
+            />
+            <div ref={containerRef} className="absolute inset-0 bg-chart-panel" />
+            <BarCountdown controller={controller} interval={interval} />
+            {tool === "hline" && (
+              <div className="pointer-events-none absolute bottom-10 left-1/2 z-10 -translate-x-1/2 rounded bg-chart-hover px-3 py-1 text-[12px] text-chart-text shadow">
+                Click the chart to place a horizontal line
+              </div>
+            )}
+            {loading && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-xs text-chart-muted">
+                Loading chart…
+              </div>
+            )}
+          </div>
         </div>
+        <ChartFooter
+          onRange={onRange}
+          scaleMode={scaleMode}
+          onScaleModeChange={setScaleMode}
+          autoScale={autoScale}
+          onAutoScale={() => setAutoScale((on) => !on)}
+        />
       </div>
     </div>
   );

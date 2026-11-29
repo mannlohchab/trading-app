@@ -10,20 +10,24 @@ export interface IndicatorDef {
   label: string;
   /** Parameters shown in the menu and legend. */
   params: string;
+  /** Short name shown in the chart legend. */
+  short: string;
   /** "main" overlays the price; "sub" gets its own pane below it. */
   pane: "main" | "sub";
+  /** Drawn on its own hidden scale along the bottom of the price pane (volume). */
+  bottomOverlay?: boolean;
 }
 
 export const INDICATORS: IndicatorDef[] = [
-  { id: "MA", label: "Moving Average", params: "20", pane: "main" },
-  { id: "EMA", label: "Exponential MA", params: "50", pane: "main" },
-  { id: "BOLL", label: "Bollinger Bands", params: "20, 2", pane: "main" },
-  { id: "VOL", label: "Volume", params: "", pane: "sub" },
-  { id: "RSI", label: "Relative Strength", params: "14", pane: "sub" },
-  { id: "MACD", label: "MACD", params: "12, 26, 9", pane: "sub" },
+  { id: "VOL", label: "Volume", short: "Vol", params: "20", pane: "main", bottomOverlay: true },
+  { id: "MA", label: "Moving Average", short: "MA", params: "20", pane: "main" },
+  { id: "EMA", label: "Exponential MA", short: "EMA", params: "50", pane: "main" },
+  { id: "BOLL", label: "Bollinger Bands", short: "BB", params: "20, 2", pane: "main" },
+  { id: "RSI", label: "Relative Strength", short: "RSI", params: "14", pane: "sub" },
+  { id: "MACD", label: "MACD", short: "MACD", params: "12, 26, 9", pane: "sub" },
 ];
 
-export const DEFAULT_INDICATORS: IndicatorId[] = ["VOL"];
+export const DEFAULT_INDICATORS: IndicatorId[] = ["VOL", "EMA"];
 
 export function indicatorDef(id: IndicatorId): IndicatorDef {
   return INDICATORS.find((d) => d.id === id)!;
@@ -45,6 +49,8 @@ export interface IndicatorPlot {
   levels?: number[];
   /** Plots with a volume-like scale rather than the pair's price precision. */
   volume?: boolean;
+  /** False to leave this plot's value out of the chart legend. */
+  legend?: boolean;
 }
 
 type Series = (number | null)[];
@@ -130,7 +136,7 @@ export function computeIndicator(id: IndicatorId, bars: Candle[]): IndicatorPlot
     case "MA":
       return [{ key: "MA", type: "line", color: "#f7a600", values: sma(closes, 20) }];
     case "EMA":
-      return [{ key: "EMA", type: "line", color: "#c25bf0", values: ema(closes, 50) }];
+      return [{ key: "EMA", type: "line", color: "#2962ff", values: ema(closes, 50) }];
     case "BOLL": {
       const { mid, upper, lower } = bollinger(closes, 20, 2);
       return [
@@ -148,6 +154,14 @@ export function computeIndicator(id: IndicatorId, bars: Candle[]): IndicatorPlot
           values: bars.map((b) => b.volume),
           colors: bars.map((b) => (b.close >= b.open ? CHART_THEME.volumeUp : CHART_THEME.volumeDown)),
           volume: true,
+        },
+        {
+          key: "VOL.ma",
+          type: "line",
+          color: CHART_THEME.volumeMa,
+          values: sma(bars.map((b) => b.volume), 20),
+          volume: true,
+          legend: false,
         },
       ];
     case "RSI":

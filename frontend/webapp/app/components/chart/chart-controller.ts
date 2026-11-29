@@ -10,6 +10,7 @@ import {
   HistogramSeries,
   LineSeries,
   LineStyle,
+  PriceScaleMode,
   TickMarkType,
   createChart,
   createSeriesMarkers,
@@ -26,7 +27,7 @@ import {
 } from "lightweight-charts";
 import type { Candle, Interval, Side } from "../../lib/types";
 import { CHART_THEME, FONT_FAMILY } from "./chart-theme";
-import { computeIndicator, indicatorDef, type IndicatorId, type IndicatorPlot } from "./indicators";
+import { computeIndicator, indicatorDef, type IndicatorDef, type IndicatorId, type IndicatorPlot } from "./indicators";
 import { isDailyOrLonger } from "./period";
 
 export type ChartType = "candles" | "hollow" | "bars" | "line" | "area";
@@ -49,6 +50,18 @@ export interface PriceLineSpec {
   title: string;
   dashed: boolean;
 }
+
+export type ScaleMode = "normal" | "percent" | "log";
+
+/** One indicator's legend entry at a given bar. */
+export interface IndicatorLegend {
+  def: IndicatorDef;
+  visible: boolean;
+  values: { color: string; value: number | null; volume: boolean }[];
+}
+
+/** Hidden price scale the volume histogram sits on, along the bottom of the price pane. */
+const VOLUME_SCALE = "volume";
 
 export interface FillMarkerSpec {
   /** Fill time, unix ms. Snapped to the bar it landed in. */
@@ -80,6 +93,11 @@ export class ChartController {
   private priceLineSpecs: PriceLineSpec[] = [];
   private priceLines: IPriceLine[] = [];
   private fillSpecs: FillMarkerSpec[] = [];
+  private plotCache = new Map<IndicatorId, IndicatorPlot[]>();
+  private hiddenIndicators = new Set<IndicatorId>();
+  private drawingPrices: number[] = [];
+  private drawingsVisible = true;
+  private drawingLines: IPriceLine[] = [];
 
   constructor(container: HTMLElement, options: { chartType: ChartType; indicators: IndicatorId[] }) {
     this.chartType = options.chartType;
@@ -96,12 +114,13 @@ export class ChartController {
         vertLines: { color: CHART_THEME.grid },
         horzLines: { color: CHART_THEME.grid },
       },
+      // Leave room at the bottom of the price pane for the volume overlay.
+      rightPriceScale: { borderColor: CHART_THEME.border, scaleMargins: { top: 0.08, bottom: 0.16 } },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { color: CHART_THEME.crosshair, labelBackgroundColor: CHART_THEME.labelBg },
         horzLine: { color: CHART_THEME.crosshair, labelBackgroundColor: CHART_THEME.labelBg },
       },
-      rightPriceScale: { borderColor: CHART_THEME.border },
       timeScale: {
         borderColor: CHART_THEME.border,
         timeVisible: true,
@@ -150,6 +169,7 @@ export class ChartController {
     const index = this.bars.length - 1;
     for (const indicator of this.indicators) {
       const plots = computeIndicator(indicator.id, this.bars);
+      this.plotCache.set(indicator.id, plots);
       indicator.plots.forEach(({ api }, i) => {
         api.update(this.plotPoint(plots[i], index) as never);
       });
@@ -197,6 +217,8 @@ export class ChartController {
     this.markers = createSeriesMarkers(this.main, []);
     this.setMainData();
     this.applyPriceLines();
+    this.drawingLines = [];
+    this.applyDrawings();
     this.applyMarkers();
   }
 
@@ -211,6 +233,7 @@ export class ChartController {
       for (const { api } of indicator.plots) this.chart.removeSeries(api);
     }
     this.indicators = [];
+    this.plotCache.clear();
 
     for (const id of ids) {
       const def = indicatorDef(id);
@@ -219,8 +242,10 @@ export class ChartController {
       const plots = computeIndicator(id, this.bars).map((plot) => {
         const common = {
           color: plot.color,
+          visible: !this.hiddenIndicators.has(id),
           priceLineVisible: false,
-          lastValueVisible: plot.type === "histogram" || def.pane === "sub",
+          lastValueVisible: !def.bottomOverlay && (plot.type === "histogram" || def.pane === "sub"),
+          ...(def.bottomOverlay ? { priceScaleId: VOLUME_SCALE } : {}),
           priceFormat: plot.volume
             ? ({ type: "volume" } as const)
             : id === "RSI"
@@ -245,6 +270,7 @@ export class ChartController {
             title: "",
           });
         }
+        if (def.bottomOverlay) api.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
         return { plot, api };
       });
       this.indicators.push({ id, plots });
@@ -253,6 +279,84 @@ export class ChartController {
     this.indicators.forEach((indicator) => this.setIndicatorData(indicator));
     const panes = this.chart.panes();
     panes.forEach((pane, i) => pane.setStretchFactor(i === 0 ? 3 : 1));
+  }
+
+  /** Indicator values at the bar under the crosshair, or at the latest bar when `time` is null. */
+  indicatorLegend(time: number | null): IndicatorLegend[] {
+    const bar = time === null ? this.lastBar() : this.barAt(time);
+    const index = bar ? this.bars.indexOf(bar) : -1;
+    return this.indicators.map(({ id }) => {
+      const plots = this.plotCache.get(id) ?? [];
+      return {
+        def: indicatorDef(id),
+        visible: !this.hiddenIndicators.has(id),
+        values: plots
+          .filter((plot) => plot.legend !== false)
+          .map((plot) => ({
+            color: plot.colors?.[index] ?? plot.color,
+            value: index < 0 ? null : (plot.values[index] ?? null),
+            volume: plot.volume === true,
+          })),
+      };
+    });
+  }
+
+  setIndicatorVisible(id: IndicatorId, visible: boolean) {
+    if (visible) this.hiddenIndicators.delete(id);
+    else this.hiddenIndicators.add(id);
+    const indicator = this.indicators.find((item) => item.id === id);
+    for (const { api } of indicator?.plots ?? []) api.applyOptions({ visible });
+  }
+
+  // ---- Drawing tools and scale ------------------------------------------------------------
+
+  /** Magnet snaps the crosshair to the bar's open, high, low or close. */
+  setMagnet(on: boolean) {
+    this.chart.applyOptions({ crosshair: { mode: on ? CrosshairMode.MagnetOHLC : CrosshairMode.Normal } });
+  }
+
+  /** Horizontal lines the user drew, by price. */
+  setDrawings(prices: number[], visible: boolean) {
+    this.drawingPrices = prices;
+    this.drawingsVisible = visible;
+    for (const line of this.drawingLines) this.main.removePriceLine(line);
+    this.drawingLines = [];
+    this.applyDrawings();
+  }
+
+  setScaleMode(mode: ScaleMode) {
+    const value =
+      mode === "percent" ? PriceScaleMode.Percentage : mode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal;
+    this.chart.priceScale("right").applyOptions({ mode: value });
+  }
+
+  setAutoScale(on: boolean) {
+    this.chart.priceScale("right").applyOptions({ autoScale: on });
+  }
+
+  /** Shows the last `spanMs` of history, or everything loaded when null. */
+  showSpan(spanMs: number | null) {
+    const last = this.bars.at(-1);
+    const first = this.bars[0];
+    if (!last || !first) return;
+    if (spanMs === null) {
+      this.chart.timeScale().fitContent();
+      return;
+    }
+    // A logical range keeps the usual gap to the right of the latest bar.
+    const start = this.barAt(Math.max(first.time, last.time - spanMs)) ?? first;
+    const lastIndex = this.bars.length - 1;
+    this.chart.timeScale().setVisibleLogicalRange({ from: this.bars.indexOf(start), to: lastIndex + 8 });
+  }
+
+  /** Where the last price sits on the price axis, for the bar-close countdown under its label. */
+  lastPriceLabel(): { y: number; width: number; up: boolean } | null {
+    const bar = this.bars.at(-1);
+    if (!bar || !this.seriesVisible) return null;
+    const y = this.main.priceToCoordinate(bar.close);
+    const height = this.chart.paneSize(0).height;
+    if (y === null || y < 0 || y > height - 20) return null;
+    return { y, width: this.chart.priceScale("right").width(), up: bar.close >= bar.open };
   }
 
   // ---- Trading overlays -------------------------------------------------------------------
@@ -280,6 +384,24 @@ export class ChartController {
     return () => this.chart.unsubscribeCrosshairMove(handler);
   }
 
+  /** Calls back with the price clicked in the price pane. */
+  onPriceClick(callback: (price: number) => void): () => void {
+    const handler = (param: MouseEventParams<Time>) => {
+      if (!param.point || (param.paneIndex ?? 0) !== 0) return;
+      const price = this.main.coordinateToPrice(param.point.y);
+      if (price !== null) callback(price);
+    };
+    this.chart.subscribeClick(handler);
+    return () => this.chart.unsubscribeClick(handler);
+  }
+
+  /** Calls back whenever the visible range scrolls or zooms. */
+  onViewChange(callback: () => void): () => void {
+    const timeScale = this.chart.timeScale();
+    timeScale.subscribeVisibleLogicalRangeChange(callback);
+    return () => timeScale.unsubscribeVisibleLogicalRangeChange(callback);
+  }
+
   /** Calls back when the user scrolls close to the oldest loaded bar. */
   onNearOldest(callback: () => void, threshold = 30): () => void {
     const timeScale = this.chart.timeScale();
@@ -301,7 +423,11 @@ export class ChartController {
   }
 
   private createMainSeries(): ISeriesApi<SeriesType> {
-    const base = { priceFormat: this.priceFormat(), visible: this.seriesVisible };
+    const base = {
+      priceFormat: this.priceFormat(),
+      visible: this.seriesVisible,
+      priceLineStyle: LineStyle.Dotted,
+    };
     const { up, down, accent } = CHART_THEME;
     switch (this.chartType) {
       case "candles":
@@ -359,6 +485,7 @@ export class ChartController {
 
   private setIndicatorData(indicator: IndicatorSeries) {
     const plots = computeIndicator(indicator.id, this.bars);
+    this.plotCache.set(indicator.id, plots);
     indicator.plots.forEach(({ api }, i) => {
       api.setData(this.bars.map((_, index) => this.plotPoint(plots[i], index)) as never);
     });
@@ -379,6 +506,20 @@ export class ChartController {
         lineStyle: spec.dashed ? LineStyle.Dashed : LineStyle.Solid,
         axisLabelVisible: true,
         title: spec.title,
+      }),
+    );
+  }
+
+  private applyDrawings() {
+    if (!this.drawingsVisible) return;
+    this.drawingLines = this.drawingPrices.map((price) =>
+      this.main.createPriceLine({
+        price,
+        color: CHART_THEME.drawing,
+        lineWidth: 1,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: "",
       }),
     );
   }
