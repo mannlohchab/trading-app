@@ -131,7 +131,7 @@ export default function InstrumentScreen() {
     queryKey: ['candles', symbol, exchange, timeframe],
     refetchInterval: 60_000,
     retry: false,
-    queryFn: ({ signal }) => loadCandles(() => fetchCandles(symbol, timeframe, 500, signal)),
+    queryFn: ({ signal }) => loadCandles(() => fetchCandles(symbol, timeframe, 500, signal, exchange)),
   });
 
   const tradesQuery = useQuery({
@@ -148,11 +148,14 @@ export default function InstrumentScreen() {
   const sourceLabel = `${marketSourceLabel(candlesQuery.data?.source)} · ${metadata.currency} · ${feedStatus}`;
   const drawingKey = `${exchange}:${symbol}:${timeframe}`;
 
-  // Pair switcher: the 50 most active USDT pairs.
+  // Pair switcher: the 50 most active USDT pairs, then the forex pairs.
   const instrumentsQuery = useQuery({
     queryKey: ['explore', 'volume', 'switcher'],
     enabled: sheet === 'symbol',
-    queryFn: async ({ signal }) => (await fetchTickerList('volume', 50, signal)).crypto.map(({ symbol, exchange, name }) => ({ symbol, exchange, name })),
+    queryFn: async ({ signal }) => {
+      const list = await fetchTickerList('volume', 50, signal);
+      return [...list.crypto, ...list.forex].map(({ symbol, exchange, name }) => ({ symbol, exchange, name }));
+    },
   });
 
   const onDrawingState = useCallback((next: DrawingState) => {

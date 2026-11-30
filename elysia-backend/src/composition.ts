@@ -11,7 +11,7 @@ import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testi
 import { createBacktestingModule } from './modules/backtesting';
 import { verifySandboxIsolation } from './modules/backtesting/workers/backtest.worker-manager';
 import { ConsoleSmsSender, createIdentityModule, type SmsSender } from './modules/identity';
-import { binanceAdapters, createMarketModule } from './modules/market';
+import { binanceAdapters, createMarketModule, dhanAdapters } from './modules/market';
 import { createCommunityModule, marketInstrumentResolver } from './modules/community';
 import { createCalendarModule } from './modules/calendar';
 import { createNewsModule, newsSourcesFromConfig } from './modules/news';
@@ -35,7 +35,7 @@ export function composeModules() {
   });
   const profiles = createProfilesModule({ db, requireActiveUser: identity.requireActiveUser });
   const calendar = createCalendarModule({ requireActiveUser: identity.requireActiveUser });
-  const market = createMarketModule({ db, requireActiveUser: identity.requireActiveUser, exchanges: [binanceAdapters()] });
+  const market = createMarketModule({ db, requireActiveUser: identity.requireActiveUser, exchanges: [binanceAdapters(), ...(config.market.dhan ? [dhanAdapters(config.market.dhan)] : [])] });
   const strategies = createStrategiesModule({
     db,
     requireActiveUser: identity.requireActiveUser,

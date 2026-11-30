@@ -28,12 +28,12 @@ export default function StockDetailScreen() {
   const timeframe = PREVIEW_RANGES.find(item => item.label === range)!.timeframe;
   const quoteQuery = useQuery({
     queryKey: ['quote', symbol, exchange],
-    queryFn: ({ signal }) => fetchQuote(symbol, signal),
+    queryFn: ({ signal }) => fetchQuote(symbol, signal, exchange),
     refetchInterval: 60_000,
   });
   const historyQuery = useQuery({
     queryKey: ['stock-preview-history', symbol, exchange, timeframe],
-    queryFn: ({ signal }) => fetchHistory(symbol, timeframe, 500, signal),
+    queryFn: ({ signal }) => fetchHistory(symbol, timeframe, 500, signal, exchange),
     staleTime: 60_000,
     refetchInterval: 60_000,
     retry: false,

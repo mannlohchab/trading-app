@@ -24,7 +24,7 @@ export type QuoteLike = {
   change: number;
   changePercent: number;
   sparkline?: number[];
-  source?: 'demo' | 'binance' | 'twelvedata';
+  source?: 'demo' | 'binance' | 'dhan' | 'twelvedata';
   asOf?: number;
 };
 

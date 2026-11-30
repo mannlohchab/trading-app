@@ -135,7 +135,7 @@ export default function MarketsScreen() {
   });
 
   const discovery = exploreQuery.data?.crypto ?? [];
-  const listed = directory ? listQuery.data?.crypto ?? [] : [];
+  const listed = directory ? [...listQuery.data?.crypto ?? [], ...listQuery.data?.forex ?? []] : [];
   useLiveMarket([...discovery, ...listed].map(q => `${q.exchange}:${q.symbol}`));
 
   const avgChange = discovery.slice(0, 10).reduce((sum, q) => sum + q.changePercent, 0) / (Math.min(discovery.length, 10) || 1);
@@ -296,9 +296,9 @@ export default function MarketsScreen() {
           <View style={styles.searchHeader}>
             <TextInput
               autoFocus
-              accessibilityLabel="Search crypto pairs"
+              accessibilityLabel="Search crypto and forex pairs"
               style={styles.searchInput}
-              placeholder="Search crypto pairs"
+              placeholder="Search crypto and forex pairs"
               placeholderTextColor={Palette.textMuted}
               value={query}
               onChangeText={setQuery}
@@ -324,7 +324,7 @@ export default function MarketsScreen() {
             )}
             ListEmptyComponent={searchQuery.isError
               ? <EmptyState title="Search failed" subtitle="Check your connection and try again." />
-              : <EmptyState title="Search symbols" subtitle="Try BTC, ETH or SOL" />}
+              : <EmptyState title="Search symbols" subtitle="Try BTC, ETH or USDINR" />}
           />
         </SafeAreaView>
       </Modal>

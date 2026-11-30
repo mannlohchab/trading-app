@@ -29,7 +29,16 @@ test('the paper-trading module makes no network calls of its own', () => {
   expect(hits).toEqual([]);
 });
 
-test('market data only uses Binance\'s public market-data hosts', () => {
+test('market data only uses Binance\'s public market-data hosts and Dhan\'s Data API hosts', () => {
   const hosts = new Set(market.flatMap(f => [...readFileSync(f, 'utf8').matchAll(/(?:https|wss):\/\/([a-z0-9.-]+)/gi)].map(m => m[1]!.toLowerCase())));
-  expect([...hosts].sort()).toEqual(['data-api.binance.vision', 'data-stream.binance.vision']);
+  expect([...hosts].sort()).toEqual(['api-feed.dhan.co', 'api.dhan.co', 'data-api.binance.vision', 'data-stream.binance.vision']);
+});
+
+test('Dhan is only called on its market data endpoints', () => {
+  const dhan = market.filter(f => f.includes('/dhan/'));
+  const paths = new Set(dhan.flatMap(f => [...readFileSync(f, 'utf8').matchAll(/\.post<[\s\S]*?>\(\s*'([^']+)'/g)].map(m => m[1]!)));
+  expect([...paths].sort()).toEqual(['/charts/historical', '/charts/intraday', '/marketfeed/quote']);
+  // Dhan's trading, portfolio and funds APIs share api.dhan.co with its Data APIs.
+  const trading = /['"`]\/(?:orders|super|forever|positions|holdings|fundlimit|killswitch|edis|trades|margincalculator|alerts)\b/i;
+  expect(dhan.filter(f => trading.test(readFileSync(f, 'utf8')))).toEqual([]);
 });

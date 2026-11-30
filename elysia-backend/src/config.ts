@@ -1,5 +1,6 @@
 import { assertFreeNemotronModel, FREE_NEMOTRON_MODEL } from './modules/ai/domain/free-nemotron';
 import { MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS } from './modules/ai/infrastructure/model-registry';
+import { clientIdFromToken, tokenExpiry } from './modules/market/infrastructure/dhan/dhan-http';
 
 const env = process.env;
 const isProduction = env.NODE_ENV === 'production';
@@ -24,6 +25,19 @@ const mimoConfig = (() => {
     /** For non-chat text (research sub-agent, Morning Decode script). */
     textModel: env.MIMO_TEXT_MODEL?.trim() || 'mimo-v2.6-pro-ultraspeed',
   };
+})();
+
+/** Dhan Data APIs for forex. DHAN_MARKET_KEY is accepted as an older name for the access token. */
+const dhanConfig = (() => {
+  const accessToken = (env.DHAN_ACCESS_TOKEN || env.DHAN_MARKET_KEY)?.trim();
+  if (!accessToken) return undefined;
+  const clientId = env.DHAN_CLIENT_ID?.trim() || clientIdFromToken(accessToken);
+  if (!clientId) throw new Error('DHAN_CLIENT_ID must be set (it could not be read from the Dhan access token)');
+  const expiresAt = tokenExpiry(accessToken);
+  if (expiresAt !== undefined && expiresAt < Date.now()) {
+    console.warn(`[config] The Dhan access token expired at ${new Date(expiresAt).toISOString()}; forex data will be unavailable until it is replaced.`);
+  }
+  return { clientId, accessToken };
 })();
 
 const port = Number(env.PORT ?? 4001);
@@ -162,6 +176,10 @@ export const config = {
         ? { apiKey: env.CRYPTOPANIC_API_KEY.trim(), intervalMinutes: Number(env.NEWS_CRYPTOPANIC_INTERVAL_MINUTES ?? 60), baseUrl: env.CRYPTOPANIC_API_URL?.trim() || undefined }
         : undefined,
     },
+  },
+  market: {
+    /** Forex (NSE currency futures) is served only when a Dhan access token is configured. */
+    dhan: dhanConfig,
   },
   paperTrading: {
     /** Run the live paper engine (market subscriptions, fills, strategy scheduling) in this process. */

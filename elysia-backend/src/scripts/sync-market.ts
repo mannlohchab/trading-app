@@ -1,11 +1,12 @@
 // Syncs every exchange's instrument catalog into Postgres now: `bun run market:sync`.
 import { closeDatabase, db } from '../db/client';
 import { InstrumentCatalogService } from '../modules/market/application/instrument-catalog.service';
-import { binanceAdapters } from '../modules/market';
+import { config } from '../config';
+import { binanceAdapters, dhanAdapters } from '../modules/market';
 import { DrizzleInstrumentRepository } from '../modules/market/infrastructure/drizzle-instrument.repository';
 
 const catalog = new InstrumentCatalogService({
-  providers: [binanceAdapters().provider],
+  providers: [binanceAdapters().provider, ...(config.market.dhan ? [dhanAdapters(config.market.dhan).provider] : [])],
   instruments: new DrizzleInstrumentRepository(db),
   clock: { now: () => new Date() },
   maxAgeMs: 0, // always sync

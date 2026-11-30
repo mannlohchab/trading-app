@@ -1,8 +1,8 @@
 export type HistoryResponse = {
-  candles: { time: number; close: number; source?: 'demo' | 'binance' | 'twelvedata' }[];
+  candles: { time: number; close: number; source?: 'demo' | 'binance' | 'dhan' | 'twelvedata' }[];
   assetClass?: string;
   isDemo: boolean;
-  source?: 'demo' | 'binance' | 'twelvedata';
+  source?: 'demo' | 'binance' | 'dhan' | 'twelvedata';
 };
 
 const utcDate = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);

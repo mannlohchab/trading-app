@@ -45,5 +45,5 @@ export function formatMarketPrice(value: number, meta: PriceMetadata = {}, inclu
   return includeCurrency ? `${formatted} ${currency}` : formatted;
 }
 export function marketSourceLabel(source?: string) {
-  return source === 'twelvedata' ? 'Twelve Data' : source === 'binance' ? 'Binance' : source === 'demo' ? 'Demo · fictional' : 'Market data';
+  return source === 'twelvedata' ? 'Twelve Data' : source === 'binance' ? 'Binance' : source === 'dhan' ? 'Dhan · NSE futures' : source === 'demo' ? 'Demo · fictional' : 'Market data';
 }

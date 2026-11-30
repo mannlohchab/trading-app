@@ -255,7 +255,13 @@ Timezone is a single setting, shown in both the profile and `general.timezone`. 
 
 ## Market data (`modules/market`)
 
-Crypto first: Binance spot via its free public API (`data-api.binance.vision` for REST, `data-stream.binance.vision` for streams; no API key). Each exchange is a pair of adapters behind `MarketDataProvider` (REST) and `LiveFeed` (streaming) in `application/ports.ts`. Adding forex or another exchange means writing those two adapters, adding an `exchanges` row, and registering them in `src/index.ts`. Routes, storage and the hub stay the same.
+Crypto: Binance spot via its free public API (`data-api.binance.vision` for REST, `data-stream.binance.vision` for streams; no API key). Each exchange is a pair of adapters behind `MarketDataProvider` (REST) and `LiveFeed` (streaming) in `application/ports.ts`. Adding an exchange means writing those two adapters, adding an `exchanges` row, and registering them in `src/composition.ts`. Routes, storage and the hub stay the same.
+
+**Forex (`exchange=FOREX`) comes from Dhan** (`infrastructure/dhan/`), and only when `DHAN_ACCESS_TOKEN` is set. Dhan has no spot forex, so each symbol is the front-month NSE currency future: `USDINR`, `EURINR`, `GBPINR`, `JPYINR` (rupees per 100 yen), `EURUSD`, `GBPUSD`, `USDJPY`. The contract comes from Dhan's public NSE_CURRENCY instrument list (cached, re-read every 6 h and on each new IST day). It is the nearest monthly future that expires after today, so the symbol rolls to the next month on expiry day. The chosen contract is in the instrument's `metadata`.
+- **REST:** tickers from `/v2/marketfeed/quote` (session stats; change is measured from the previous close), candles from `/v2/charts/intraday` (1/5/15/60-minute) and `/v2/charts/historical` (daily). 30m, 4h, 1w and 1M are built from those, in IST-aligned buckets. Requests are paced to Dhan's limits: quotes 1/s, other data 5/s.
+- **Live:** one connection to `wss://api-feed.dhan.co` in Full mode (binary, little-endian; parser in `dhan-feed-parser.ts`). Dhan streams ticks only, so live candles are built from ticks. The first bar after subscribing starts from the latest REST candle, so it has the real open.
+- **Tokens:** Dhan access tokens last 24 hours. The client id is read from the token when `DHAN_CLIENT_ID` is empty. A rejected or expired token makes REST calls fail fast for 60 s and the feed retry every 5 min, and the log names the problem.
+- **Read-only:** only the Data API paths above are called. `tests/paper-trading/no-real-trading.test.ts` checks this, because Dhan's order APIs share the `api.dhan.co` host. Paper trading stays on Binance USDT pairs.
 
 All endpoints require an ACTIVE user. `exchange` defaults to `BINANCE`. Prices and sizes are exact decimal strings; times are Unix ms.
 

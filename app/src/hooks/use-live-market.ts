@@ -15,7 +15,7 @@ export function useLiveMarket(keys: string[]) {
     const pending = new Map<string, any>();
     const off = subscribeQuotes(identity.split('|'), q => {
       pending.set(`${q.exchange}:${q.symbol}`, q);
-      if (q.exchange === 'BINANCE' || !identity.includes('BINANCE:')) setStatus(q.stale ? 'Last observation · update delayed' : q.source === 'binance' ? 'Binance stream connected' : q.source === 'twelvedata' ? 'Twelve Data · quote received' : 'Quote received');
+      if (q.exchange === 'BINANCE' || !identity.includes('BINANCE:')) setStatus(q.stale ? 'Last observation · update delayed' : q.source === 'binance' ? 'Binance stream connected' : q.source === 'dhan' ? 'Dhan stream connected' : q.source === 'twelvedata' ? 'Twelve Data · quote received' : 'Quote received');
     }, setLimited);
     const timer = setInterval(() => { for (const q of pending.values()) updateMarketCaches(client,q); pending.clear(); }, 250);
     const socket = getSocket();
@@ -27,6 +27,8 @@ export function useLiveMarket(keys: string[]) {
     };
     const providerStatus = (s: {exchange:string;status:string}) => {
       if (s.exchange === 'BINANCE' && identity.includes('BINANCE:')) setStatus(s.status === 'live' ? 'Binance stream connected' : `Binance · ${s.status}`);
+      // Forex-only screens report the Dhan feed; screens with crypto keep reporting Binance.
+      else if (s.exchange === 'FOREX' && identity.includes('FOREX:') && !identity.includes('BINANCE:')) setStatus(s.status === 'live' ? 'Dhan stream connected' : `Dhan · ${s.status}`);
     };
     socket.on('connect',connected);socket.on('disconnect',disconnected);socket.on('market-status',providerStatus);
     if (socket.connected) setStatus('Connected · awaiting prices');
@@ -34,11 +36,14 @@ export function useLiveMarket(keys: string[]) {
   }, [client,identity]);
   return `${status}${limited ? ` · ${limited} pairs use periodic snapshots (live limit: 50)` : ''}`;
 }
+/** Exchanges whose backend feed streams candles (Dhan's are built from its ticks). */
+const LIVE_CANDLE_EXCHANGES = new Set(['BINANCE', 'FOREX']);
+
 export function useLiveCandles(symbol: string, exchange: string, timeframe: string) {
   const client = useQueryClient();
   const buffer = useMemo(() => new CandleBuffer<ChartCandle>(), [symbol,exchange,timeframe]);
   useEffect(() => {
-    if (DEMO_MODE || exchange !== 'BINANCE') return;
+    if (DEMO_MODE || !LIVE_CANDLE_EXCHANGES.has(exchange)) return;
     let lastEvent = 0;
     const key = ['candles',symbol,exchange,timeframe];
     const recover = () => void client.invalidateQueries({queryKey:key});
@@ -49,7 +54,7 @@ export function useLiveCandles(symbol: string, exchange: string, timeframe: stri
     });
     const socket = getSocket();let wasLive = false;
     const status = (s:{exchange:string;status:string}) => {
-      if (s.exchange !== 'BINANCE') return;
+      if (s.exchange !== exchange) return;
       if (s.status === 'live' && !wasLive) recover();
       wasLive = s.status === 'live';
     };
