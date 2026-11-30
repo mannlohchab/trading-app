@@ -19,6 +19,7 @@ import type {
   SeriesType,
   Time,
 } from "lightweight-charts";
+import { formatCompact } from "../../lib/format";
 import type { Candle } from "../../lib/types";
 import { CHART_THEME, FONT_FAMILY } from "./chart-theme";
 
@@ -33,6 +34,12 @@ export type DrawingKind =
   | "channel"
   | "fib"
   | "rect"
+  | "brush"
+  | "path"
+  | "long"
+  | "short"
+  | "text"
+  | "callout"
   | "measure";
 
 export interface DrawingPoint {
@@ -46,38 +53,60 @@ export interface Drawing {
   kind: DrawingKind;
   points: DrawingPoint[];
   color: string;
+  /** Text and callout drawings. */
+  text?: string;
 }
 
-export type ToolGroupId = "lines" | "fib" | "shapes" | "measure";
+export type ToolGroupId = "lines" | "fib" | "positions" | "shapes" | "annotation" | "measure";
 
 export interface DrawingToolDef {
   id: DrawingKind;
   label: string;
   group: ToolGroupId;
-  /** Clicks needed to place it. */
+  /**
+   * Clicks needed to place it. Path takes any number (finished with a double-click or Enter) and
+   * brush is drawn by dragging; both have 0 here.
+   */
   points: number;
+  /** How to place it, for the hint under the chart. */
+  hint: string;
 }
 
+const clicks = (n: number) => (n === 1 ? "click the chart to place it" : `click ${n} points on the chart`);
+
 export const DRAWING_TOOLS: DrawingToolDef[] = [
-  { id: "trend", label: "Trend line", group: "lines", points: 2 },
-  { id: "ray", label: "Ray", group: "lines", points: 2 },
-  { id: "extended", label: "Extended line", group: "lines", points: 2 },
-  { id: "arrow", label: "Arrow", group: "lines", points: 2 },
-  { id: "hline", label: "Horizontal line", group: "lines", points: 1 },
-  { id: "hray", label: "Horizontal ray", group: "lines", points: 1 },
-  { id: "vline", label: "Vertical line", group: "lines", points: 1 },
-  { id: "fib", label: "Fib retracement", group: "fib", points: 2 },
-  { id: "channel", label: "Parallel channel", group: "fib", points: 3 },
-  { id: "rect", label: "Rectangle", group: "shapes", points: 2 },
-  { id: "measure", label: "Price & date range", group: "measure", points: 2 },
+  { id: "trend", label: "Trend line", group: "lines", points: 2, hint: clicks(2) },
+  { id: "ray", label: "Ray", group: "lines", points: 2, hint: clicks(2) },
+  { id: "extended", label: "Extended line", group: "lines", points: 2, hint: clicks(2) },
+  { id: "arrow", label: "Arrow", group: "lines", points: 2, hint: clicks(2) },
+  { id: "hline", label: "Horizontal line", group: "lines", points: 1, hint: clicks(1) },
+  { id: "hray", label: "Horizontal ray", group: "lines", points: 1, hint: clicks(1) },
+  { id: "vline", label: "Vertical line", group: "lines", points: 1, hint: clicks(1) },
+  { id: "fib", label: "Fib retracement", group: "fib", points: 2, hint: clicks(2) },
+  { id: "channel", label: "Parallel channel", group: "fib", points: 3, hint: clicks(3) },
+  { id: "long", label: "Long position", group: "positions", points: 1, hint: "click the entry price; drag the target, stop and right edge" },
+  { id: "short", label: "Short position", group: "positions", points: 1, hint: "click the entry price; drag the target, stop and right edge" },
+  { id: "rect", label: "Rectangle", group: "shapes", points: 2, hint: clicks(2) },
+  { id: "brush", label: "Brush", group: "shapes", points: 0, hint: "drag on the chart to draw" },
+  { id: "path", label: "Path", group: "shapes", points: 0, hint: "click to add points; double-click or Enter to finish" },
+  { id: "text", label: "Text", group: "annotation", points: 1, hint: "click where the text goes" },
+  { id: "callout", label: "Callout", group: "annotation", points: 2, hint: "click the point to label, then where the note goes" },
+  { id: "measure", label: "Measure", group: "measure", points: 2, hint: "click the start and end of the range" },
 ];
 
 export const TOOL_GROUPS: { id: ToolGroupId; label: string }[] = [
   { id: "lines", label: "Lines" },
   { id: "fib", label: "Fibonacci & channels" },
+  { id: "positions", label: "Positions" },
   { id: "shapes", label: "Shapes" },
+  { id: "annotation", label: "Text & notes" },
   { id: "measure", label: "Measure" },
 ];
+
+/** Default text for a newly placed text or callout drawing. */
+export const DEFAULT_TEXT: Partial<Record<DrawingKind, string>> = { text: "Text", callout: "Note" };
+/** Tools whose colour is fixed (green profit, red loss), so the colour swatches don't apply. */
+export const FIXED_COLOR: ReadonlySet<DrawingKind> = new Set(["long", "short"]);
 
 export function toolDef(kind: DrawingKind): DrawingToolDef {
   return DRAWING_TOOLS.find((t) => t.id === kind)!;
@@ -98,6 +127,16 @@ const FIB_LEVELS: { level: number; color: string }[] = [
 const HIT_TOLERANCE = 6;
 const HANDLE_RADIUS = 5;
 const FONT = `12px ${FONT_FAMILY}`;
+const TEXT_FONT = `14px ${FONT_FAMILY}`;
+const TEXT_LINE = 18;
+const CALLOUT_PAD = 8;
+/** Brush strokes keep a point every few pixels, up to this many. */
+const BRUSH_MAX_POINTS = 600;
+/** A new long/short spans this many bars, with the stop this far from entry (fraction of the visible price range). */
+const POSITION_BARS = 20;
+const POSITION_STOP = 0.06;
+/** And the target twice as far: a 2:1 reward-to-risk ratio. */
+const POSITION_RR = 2;
 
 export function isDrawing(value: unknown): value is Drawing {
   if (!value || typeof value !== "object") return false;
@@ -106,7 +145,9 @@ export function isDrawing(value: unknown): value is Drawing {
     typeof d.id === "string" &&
     DRAWING_TOOLS.some((t) => t.id === d.kind) &&
     typeof d.color === "string" &&
+    (d.text === undefined || typeof d.text === "string") &&
     Array.isArray(d.points) &&
+    d.points.length > 0 &&
     d.points.every((p) => Number.isFinite(p?.time) && Number.isFinite(p?.price))
   );
 }
@@ -242,17 +283,21 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {
     if (!this.visible || !this.series) return [];
     const series = this.series;
-    return this.drawings
-      .filter((d) => d.kind === "hline" || d.kind === "hray")
-      .map((d) => {
-        const price = d.points[0].price;
-        return {
-          coordinate: () => series.priceToCoordinate(price) ?? -1000,
-          text: () => price.toFixed(this.opts.precision()),
-          textColor: () => "#ffffff",
-          backColor: () => d.color,
-        };
-      });
+    const label = (price: number, color: string): ISeriesPrimitiveAxisView => ({
+      coordinate: () => series.priceToCoordinate(price) ?? -1000,
+      text: () => price.toFixed(this.opts.precision()),
+      textColor: () => "#ffffff",
+      backColor: () => color,
+    });
+    return this.drawings.flatMap((d) => {
+      if (d.kind === "hline" || d.kind === "hray") return [label(d.points[0].price, d.color)];
+      // A selected long/short shows its entry, target and stop on the price axis.
+      if ((d.kind === "long" || d.kind === "short") && d.id === this.selectedId && d.points.length === 3) {
+        const [entry, target, stop] = d.points;
+        return [label(entry.price, "#787b86"), label(target.price, CHART_THEME.up), label(stop.price, CHART_THEME.down)];
+      }
+      return [];
+    });
   }
 
   timeAxisViews(): readonly ISeriesPrimitiveAxisView[] {
@@ -331,6 +376,13 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.changed();
   }
 
+  setText(id: string, text: string) {
+    const drawing = this.drawings.find((d) => d.id === id);
+    if (!drawing || drawing.text === text) return;
+    drawing.text = text;
+    this.changed();
+  }
+
   remove(id: string) {
     this.drawings = this.drawings.filter((d) => d.id !== id);
     if (this.selectedId === id) this.select(null);
@@ -387,15 +439,18 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     return x === null || y === null ? null : { x, y };
   }
 
-  /** The chart point under (x, y), snapped to a bar and, with the magnet on, to its O/H/L/C. */
-  private fromScreen(x: number, y: number): DrawingPoint | null {
+  /**
+   * The chart point under (x, y), snapped to a bar and, with the magnet on, to its O/H/L/C.
+   * `snap: false` keeps the exact spot (brush strokes).
+   */
+  private fromScreen(x: number, y: number, snap = true): DrawingPoint | null {
     const rawLogical = this.opts.chart.timeScale().coordinateToLogical(x);
     let price: number | null = this.series?.coordinateToPrice(y) ?? null;
     if (rawLogical === null || price === null) return null;
-    const logical = Math.round(rawLogical);
+    const logical = snap ? Math.round(rawLogical) : rawLogical;
     const time = this.logicalToTime(logical);
     if (time === null) return null;
-    if (this.magnet) {
+    if (snap && this.magnet) {
       const bar = this.opts.bars()[logical];
       if (bar) {
         const target = price;
@@ -433,17 +488,62 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (!this.tool) return;
     const point = this.fromScreen(x, y);
     if (!point) return;
+    if (this.tool === "path") {
+      // Clicking the last point again (a double-click) finishes the path.
+      const last = this.pending[this.pending.length - 1];
+      const lastScreen = last ? this.toScreen(last) : null;
+      if (lastScreen && this.pending.length >= 2 && Math.hypot(lastScreen.x - x, lastScreen.y - y) <= 8) {
+        this.finish(this.pending);
+        return;
+      }
+      if (!last || last.time !== point.time || last.price !== point.price) this.pending.push(point);
+      this.update();
+      return;
+    }
+    if (this.tool === "long" || this.tool === "short") {
+      this.finish(this.positionPoints(point, this.tool));
+      return;
+    }
     this.pending.push(point);
     const def = toolDef(this.tool);
     if (this.pending.length < def.points) {
       this.update();
       return;
     }
+    this.finish(this.pending);
+  }
+
+  /**
+   * A new long/short at `entry`: target and stop sized from the visible price range (2:1 reward to
+   * risk) and a box POSITION_BARS bars wide. Points are [entry, target, stop]; target and stop
+   * share the box's right edge.
+   */
+  private positionPoints(entry: DrawingPoint, kind: "long" | "short"): DrawingPoint[] {
+    const pane = this.opts.chart.paneSize(0);
+    const top = this.series?.coordinateToPrice(0);
+    const bottom = this.series?.coordinateToPrice(pane.height);
+    const range = top != null && bottom != null ? Math.abs(top - bottom) : 0;
+    const risk = range > 0 ? range * POSITION_STOP : Math.abs(entry.price) * 0.01;
+    const dir = kind === "long" ? 1 : -1;
+    const start = this.timeToLogical(entry.time);
+    const end = (start === null ? null : this.logicalToTime(start + POSITION_BARS)) ?? entry.time + POSITION_BARS * this.span();
+    return [
+      entry,
+      { time: end, price: entry.price + dir * risk * POSITION_RR },
+      { time: end, price: entry.price - dir * risk },
+    ];
+  }
+
+  private finish(points: DrawingPoint[]) {
+    if (!this.tool) return;
+    const kind = this.tool;
+    const text = DEFAULT_TEXT[kind];
     const drawing: Drawing = {
       id: `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-      kind: this.tool,
-      points: this.pending,
+      kind,
+      points,
       color: DRAWING_COLORS[0],
+      ...(text !== undefined && { text }),
     };
     this.drawings = [...this.drawings, drawing];
     this.tool = null;
@@ -456,12 +556,16 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private handleCrosshair(param: MouseEventParams<Time>) {
-    if (!this.tool || this.pending.length === 0) return;
+    if (!this.tool || this.tool === "brush" || this.pending.length === 0) return;
     this.hover = param.point && (param.paneIndex ?? 0) === 0 ? this.fromScreen(param.point.x, param.point.y) : null;
     this.update();
   }
 
   private handlePress(clientX: number, clientY: number, event: Event) {
+    if (this.tool === "brush") {
+      this.startBrush(clientX, clientY, event);
+      return;
+    }
     if (this.tool) {
       this.placeDown = this.local(clientX, clientY);
       return;
@@ -509,6 +613,50 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     window.addEventListener("touchend", end);
   }
 
+  /** Brush: the stroke follows the pointer from press to release. */
+  private startBrush(clientX: number, clientY: number, event: Event) {
+    const start = this.local(clientX, clientY);
+    const first = start ? this.fromScreen(start.x, start.y, false) : null;
+    if (!start || !first) return;
+    event.stopPropagation();
+    event.preventDefault();
+    this.pending = [first];
+    let last = start;
+    this.opts.chart.applyOptions({ handleScroll: false, handleScale: false });
+
+    const move = (cx: number, cy: number) => {
+      const rect = this.opts.container.getBoundingClientRect();
+      const p = { x: cx - rect.left, y: cy - rect.top };
+      if (Math.hypot(p.x - last.x, p.y - last.y) < 3 || this.pending.length >= BRUSH_MAX_POINTS) return;
+      const point = this.fromScreen(p.x, p.y, false);
+      if (!point) return;
+      last = p;
+      this.pending.push(point);
+      this.update();
+    };
+    const onMouseMove = (e: MouseEvent) => move(e.clientX, e.clientY);
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      move(e.touches[0].clientX, e.touches[0].clientY);
+    };
+    const end = () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", end);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", end);
+      this.opts.chart.applyOptions({ handleScroll: true, handleScale: true });
+      if (this.tool === "brush" && this.pending.length >= 2) this.finish(this.pending);
+      else {
+        this.pending = [];
+        this.update();
+      }
+    };
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", end);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", end);
+  }
+
   private dragTo(clientX: number, clientY: number) {
     const drag = this.drag;
     const drawing = drag && this.drawings.find((d) => d.id === drag.id);
@@ -521,6 +669,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       const point = this.fromScreen(x, y);
       if (!point) return;
       drawing.points[drag.handle] = point;
+      // A position's target and stop share the right edge.
+      if ((drawing.kind === "long" || drawing.kind === "short") && drag.handle > 0) {
+        drawing.points[3 - drag.handle] = { ...drawing.points[3 - drag.handle], time: point.time };
+      }
     } else {
       const logical = this.opts.chart.timeScale().coordinateToLogical(x);
       const price = this.series?.coordinateToPrice(y);
@@ -548,6 +700,12 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private handleKey(e: KeyboardEvent) {
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+    // Enter finishes a path that has at least two points (Esc cancels it, like any tool).
+    if (this.tool === "path" && e.key === "Enter" && this.pending.length >= 2) {
+      e.preventDefault();
+      this.finish(this.pending);
+      return;
+    }
     if (e.key === "Escape") {
       if (this.tool) {
         this.setTool(null);
@@ -588,7 +746,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       const pts = this.screenPoints(d);
       if (!pts) continue;
       const handle = pts.findIndex((p) => Math.hypot(p.x - x, p.y - y) <= HANDLE_RADIUS + 3);
-      if (handle >= 0 && d.kind !== "hline" && d.kind !== "vline") return { id: d.id, handle };
+      if (handle >= 0 && !NO_HANDLES.has(d.kind)) return { id: d.id, handle };
       if (this.hitsBody(d, pts, x, y, pane.width, pane.height)) return { id: d.id, handle: null };
     }
     return null;
@@ -626,6 +784,23 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         const poly = [a, b, { x: b.x, y: b.y + dy }, { x: a.x, y: a.y + dy }];
         return near(a, b) || near(poly[3], poly[2]) || pointInPolygon({ x, y }, poly);
       }
+      case "brush":
+      case "path":
+        return pts.some((p, i) => i > 0 && near(pts[i - 1], p));
+      case "long":
+      case "short": {
+        if (!b || !c) return false;
+        const top = Math.min(b.y, c.y, a.y);
+        const bottom = Math.max(b.y, c.y, a.y);
+        return x >= Math.min(a.x, b.x) && x <= Math.max(a.x, b.x) && y >= top - HIT_TOLERANCE && y <= bottom + HIT_TOLERANCE;
+      }
+      case "text":
+        return inBox({ x, y }, textBox(d, a), HIT_TOLERANCE / 2);
+      case "callout": {
+        if (!b) return false;
+        const box = calloutBox(d, b);
+        return inBox({ x, y }, box, 0) || near(a, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
+      }
     }
   }
 
@@ -657,7 +832,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       // The drawing being placed: the clicked points plus the one under the cursor.
       if (this.tool && this.pending.length > 0) {
         const points = this.hover ? [...this.pending, this.hover] : this.pending;
-        const preview: Drawing = { id: "preview", kind: this.tool, points, color: DRAWING_COLORS[0] };
+        const preview: Drawing = { id: "preview", kind: this.tool, points, color: DRAWING_COLORS[0], text: DEFAULT_TEXT[this.tool] };
         const pts = this.screenPoints(preview);
         if (pts) this.drawOne(ctx, preview, pts, width, height, true);
       }
@@ -747,9 +922,40 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       case "measure":
         if (b) this.drawMeasure(ctx, d, a, b);
         break;
+      case "brush":
+        ctx.lineWidth = 2;
+        smoothLine(ctx, pts);
+        break;
+      case "path":
+        ctx.lineWidth = 2;
+        polyline(ctx, pts);
+        for (const p of pts) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      case "long":
+      case "short":
+        if (b && c) this.drawPosition(ctx, d, a, b, c, width);
+        break;
+      case "text":
+        drawTextLines(ctx, d, a);
+        break;
+      case "callout":
+        if (b) drawCallout(ctx, d, a, b);
+        break;
     }
 
-    if (selected) {
+    if (selected && NO_HANDLES.has(d.kind) && (d.kind === "brush" || d.kind === "text")) {
+      // No handles to drag: outline what is selected instead.
+      const box = d.kind === "text" ? textBox(d, a) : boundsOf(pts);
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = d.color;
+      ctx.strokeRect(box.x - 4, box.y - 4, box.w + 8, box.h + 8);
+      ctx.setLineDash([]);
+    } else if (selected) {
       ctx.setLineDash([]);
       ctx.lineWidth = 1.5;
       for (const p of pts) {
@@ -757,10 +963,91 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         ctx.arc(p.x, p.y, HANDLE_RADIUS, 0, Math.PI * 2);
         ctx.fillStyle = CHART_THEME.bg;
         ctx.fill();
-        ctx.strokeStyle = d.color;
+        ctx.strokeStyle = FIXED_COLOR.has(d.kind) ? "#d1d4dc" : d.color;
         ctx.stroke();
       }
     }
+  }
+
+  /**
+   * Long/short position: the reward zone (entry to target) in green, the risk zone (entry to stop)
+   * in red, with prices, percentages and reward-to-risk, and how the trade would have played out
+   * on the bars inside the box.
+   */
+  private drawPosition(ctx: CanvasRenderingContext2D, d: Drawing, a: Pt, b: Pt, c: Pt, width: number) {
+    const [entry, target, stop] = d.points;
+    const precision = this.opts.precision();
+    const left = Math.min(a.x, b.x);
+    const right = Math.max(a.x, b.x);
+    const w = right - left;
+    const long = d.kind === "long";
+    const signedPct = (price: number) => {
+      const pct = entry.price !== 0 ? ((price - entry.price) / entry.price) * 100 : 0;
+      return `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+    };
+
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle = CHART_THEME.up;
+    ctx.fillRect(left, Math.min(a.y, b.y), w, Math.abs(b.y - a.y));
+    ctx.fillStyle = CHART_THEME.down;
+    ctx.fillRect(left, Math.min(a.y, c.y), w, Math.abs(c.y - a.y));
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = CHART_THEME.up;
+    line(ctx, { x: left, y: b.y }, { x: right, y: b.y });
+    ctx.strokeStyle = CHART_THEME.down;
+    line(ctx, { x: left, y: c.y }, { x: right, y: c.y });
+    ctx.strokeStyle = "#d1d4dc";
+    line(ctx, { x: left, y: a.y }, { x: right, y: a.y });
+
+    // The outcome on the bars so far: a dashed line from entry to the exit (or the latest close).
+    const outcome = this.positionOutcome(d);
+    if (outcome) {
+      const exit = this.toScreen({ time: outcome.time, price: outcome.price });
+      if (exit) {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "#d1d4dc";
+        line(ctx, a, { x: Math.min(exit.x, right), y: exit.y });
+        ctx.setLineDash([]);
+      }
+    }
+
+    const risk = Math.abs(entry.price - stop.price);
+    const reward = Math.abs(target.price - entry.price);
+    const rr = risk > 0 ? (reward / risk).toFixed(2) : "—";
+    const targetAbove = b.y <= a.y;
+    const cx = Math.max(left + 60, Math.min(left + w / 2, width - 60));
+    labelBox(ctx, [`Target: ${target.price.toFixed(precision)} (${signedPct(target.price)})`], cx, b.y, CHART_THEME.up, targetAbove);
+    labelBox(ctx, [`Stop: ${stop.price.toFixed(precision)} (${signedPct(stop.price)})`], cx, c.y, CHART_THEME.down, !targetAbove);
+
+    const lines = [`${long ? "Long" : "Short"} ${entry.price.toFixed(precision)} · R:R ${rr}`];
+    if (outcome) {
+      const pnl = (long ? 1 : -1) * (entry.price !== 0 ? ((outcome.price - entry.price) / entry.price) * 100 : 0);
+      const text = `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%`;
+      lines.push(outcome.kind === "target" ? `Target reached ${text}` : outcome.kind === "stop" ? `Stopped out ${text}` : `Open P&L ${text}`);
+    }
+    // On the entry line, inside the reward zone, so it doesn't cover the (usually smaller) risk zone.
+    labelBox(ctx, lines, cx, a.y, "#363a45", targetAbove);
+  }
+
+  /**
+   * How a long/short plays out on the loaded bars after its entry, up to its right edge: the first
+   * bar that touches the stop or target closes it (the stop wins when one bar touches both, the
+   * cautious reading). Otherwise it is open at the latest close inside the box.
+   */
+  private positionOutcome(d: Drawing): { kind: "target" | "stop" | "open"; time: number; price: number } | null {
+    const [entry, target, stop] = d.points;
+    const end = Math.max(target.time, stop.time);
+    const long = d.kind === "long";
+    let last: Candle | null = null;
+    for (const bar of this.opts.bars()) {
+      if (bar.time <= entry.time) continue;
+      if (bar.time > end) break;
+      if (long ? bar.low <= stop.price : bar.high >= stop.price) return { kind: "stop", time: bar.time, price: stop.price };
+      if (long ? bar.high >= target.price : bar.low <= target.price) return { kind: "target", time: bar.time, price: target.price };
+      last = bar;
+    }
+    return last ? { kind: "open", time: last.time, price: last.close } : null;
   }
 
   private drawFib(ctx: CanvasRenderingContext2D, d: Drawing, a: Pt, b: Pt) {
@@ -821,9 +1108,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const l1 = this.timeToLogical(p1.time) ?? 0;
     const bars = Math.round(l1 - l0);
     const sign = change >= 0 ? "+" : "";
+    const from = Math.min(p0.time, p1.time);
+    const to = Math.max(p0.time, p1.time);
+    let volume = 0;
+    for (const bar of this.opts.bars()) if (bar.time >= from && bar.time <= to) volume += bar.volume;
     const lines = [
       `${sign}${change.toFixed(this.opts.precision())} (${sign}${pct.toFixed(2)}%)`,
       `${bars} bars, ${formatDuration(Math.abs(p1.time - p0.time))}`,
+      ...(volume > 0 ? [`Vol ${formatCompact(volume)}`] : []),
     ];
     const padX = 8;
     const lineH = 16;
@@ -843,6 +1135,132 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 }
 
 // ---- Geometry helpers -----------------------------------------------------------------------
+
+/** Drawn without drag handles: brush strokes and text move as a whole. */
+const NO_HANDLES: ReadonlySet<DrawingKind> = new Set(["hline", "vline", "brush", "text"]);
+
+type Box = { x: number; y: number; w: number; h: number };
+
+function inBox(p: Pt, box: Box, pad: number): boolean {
+  return p.x >= box.x - pad && p.x <= box.x + box.w + pad && p.y >= box.y - pad && p.y <= box.y + box.h + pad;
+}
+
+function boundsOf(pts: Pt[]): Box {
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+let measurer: CanvasRenderingContext2D | null = null;
+function textWidth(text: string, font: string): number {
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return text.length * 8;
+  measurer.font = font;
+  return measurer.measureText(text).width;
+}
+
+/** The text's lines; an emptied text shows its placeholder so it can still be found and edited. */
+function textLines(d: Drawing): { lines: string[]; placeholder: boolean } {
+  const text = d.text ?? "";
+  if (text.trim()) return { lines: text.split("\n"), placeholder: false };
+  return { lines: [DEFAULT_TEXT[d.kind] ?? "Text"], placeholder: true };
+}
+
+/** A text drawing hangs from its point (its top-left corner). */
+function textBox(d: Drawing, at: Pt): Box {
+  const { lines } = textLines(d);
+  return { x: at.x, y: at.y, w: Math.max(...lines.map((l) => textWidth(l, TEXT_FONT))), h: lines.length * TEXT_LINE };
+}
+
+/** A callout's note is centred on its second point. */
+function calloutBox(d: Drawing, at: Pt): Box {
+  const { lines } = textLines(d);
+  const w = Math.max(...lines.map((l) => textWidth(l, TEXT_FONT))) + CALLOUT_PAD * 2;
+  const h = lines.length * TEXT_LINE + CALLOUT_PAD * 2;
+  return { x: at.x - w / 2, y: at.y - h / 2, w, h };
+}
+
+function drawTextLines(ctx: CanvasRenderingContext2D, d: Drawing, at: Pt) {
+  const { lines, placeholder } = textLines(d);
+  ctx.font = TEXT_FONT;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = d.color;
+  ctx.globalAlpha = placeholder ? 0.45 : 1;
+  lines.forEach((l, i) => ctx.fillText(l, at.x, at.y + i * TEXT_LINE + 2));
+  ctx.globalAlpha = 1;
+  ctx.font = FONT;
+}
+
+/** A filled note at `box` with a tail pointing at `anchor`. */
+function drawCallout(ctx: CanvasRenderingContext2D, d: Drawing, anchor: Pt, at: Pt) {
+  const box = calloutBox(d, at);
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const angle = Math.atan2(anchor.y - cy, anchor.x - cx);
+  const base = 7;
+  ctx.fillStyle = d.color;
+  ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(angle + Math.PI / 2) * base, cy + Math.sin(angle + Math.PI / 2) * base);
+  ctx.lineTo(anchor.x, anchor.y);
+  ctx.lineTo(cx + Math.cos(angle - Math.PI / 2) * base, cy + Math.sin(angle - Math.PI / 2) * base);
+  ctx.closePath();
+  ctx.fill();
+  roundRect(ctx, box.x, box.y, box.w, box.h, 4);
+  ctx.fill();
+  const { lines, placeholder } = textLines(d);
+  ctx.font = TEXT_FONT;
+  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha = placeholder ? 0.6 : 1;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  lines.forEach((l, i) => ctx.fillText(l, box.x + CALLOUT_PAD, box.y + CALLOUT_PAD + i * TEXT_LINE + 2));
+  ctx.globalAlpha = 1;
+  ctx.font = FONT;
+}
+
+/**
+ * A label box centred horizontally on `cx`: above `y` (`above` true), below it (false) or centred
+ * on it (null).
+ */
+function labelBox(ctx: CanvasRenderingContext2D, lines: string[], cx: number, y: number, bg: string, above: boolean | null) {
+  const padX = 8;
+  const lineH = 16;
+  ctx.font = FONT;
+  const w = Math.max(...lines.map((t) => ctx.measureText(t).width)) + padX * 2;
+  const h = lines.length * lineH + 6;
+  const top = above === null ? y - h / 2 : above ? y - h - 4 : y + 4;
+  ctx.fillStyle = bg;
+  roundRect(ctx, cx - w / 2, top, w, h, 3);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  lines.forEach((t, i) => ctx.fillText(t, cx, top + 3 + lineH * i + lineH / 2));
+}
+
+function polyline(ctx: CanvasRenderingContext2D, pts: Pt[]) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+}
+
+/** A freehand stroke, smoothed with curves through the midpoints of its samples. */
+function smoothLine(ctx: CanvasRenderingContext2D, pts: Pt[]) {
+  if (pts.length < 3) return polyline(ctx, pts);
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
+  ctx.stroke();
+}
 
 function line(ctx: CanvasRenderingContext2D, a: Pt, b: Pt) {
   ctx.beginPath();

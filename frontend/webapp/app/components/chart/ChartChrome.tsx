@@ -6,6 +6,7 @@ import type { ChartController, ScaleMode } from "./chart-controller";
 import {
   DRAWING_COLORS,
   DRAWING_TOOLS,
+  FIXED_COLOR,
   TOOL_GROUPS,
   toolDef,
   type Drawing,
@@ -60,6 +61,30 @@ const TOOL_ICONS: Record<DrawingKind, ReactNode> = {
   fib: <path d="M3 5h18M3 9.5h18M3 14h18M3 19h18M6 19 18 5" />,
   channel: <path d="M3 14 14 3M10 21 21 10M6.5 17.5 17.5 6.5" />,
   rect: <rect x="4" y="6" width="16" height="12" rx="1" />,
+  brush: <path d="M4 19c2.5 0 3.5-1.5 3.5-3.5S9 12 11 12s3 1.5 5-1 2.5-5 4-6" />,
+  path: (
+    <>
+      <path d="M4 18 9 8l6 7 5-9" />
+      <circle cx="4" cy="18" r="1.5" />
+      <circle cx="9" cy="8" r="1.5" />
+      <circle cx="15" cy="15" r="1.5" />
+      <circle cx="20" cy="6" r="1.5" />
+    </>
+  ),
+  long: (
+    <>
+      <rect x="4" y="4" width="16" height="9" rx="1" />
+      <path d="M4 13h16M4 13v6h16v-6M12 10V6M10 8l2-2 2 2" />
+    </>
+  ),
+  short: (
+    <>
+      <rect x="4" y="11" width="16" height="9" rx="1" />
+      <path d="M4 11h16M4 11V5h16v6M12 14v4M10 16l2 2 2-2" />
+    </>
+  ),
+  text: <path d="M5 6V4h14v2M12 4v16M9 20h6" />,
+  callout: <path d="M4 5h16v10h-9l-4 4v-4H4z" />,
   measure: <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />,
 };
 
@@ -88,7 +113,9 @@ export function DrawingRail({
   const [lastUsed, setLastUsed] = useState<Record<ToolGroupId, DrawingKind>>({
     lines: "trend",
     fib: "fib",
+    positions: "long",
     shapes: "rect",
+    annotation: "text",
     measure: "measure",
   });
   const [openGroup, setOpenGroup] = useState<ToolGroupId | null>(null);
@@ -249,20 +276,29 @@ function RailBtn({
 export function DrawingToolbar({
   drawing,
   onColor,
+  onText,
   onDelete,
 }: {
   drawing: Drawing;
   onColor: (color: string) => void;
+  onText: (text: string) => void;
   onDelete: () => void;
 }) {
+  const hasText = drawing.kind === "text" || drawing.kind === "callout";
   return (
     <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1 rounded-md border border-chart-border bg-chart-raised px-2 py-1.5 shadow-xl shadow-black/60">
-      <span className="flex items-center gap-1.5 pr-2 text-body text-chart-text">
+      <span className="flex items-center gap-1.5 whitespace-nowrap pr-2 text-body text-chart-text">
         <ToolIcon>{TOOL_ICONS[drawing.kind]}</ToolIcon>
         {toolDef(drawing.kind).label}
       </span>
-      <div className="mx-1 h-5 w-px bg-chart-border" />
-      {DRAWING_COLORS.map((color) => (
+      {hasText && (
+        <>
+          <div className="mx-1 h-5 w-px bg-chart-border" />
+          <DrawingTextInput key={drawing.id} value={drawing.text ?? ""} onChange={onText} />
+        </>
+      )}
+      {!FIXED_COLOR.has(drawing.kind) && <div className="mx-1 h-5 w-px bg-chart-border" />}
+      {!FIXED_COLOR.has(drawing.kind) && DRAWING_COLORS.map((color) => (
         <button
           key={color}
           type="button"
@@ -287,6 +323,39 @@ export function DrawingToolbar({
         </ToolIcon>
       </button>
     </div>
+  );
+}
+
+/**
+ * The text of a text or callout drawing, edited in place. It takes focus when the drawing is
+ * selected (including right after placing it). Enter or Esc finishes; Shift+Enter adds a line.
+ */
+function DrawingTextInput({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  return (
+    <textarea
+      ref={ref}
+      aria-label="Drawing text"
+      rows={1}
+      value={draft}
+      maxLength={500}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChange(e.target.value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      className="h-7 w-48 resize-none rounded border border-chart-border bg-chart-bg px-2 py-1 text-body leading-5 text-chart-text outline-none focus:border-chart-accent"
+    />
   );
 }
 

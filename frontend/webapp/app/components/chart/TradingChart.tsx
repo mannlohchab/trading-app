@@ -450,13 +450,14 @@ export function TradingChart({
             <BarCountdown controller={controller} interval={interval} />
             {tool && (
               <div className="pointer-events-none absolute bottom-10 left-1/2 z-10 -translate-x-1/2 rounded-md bg-chart-hover px-3 py-1.5 text-body text-chart-text shadow-lg">
-                {toolDef(tool).label}: click {toolDef(tool).points === 1 ? "the chart to place it" : `${toolDef(tool).points} points on the chart`} · Esc to cancel
+                {toolDef(tool).label}: {toolDef(tool).hint} · Esc to cancel
               </div>
             )}
             {selectedDrawing && !tool && (
               <DrawingToolbar
                 drawing={selectedDrawing}
                 onColor={(color) => controller?.drawings.setColor(selectedDrawing.id, color)}
+                onText={(text) => controller?.drawings.setText(selectedDrawing.id, text)}
                 onDelete={() => controller?.drawings.remove(selectedDrawing.id)}
               />
             )}
