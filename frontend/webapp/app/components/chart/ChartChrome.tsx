@@ -119,7 +119,7 @@ export function DrawingRail({
   return (
     <div
       ref={railRef}
-      className="relative z-20 flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-chart-border bg-chart-panel py-2.5"
+      className="relative z-20 flex w-11 shrink-0 flex-col items-center gap-0.5 border-r border-chart-border bg-chart-panel py-1.5"
     >
       <RailBtn label="Crosshair" active={tool === null} onClick={() => onToolChange(null)}>
         <path d="M12 4v16M4 12h16" />
@@ -157,7 +157,7 @@ export function DrawingRail({
               </button>
             )}
             {openGroup === group.id && (
-              <div className="absolute left-full top-0 z-30 ml-2 w-56 overflow-hidden rounded-md border border-chart-border bg-chart-panel py-1 shadow-xl shadow-black/50">
+              <div className="absolute left-full top-0 z-30 ml-1.5 w-56 overflow-hidden rounded-md border border-chart-border bg-chart-raised py-1 shadow-xl shadow-black/60">
                 <div className="px-3 pb-1 pt-1.5 text-micro font-semibold uppercase tracking-wide text-chart-muted">
                   {group.label}
                 </div>
@@ -233,10 +233,10 @@ function RailBtn({
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      className={`relative flex size-9 items-center justify-center rounded-md disabled:opacity-30 ${
+      className={`relative flex size-8 items-center justify-center rounded disabled:opacity-30 ${
         active
-          ? "bg-chart-hover text-chart-accent before:absolute before:-left-1.5 before:h-6 before:w-0.5 before:rounded-full before:bg-chart-accent"
-          : "text-chart-text/80 hover:bg-chart-hover hover:text-chart-text"
+          ? "bg-chart-raised text-chart-text before:absolute before:left-0 before:h-4 before:w-0.5 before:bg-chart-accent"
+          : "text-chart-muted hover:bg-chart-raised hover:text-chart-text"
       }`}
     >
       <ToolIcon>{children}</ToolIcon>
@@ -256,7 +256,7 @@ export function DrawingToolbar({
   onDelete: () => void;
 }) {
   return (
-    <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1 rounded-md border border-chart-border bg-chart-panel px-2 py-1.5 shadow-xl shadow-black/40">
+    <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1 rounded-md border border-chart-border bg-chart-raised px-2 py-1.5 shadow-xl shadow-black/60">
       <span className="flex items-center gap-1.5 pr-2 text-body text-chart-text">
         <ToolIcon>{TOOL_ICONS[drawing.kind]}</ToolIcon>
         {toolDef(drawing.kind).label}
@@ -330,13 +330,13 @@ interface ChartFooterProps {
 
 export function ChartFooter({ onRange, scaleMode, onScaleModeChange, autoScale, onAutoScale }: ChartFooterProps) {
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1 border-t border-chart-border bg-chart-panel px-3 text-body">
+    <div className="flex h-8 shrink-0 items-center gap-0.5 border-t border-chart-border bg-chart-panel px-2 text-[12px]">
       {RANGES.map((range) => (
         <button
           key={range.id}
           type="button"
           onClick={() => onRange(range)}
-          className="h-7 min-w-9 rounded-md px-2 font-medium text-chart-text/80 hover:bg-chart-hover hover:text-chart-text"
+          className="h-6 min-w-8 rounded px-1.5 font-medium text-chart-muted hover:bg-chart-raised hover:text-chart-text"
         >
           {range.id}
         </button>
@@ -365,8 +365,8 @@ function ScaleBtn({ active, onClick, children }: { active: boolean; onClick: () 
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`h-7 rounded-md px-2 font-medium hover:bg-chart-hover ${
-        active ? "text-chart-accent" : "text-chart-text/80 hover:text-chart-text"
+      className={`h-6 rounded px-1.5 font-medium hover:bg-chart-raised ${
+        active ? "text-chart-accent" : "text-chart-muted hover:text-chart-text"
       }`}
     >
       {children}
@@ -393,7 +393,7 @@ function Clock() {
     return () => window.clearInterval(id);
   }, []);
   return (
-    <span className="px-1 font-mono text-body text-chart-text/80" suppressHydrationWarning>
+    <span className="px-1 font-mono text-[12px] tabular-nums text-chart-muted" suppressHydrationWarning>
       {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())} {utcOffsetLabel(now)}
     </span>
   );

@@ -27,7 +27,7 @@ function Pnl({ value, suffix }: { value: number | null; suffix?: string }) {
 
 const typeLabel = (o: Order) => (o.type === "stop" ? "Stop" : o.type === "limit" ? "Limit" : "Market");
 
-export function BottomPanel() {
+export function BottomPanel({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { account, positions, openOrders, stopOrders, fills, orderHistory, cancelOrder, closePosition } =
     useTradingStore();
   const [tab, setTab] = useState<Tab>("positions");
@@ -76,26 +76,47 @@ export function BottomPanel() {
     ]);
 
   return (
-    <div className="flex h-56 shrink-0 flex-col border-t border-ex-border bg-ex-panel">
-      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-ex-border px-2 text-control">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`relative flex h-full items-center px-3.5 ${
-              tab === t.id
-                ? "font-medium text-ex-text after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-ex-accent"
-                : "text-ex-muted hover:text-ex-text"
-            }`}
+    <div className={`flex shrink-0 flex-col border-t border-ex-border bg-ex-panel ${open ? "h-56" : "h-8"}`}>
+      <div className={`flex shrink-0 items-center gap-0.5 px-1 text-[13px] ${open ? "h-9 border-b border-ex-border" : "h-8"}`}>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex h-7 items-center gap-1.5 rounded px-2 font-medium text-ex-text hover:bg-ex-panel-2"
+        >
+          <svg
+            width="10"
+            height="10"
+            viewBox="0 0 10 10"
+            fill="currentColor"
+            aria-hidden
+            className={`text-ex-muted ${open ? "" : "-rotate-90"}`}
           >
-            {t.label}
-            {typeof t.count === "number" && t.count > 0 ? <span className="ml-1.5 rounded bg-ex-panel-2 px-1.5 text-label text-ex-accent">{t.count}</span> : null}
-          </button>
-        ))}
+            <path d="M1 3.5h8L5 8z" />
+          </svg>
+          Paper trading
+        </button>
+        {open &&
+          tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`relative flex h-full items-center px-2.5 ${
+                tab === t.id
+                  ? "font-medium text-ex-text after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-ex-accent"
+                  : "text-ex-muted hover:text-ex-text"
+              }`}
+            >
+              {t.label}
+              {typeof t.count === "number" && t.count > 0 ? (
+                <span className="ml-1.5 rounded bg-ex-panel-2 px-1.5 text-[11px] text-ex-text">{t.count}</span>
+              ) : null}
+            </button>
+          ))}
         {actionError && <span className="ml-3 truncate text-label text-ex-down">{actionError}</span>}
         {account && (
-          <div className="ml-auto hidden items-center gap-6 pr-3 font-mono text-body text-ex-muted lg:flex">
+          <div className="ml-auto hidden items-center gap-4 pr-2 font-mono text-[12px] text-ex-muted md:flex">
             <span>
               Equity <span className="text-ex-text">{account.equity !== null ? formatUsd(account.equity, 2) : "—"}</span>
             </span>
@@ -115,7 +136,7 @@ export function BottomPanel() {
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      {open && <div className="min-h-0 flex-1 overflow-auto">
         {tab === "positions" && (
           <Table
             headers={["Symbol", "Side", "Size", "Entry", "Mark", "uPnL", ""]}
@@ -194,7 +215,7 @@ export function BottomPanel() {
             ])}
           />
         )}
-      </div>
+      </div>}
     </div>
   );
 }

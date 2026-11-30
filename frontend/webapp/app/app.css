@@ -52,20 +52,20 @@
   --text-price: 18px;
   --text-price--line-height: 24px;
 
-  /* Exchange chrome — same navy as the chart pane */
-  --color-ex-bg: #0c0e14;
-  --color-ex-panel: #0c0e14;
-  --color-ex-panel-2: #1a1e29;
-  --color-ex-border: #1c2030;
-  --color-ex-border-strong: #2a2f3d;
+  /* TradingView black. One surface for chrome and the chart, raised only for menus and hover. */
+  --color-ex-bg: #000000;
+  --color-ex-panel: #000000;
+  --color-ex-panel-2: #1e222d;
+  --color-ex-border: #2a2e39;
+  --color-ex-border-strong: #363a45;
   --color-ex-text: #d1d4dc;
   --color-ex-muted: #787b86;
   --color-ex-up: #089981;
   --color-ex-down: #f23645;
-  --color-ex-accent: #f07d00;
+  --color-ex-accent: #2962ff;
   --color-ex-buy: #2962ff;
-  --color-ex-up-dim: #0e2e28;
-  --color-ex-down-dim: #3d1f24;
+  --color-ex-up-dim: #082621;
+  --color-ex-down-dim: #2a1215;
 
   /* Actions on dark chrome */
   --color-ex-slate: #d1d4dc;
@@ -73,17 +73,18 @@
   --color-ex-slate-soft: #363a45;
   --color-ex-slate-muted: #787b86;
 
-  /* Chart pane — near-black TradingView */
-  --color-chart-bg: #0c0e14;
-  --color-chart-panel: #0c0e14;
-  --color-chart-border: #1c2030;
-  --color-chart-hover: #1a1e29;
+  /* Chart pane — same black as the toolbars */
+  --color-chart-bg: #000000;
+  --color-chart-panel: #000000;
+  --color-chart-border: #2a2e39;
+  --color-chart-hover: #2a2e39;
+  --color-chart-raised: #1e222d;
   --color-chart-text: #d1d4dc;
-  --color-chart-muted: #8a8e9b;
-  --color-chart-up: #22ab94;
+  --color-chart-muted: #787b86;
+  --color-chart-up: #089981;
   --color-chart-down: #f23645;
   --color-chart-buy: #2962ff;
-  --color-chart-accent: #ff9800;
+  --color-chart-accent: #2962ff;
 }
 
 html,
@@ -120,6 +121,13 @@ body > div {
 ::-webkit-scrollbar-thumb {
   background: #363a45;
   border-radius: 3px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 1px solid #2962ff;
+  outline-offset: 1px;
 }
 
 ::-webkit-scrollbar-track {

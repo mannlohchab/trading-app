@@ -1,12 +1,12 @@
 // The terminal's chart, drawn with TradingView Lightweight Charts. History comes from
 // `/api/v1/market/candles` (more is loaded as you scroll back), the forming bar from the market
 // WebSocket's candle stream, and between candle updates from the streamed last price.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EXCHANGE, fetchCandles } from "../../lib/api/market";
 import { subscribeCandles } from "../../lib/api/socket";
 import { formatPrice, formatQty } from "../../lib/format";
 import { useTradingStore } from "../../lib/trading-store";
-import type { Candle } from "../../lib/types";
+import type { Candle, Side } from "../../lib/types";
 import {
   ChartController,
   isChartType,
@@ -65,7 +65,20 @@ function savedIndicators(): IndicatorId[] {
 const toOhlc = (bar: Candle | null): OhlcSnapshot | null =>
   bar && { time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume };
 
-export function TradingChart() {
+export function TradingChart({
+  side,
+  below,
+  toolbarEnd,
+  onTrade,
+}: {
+  /** Panels that sit to the right of the chart, under the toolbar. */
+  side?: ReactNode;
+  /** Full-width strip under the chart, such as the paper blotter. */
+  below?: ReactNode;
+  toolbarEnd?: ReactNode;
+  /** Sell / Buy on the chart legend. The ticket side is set either way. */
+  onTrade?: (side: Side) => void;
+}) {
   const {
     interval,
     setInterval,
@@ -386,31 +399,33 @@ export function TradingChart() {
   }, [controller, interval, symbol]);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden border-r border-chart-border bg-chart-bg">
-      <div ref={panelRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-chart-panel">
-        <ChartToolbar
-          interval={interval}
-          onIntervalChange={setInterval}
-          chartType={chartType}
-          onChartTypeChange={setChartType}
-          activeIndicators={indicators}
-          onToggleIndicator={toggleIndicator}
-          onSnapshot={snapshot}
-          fullscreen={fullscreen}
-          onToggleFullscreen={() => void toggleFullscreen()}
-        />
-        <div className="flex min-h-0 flex-1">
-          <DrawingRail
-            tool={tool}
-            onToolChange={setTool}
-            magnet={magnet}
-            onToggleMagnet={() => setMagnet((on) => !on)}
-            drawingsVisible={drawingsVisible}
-            onToggleDrawingsVisible={() => setDrawingsVisible((v) => !v)}
-            drawingCount={drawingCount}
-            onClearDrawings={() => controller?.drawings.clear()}
-          />
-          <div className="relative min-h-0 min-w-0 flex-1 bg-chart-panel">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-chart-bg">
+      <ChartToolbar
+        interval={interval}
+        onIntervalChange={setInterval}
+        chartType={chartType}
+        onChartTypeChange={setChartType}
+        activeIndicators={indicators}
+        onToggleIndicator={toggleIndicator}
+        onSnapshot={snapshot}
+        fullscreen={fullscreen}
+        onToggleFullscreen={() => void toggleFullscreen()}
+        end={toolbarEnd}
+      />
+      <div className="flex min-h-0 flex-1">
+        <div ref={panelRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-chart-panel">
+          <div className="flex min-h-0 flex-1">
+            <DrawingRail
+              tool={tool}
+              onToolChange={setTool}
+              magnet={magnet}
+              onToggleMagnet={() => setMagnet((on) => !on)}
+              drawingsVisible={drawingsVisible}
+              onToggleDrawingsVisible={() => setDrawingsVisible((v) => !v)}
+              drawingCount={drawingCount}
+              onClearDrawings={() => controller?.drawings.clear()}
+            />
+            <div className="relative min-h-0 min-w-0 flex-1 bg-chart-panel">
             <ChartLegend
               symbol={ticker.symbol}
               interval={interval}
@@ -426,7 +441,10 @@ export function TradingChart() {
                 setLegendTick((n) => n + 1);
               }}
               onRemoveIndicator={toggleIndicator}
-              onTradeClick={setOrderSideFocus}
+              onTradeClick={(next) => {
+                setOrderSideFocus(next);
+                onTrade?.(next);
+              }}
             />
             <div ref={containerRef} className="absolute inset-0 bg-chart-panel" />
             <BarCountdown controller={controller} interval={interval} />
@@ -442,21 +460,33 @@ export function TradingChart() {
                 onDelete={() => controller?.drawings.remove(selectedDrawing.id)}
               />
             )}
+            {fullscreen && (
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                className="absolute right-3 top-3 z-20 rounded bg-chart-raised px-2.5 py-1 text-[12px] text-chart-text hover:bg-chart-hover"
+              >
+                Exit full screen
+              </button>
+            )}
             {loading && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-body text-chart-muted">
                 Loading chart…
               </div>
             )}
+            </div>
           </div>
+          <ChartFooter
+            onRange={onRange}
+            scaleMode={scaleMode}
+            onScaleModeChange={setScaleMode}
+            autoScale={autoScale}
+            onAutoScale={() => setAutoScale((on) => !on)}
+          />
         </div>
-        <ChartFooter
-          onRange={onRange}
-          scaleMode={scaleMode}
-          onScaleModeChange={setScaleMode}
-          autoScale={autoScale}
-          onAutoScale={() => setAutoScale((on) => !on)}
-        />
+        {side}
       </div>
+      {below}
     </div>
   );
 }

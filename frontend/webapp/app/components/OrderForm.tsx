@@ -11,7 +11,7 @@ type SizeUnit = "quote" | "base";
 
 const TYPE_LABEL: Record<OrderType, string> = { market: "Market", limit: "Limit", stop: "Stop" };
 
-export function OrderForm() {
+export function OrderForm({ onClose }: { onClose?: () => void }) {
   const {
     symbol,
     ticker,
@@ -151,7 +151,7 @@ export function OrderForm() {
   return (
     <form onSubmit={onSubmit} className="flex h-full min-h-0 flex-col overflow-hidden bg-ex-panel">
       {/* Header */}
-      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-ex-border px-4">
+      <div className="flex h-10 shrink-0 items-center gap-2.5 border-b border-ex-border px-3">
         <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ex-panel-2 text-[9px] font-bold text-ex-text">
           {base.slice(0, 3)}
         </span>
@@ -160,6 +160,18 @@ export function OrderForm() {
         <span className="ml-auto rounded bg-ex-panel-2 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-ex-muted">
           Paper
         </span>
+        {onClose && (
+          <button
+            type="button"
+            aria-label="Close trade panel"
+            onClick={onClose}
+            className="flex size-7 items-center justify-center rounded text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">

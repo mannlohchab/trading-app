@@ -49,23 +49,22 @@ export function ChartLegend({
   const [indicatorsOpen, setIndicatorsOpen] = useState(true);
   const up = ohlc ? ohlc.close >= ohlc.open : true;
   const color = up ? "text-chart-up" : "text-chart-down";
-  const spread = bid > 0 && ask > 0 ? Math.max(0, ask - bid) : 0;
   const change = ohlc ? ohlc.close - ohlc.open : 0;
   const changePct = ohlc && ohlc.open !== 0 ? (change / ohlc.open) * 100 : 0;
 
   return (
-    <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col items-start gap-2 text-body">
+    <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%-8px)] flex-col items-start gap-1.5 text-[12px] leading-4">
       <div className="group pointer-events-auto flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="text-control font-semibold text-chart-text">{pairName(symbol)}</span>
+        <span className="font-semibold text-chart-text">{pairName(symbol)}</span>
         <Dot />
-        <span className="text-chart-text">{intervalLabel(interval)}</span>
+        <span className="text-chart-muted">{intervalLabel(interval)}</span>
         <Dot />
-        <span className="mr-2 text-chart-text">{baseAsset(symbol)}</span>
+        <span className="mr-1 text-chart-muted">{baseAsset(symbol)}</span>
         <RowIcon label={seriesVisible ? "Hide price" : "Show price"} onClick={onToggleSeries} hover>
           {seriesVisible ? <EyeIcon /> : <EyeOffIcon />}
         </RowIcon>
         {ohlc && (
-          <span className="flex flex-wrap items-center gap-x-2.5 font-mono text-body">
+          <span className="flex flex-wrap items-center gap-x-2 font-mono text-[12px] tabular-nums">
             <Value letter="O" className={color}>{formatUsd(ohlc.open, precision)}</Value>
             <Value letter="H" className={color}>{formatUsd(ohlc.high, precision)}</Value>
             <Value letter="L" className={color}>{formatUsd(ohlc.low, precision)}</Value>
@@ -78,11 +77,8 @@ export function ChartLegend({
         )}
       </div>
 
-      <div className="pointer-events-auto flex items-stretch">
+      <div className="pointer-events-auto flex items-stretch gap-1.5">
         <TradeBtn side="sell" price={bid} precision={precision} onClick={() => onTradeClick("sell")} />
-        <span className="flex min-w-[48px] items-center justify-center border-y border-chart-border bg-chart-bg px-2 font-mono text-body text-chart-text">
-          {spread > 0 ? formatUsd(spread, precision) : "—"}
-        </span>
         <TradeBtn side="buy" price={ask} precision={precision} onClick={() => onTradeClick("buy")} />
       </div>
 
@@ -161,14 +157,14 @@ function TradeBtn({
     <button
       type="button"
       onClick={onClick}
-      className={`flex min-w-[88px] flex-col items-center justify-center border px-3 py-1 leading-tight ${
+      className={`flex min-w-[76px] flex-col items-center justify-center rounded-sm border bg-black/40 px-2 py-0.5 leading-tight backdrop-blur-[1px] ${
         buy
-          ? "rounded-r border-chart-buy text-chart-buy hover:bg-chart-buy/10"
-          : "rounded-l border-chart-down text-chart-down hover:bg-chart-down/10"
+          ? "border-chart-buy text-chart-buy hover:bg-chart-buy/15"
+          : "border-chart-down text-chart-down hover:bg-chart-down/15"
       }`}
     >
-      <span className="font-mono text-control font-semibold">{price > 0 ? formatUsd(price, precision) : "—"}</span>
-      <span className="text-micro font-semibold tracking-wider">{buy ? "BUY" : "SELL"}</span>
+      <span className="font-mono text-[13px] font-semibold tabular-nums">{price > 0 ? formatUsd(price, precision) : "—"}</span>
+      <span className="text-[10px] font-semibold tracking-wide">{buy ? "BUY" : "SELL"}</span>
     </button>
   );
 }
