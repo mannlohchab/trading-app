@@ -40,12 +40,12 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  let message = "Oops!";
+  let message = "Something went wrong";
   let details = "An unexpected error occurred.";
   let stack: string | undefined;
 
   if (isRouteErrorResponse(error)) {
-    message = error.status === 404 ? "404" : "Error";
+    message = error.status === 404 ? "Page not found" : "Error";
     details =
       error.status === 404
         ? "The requested page could not be found."
@@ -56,14 +56,29 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   }
 
   return (
-    <main className="pt-16 p-4 container mx-auto">
-      <h1>{message}</h1>
-      <p>{details}</p>
-      {stack && (
-        <pre className="w-full p-4 overflow-x-auto">
-          <code>{stack}</code>
-        </pre>
-      )}
+    <main className="flex min-h-dvh items-center justify-center bg-ex-bg px-4">
+      <div className="w-full max-w-lg rounded-md border border-ex-border bg-ex-panel p-6 shadow-xl shadow-black/60">
+        <p className="text-micro font-semibold uppercase tracking-wide text-ex-muted">ZRS terminal</p>
+        <h1 className="mt-1 text-price font-semibold text-ex-text">{message}</h1>
+        <p className="mt-2 text-body text-ex-muted">{details}</p>
+        <div className="mt-5 flex gap-2">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="h-8 rounded bg-ex-accent px-3 text-body font-medium text-white hover:bg-ex-accent-hover"
+          >
+            Reload
+          </button>
+          <a href="/" className="flex h-8 items-center rounded border border-ex-border-strong px-3 text-body font-medium text-ex-text hover:bg-ex-panel-2">
+            Back to the terminal
+          </a>
+        </div>
+        {stack && (
+          <pre className="mt-5 max-h-64 overflow-auto rounded bg-ex-panel-2 p-3 text-label text-ex-muted">
+            <code>{stack}</code>
+          </pre>
+        )}
+      </div>
     </main>
   );
 }

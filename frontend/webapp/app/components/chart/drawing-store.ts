@@ -1,5 +1,6 @@
 // Chart drawings saved per pair in this browser, and a way for other panels (the AI assistant) to
 // add drawings: the chart takes them live when it shows that pair, otherwise they are saved for it.
+import { CHART_THEME } from "./chart-theme";
 import { DRAWING_COLORS, isDrawing, type Drawing } from "./drawings";
 
 const drawingsKey = (symbol: string) => `terminal.drawings.${symbol}`;
@@ -60,6 +61,6 @@ export function levelDrawings(levels: { price: number; kind: "support" | "resist
       id: newDrawingId(),
       kind: "hline" as const,
       points: [{ time: Date.now(), price: l.price }],
-      color: l.kind === "support" ? "#22ab94" : "#f23645",
+      color: l.kind === "support" ? CHART_THEME.up : CHART_THEME.down,
     }));
 }

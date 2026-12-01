@@ -15,7 +15,7 @@ function inline(text: string): ReactNode[] {
     const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
     if (link)
       return (
-        <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer" className="text-[#5b8cff] underline-offset-2 hover:underline">
+        <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer" className="text-ex-accent-soft underline-offset-2 hover:underline">
           {link[1]}
         </a>
       );

@@ -112,16 +112,16 @@ export function toolDef(kind: DrawingKind): DrawingToolDef {
   return DRAWING_TOOLS.find((t) => t.id === kind)!;
 }
 
-export const DRAWING_COLORS = ["#2962ff", "#f23645", "#22ab94", "#ff9800", "#e040fb", "#d1d4dc"];
+export const DRAWING_COLORS = ["#2962ff", "#f23645", "#089981", "#ff9800", "#e040fb", "#d1d4dc"];
 
 const FIB_LEVELS: { level: number; color: string }[] = [
-  { level: 0, color: "#787b86" },
+  { level: 0, color: CHART_THEME.text },
   { level: 0.236, color: "#f23645" },
   { level: 0.382, color: "#ff9800" },
   { level: 0.5, color: "#4caf50" },
   { level: 0.618, color: "#089981" },
   { level: 0.786, color: "#00bcd4" },
-  { level: 1, color: "#787b86" },
+  { level: 1, color: CHART_THEME.text },
 ];
 
 const HIT_TOLERANCE = 6;
@@ -294,7 +294,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       // A selected long/short shows its entry, target and stop on the price axis.
       if ((d.kind === "long" || d.kind === "short") && d.id === this.selectedId && d.points.length === 3) {
         const [entry, target, stop] = d.points;
-        return [label(entry.price, "#787b86"), label(target.price, CHART_THEME.up), label(stop.price, CHART_THEME.down)];
+        return [label(entry.price, CHART_THEME.text), label(target.price, CHART_THEME.up), label(stop.price, CHART_THEME.down)];
       }
       return [];
     });
@@ -963,7 +963,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         ctx.arc(p.x, p.y, HANDLE_RADIUS, 0, Math.PI * 2);
         ctx.fillStyle = CHART_THEME.bg;
         ctx.fill();
-        ctx.strokeStyle = FIXED_COLOR.has(d.kind) ? "#d1d4dc" : d.color;
+        ctx.strokeStyle = FIXED_COLOR.has(d.kind) ? CHART_THEME.strong : d.color;
         ctx.stroke();
       }
     }
@@ -997,7 +997,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     line(ctx, { x: left, y: b.y }, { x: right, y: b.y });
     ctx.strokeStyle = CHART_THEME.down;
     line(ctx, { x: left, y: c.y }, { x: right, y: c.y });
-    ctx.strokeStyle = "#d1d4dc";
+    ctx.strokeStyle = CHART_THEME.strong;
     line(ctx, { x: left, y: a.y }, { x: right, y: a.y });
 
     // The outcome on the bars so far: a dashed line from entry to the exit (or the latest close).
@@ -1006,7 +1006,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       const exit = this.toScreen({ time: outcome.time, price: outcome.price });
       if (exit) {
         ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = "#d1d4dc";
+        ctx.strokeStyle = CHART_THEME.strong;
         line(ctx, a, { x: Math.min(exit.x, right), y: exit.y });
         ctx.setLineDash([]);
       }
@@ -1027,7 +1027,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       lines.push(outcome.kind === "target" ? `Target reached ${text}` : outcome.kind === "stop" ? `Stopped out ${text}` : `Open P&L ${text}`);
     }
     // On the entry line, inside the reward zone, so it doesn't cover the (usually smaller) risk zone.
-    labelBox(ctx, lines, cx, a.y, "#363a45", targetAbove);
+    labelBox(ctx, lines, cx, a.y, CHART_THEME.raised, targetAbove);
   }
 
   /**

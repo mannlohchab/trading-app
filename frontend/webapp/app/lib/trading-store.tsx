@@ -32,19 +32,23 @@ import {
 import { subscribeQuotes } from "./api/socket";
 import { useAuth } from "./auth";
 import { stepDecimals } from "./pricePrecision";
+import { pushRecentSymbol } from "./symbol-prefs";
 import type { Account, Fill, Interval, Order, PlaceOrderInput, Position, Side, Ticker } from "./types";
 
 type ActionResult = { ok: true; order?: Order } | { ok: false; error: string; code?: string };
+
+/** Loading state of something fetched in the background. */
+export type LoadStatus = "loading" | "ready" | "error";
 
 interface TradingState {
   symbol: string;
   setSymbol: (symbol: string) => void;
   markets: ListedMarket[];
+  marketsStatus: LoadStatus;
+  /** Fetches the market list again (after a failure). */
+  reloadMarkets: () => void;
   interval: Interval;
   setInterval: (interval: Interval) => void;
-  ticker: Ticker;
-  /** True while the live stream is delivering quotes for this pair. */
-  live: boolean;
   instrument: BackendInstrument | null;
   /** Decimals prices of this pair are shown with (from its tick size). */
   pricePrecision: number;
@@ -52,6 +56,10 @@ interface TradingState {
   quantityPrecision: number;
   account: Account | null;
   accountError: string | null;
+  /** "loading" until the first account fetch lands; "error" if it never has. */
+  accountStatus: LoadStatus;
+  /** The last background refresh failed, so what's shown may be out of date. */
+  accountStale: boolean;
   orders: Order[];
   fills: Fill[];
   positions: Position[];
@@ -68,6 +76,18 @@ interface TradingState {
 }
 
 const TradingContext = createContext<TradingState | null>(null);
+
+/**
+ * The live quote for the pair on screen, kept in its own context: it changes many times a second,
+ * and only the price displays should re-render with it, not every panel that reads the store.
+ */
+interface QuoteState {
+  ticker: Ticker;
+  /** True while the live stream is delivering quotes for this pair. */
+  live: boolean;
+}
+
+const QuoteContext = createContext<QuoteState | null>(null);
 
 const ACCOUNT_POLL_MS = 3000;
 const MARKETS_POLL_MS = 30_000;
@@ -91,31 +111,42 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
     return saved && INTERVALS.includes(saved) ? saved : "1h";
   });
   const [markets, setMarkets] = useState<ListedMarket[]>([]);
+  const [marketsStatus, setMarketsStatus] = useState<LoadStatus>("loading");
+  const [marketsAttempt, setMarketsAttempt] = useState(0);
   const [ticker, setTicker] = useState<Ticker>(() => emptyTicker(symbol));
   const [live, setLive] = useState(false);
   const [instrument, setInstrument] = useState<BackendInstrument | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
+  /** At least one account fetch has finished (either way) for this user. */
+  const [accountSettled, setAccountSettled] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [orderSideFocus, setOrderSideFocus] = useState<Side>("buy");
 
   const setSymbol = useCallback((next: string) => {
     setSymbolState(next);
     window.localStorage.setItem("terminal.symbol", next);
+    pushRecentSymbol(next);
   }, []);
   const setInterval = useCallback((next: Interval) => {
     setIntervalState(next);
     window.localStorage.setItem("terminal.interval", next);
   }, []);
 
-  // Market list for the picker.
+  // Market list for the picker. A failed refresh keeps the list it already has.
   useEffect(() => {
     const controller = new AbortController();
+    setMarketsStatus((s) => (s === "error" ? "loading" : s));
     const load = () =>
       fetchMarkets(60, controller.signal)
-        .then(setMarkets)
+        .then((list) => {
+          setMarkets(list);
+          setMarketsStatus("ready");
+        })
         .catch((e) => {
-          if (!controller.signal.aborted) console.warn("markets list failed", e);
+          if (controller.signal.aborted) return;
+          console.warn("markets list failed", e);
+          setMarketsStatus((s) => (s === "ready" ? s : "error"));
         });
     void load();
     const id = window.setInterval(load, MARKETS_POLL_MS);
@@ -123,7 +154,9 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       controller.abort();
       window.clearInterval(id);
     };
-  }, []);
+  }, [marketsAttempt]);
+
+  const reloadMarkets = useCallback(() => setMarketsAttempt((n) => n + 1), []);
 
   // Ticker: REST seed, then the WebSocket; REST again whenever the stream goes quiet.
   useEffect(() => {
@@ -186,12 +219,15 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       setAccountError(null);
     } catch (err) {
       if (seq === refreshSeq.current) setAccountError(humanizeApiError(err));
+    } finally {
+      if (seq === refreshSeq.current) setAccountSettled(true);
     }
   }, [userId]);
 
   useEffect(() => {
     setAccount(null);
     setOrders([]);
+    setAccountSettled(false);
     if (!userId) return;
     void refreshTrading();
     const id = window.setInterval(() => {
@@ -267,20 +303,25 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
     };
   }, [orders]);
 
+  const accountStatus: LoadStatus = account ? "ready" : accountSettled && accountError ? "error" : "loading";
+  const accountStale = account !== null && accountError !== null;
+
   const value = useMemo<TradingState>(
     () => ({
       symbol,
       setSymbol,
       markets,
+      marketsStatus,
+      reloadMarkets,
       interval,
       setInterval,
-      ticker,
-      live,
       instrument: current,
       pricePrecision,
       quantityPrecision,
       account,
       accountError,
+      accountStatus,
+      accountStale,
       orders,
       positions: account?.positions ?? [],
       ...derived,
@@ -291,13 +332,26 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       closePosition,
     }),
     [
-      symbol, setSymbol, markets, interval, setInterval, ticker, live, current, pricePrecision,
-      quantityPrecision, account,
-      accountError, orders, derived, orderSideFocus, placeOrder, cancelOrder, closePosition,
+      symbol, setSymbol, markets, marketsStatus, reloadMarkets, interval, setInterval, current,
+      pricePrecision, quantityPrecision, account, accountError, accountStatus, accountStale, orders,
+      derived, orderSideFocus, placeOrder, cancelOrder, closePosition,
     ],
   );
 
-  return <TradingContext.Provider value={value}>{children}</TradingContext.Provider>;
+  const quote = useMemo<QuoteState>(() => ({ ticker, live }), [ticker, live]);
+
+  return (
+    <TradingContext.Provider value={value}>
+      <QuoteContext.Provider value={quote}>{children}</QuoteContext.Provider>
+    </TradingContext.Provider>
+  );
+}
+
+/** The live quote for the pair on screen. Re-renders on every tick; read it only where it's shown. */
+export function useQuote(): QuoteState {
+  const ctx = useContext(QuoteContext);
+  if (!ctx) throw new Error("useQuote must be used within TradingStoreProvider");
+  return ctx;
 }
 
 export function useTradingStore() {

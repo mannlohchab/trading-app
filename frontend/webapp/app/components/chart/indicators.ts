@@ -8,8 +8,6 @@ export type IndicatorId = "MA" | "EMA" | "BOLL" | "VOL" | "RSI" | "MACD";
 export interface IndicatorDef {
   id: IndicatorId;
   label: string;
-  /** Parameters shown in the menu and legend. */
-  params: string;
   /** Short name shown in the chart legend. */
   short: string;
   /** "main" overlays the price; "sub" gets its own pane below it. */
@@ -19,13 +17,85 @@ export interface IndicatorDef {
 }
 
 export const INDICATORS: IndicatorDef[] = [
-  { id: "VOL", label: "Volume", short: "Vol", params: "20", pane: "main", bottomOverlay: true },
-  { id: "MA", label: "Moving Average", short: "MA", params: "20", pane: "main" },
-  { id: "EMA", label: "Exponential MA", short: "EMA", params: "50", pane: "main" },
-  { id: "BOLL", label: "Bollinger Bands", short: "BB", params: "20, 2", pane: "main" },
-  { id: "RSI", label: "Relative Strength", short: "RSI", params: "14", pane: "sub" },
-  { id: "MACD", label: "MACD", short: "MACD", params: "12, 26, 9", pane: "sub" },
+  { id: "VOL", label: "Volume", short: "Vol", pane: "main", bottomOverlay: true },
+  { id: "MA", label: "Moving Average", short: "MA", pane: "main" },
+  { id: "EMA", label: "Exponential MA", short: "EMA", pane: "main" },
+  { id: "BOLL", label: "Bollinger Bands", short: "BB", pane: "main" },
+  { id: "RSI", label: "Relative Strength", short: "RSI", pane: "sub" },
+  { id: "MACD", label: "MACD", short: "MACD", pane: "sub" },
 ];
+
+export interface ParamDef {
+  label: string;
+  default: number;
+  min: number;
+  max: number;
+  /** 1 for lengths; smaller for multipliers. */
+  step: number;
+}
+
+const length = (label: string, def: number): ParamDef => ({ label, default: def, min: 1, max: 500, step: 1 });
+
+/** Editable parameters of each indicator, in order. */
+export const PARAMS: Record<IndicatorId, ParamDef[]> = {
+  VOL: [length("MA length", 20)],
+  MA: [length("Length", 20)],
+  EMA: [length("Length", 50)],
+  BOLL: [length("Length", 20), { label: "Std dev", default: 2, min: 0.1, max: 10, step: 0.1 }],
+  RSI: [length("Length", 14)],
+  MACD: [length("Fast", 12), length("Slow", 26), length("Signal", 9)],
+};
+
+/** Main line colour of each indicator; null where it follows the candles (volume). */
+export const DEFAULT_COLORS: Record<IndicatorId, string | null> = {
+  VOL: null,
+  MA: "#f7a600",
+  EMA: "#2962ff",
+  BOLL: "#2196f3",
+  RSI: "#7e57c2",
+  MACD: "#2962ff",
+};
+
+/** The user's periods and colours, per indicator. Missing values use the defaults. */
+export type IndicatorConfig = Partial<Record<IndicatorId, IndicatorSettings>>;
+export interface IndicatorSettings {
+  params?: number[];
+  color?: string;
+}
+
+/** Parameters to compute with: saved values that are in range, else defaults. */
+export function resolveParams(id: IndicatorId, settings?: IndicatorSettings): number[] {
+  return PARAMS[id].map((p, i) => {
+    const v = settings?.params?.[i];
+    return typeof v === "number" && Number.isFinite(v) && v >= p.min && v <= p.max ? (p.step === 1 ? Math.round(v) : v) : p.default;
+  });
+}
+
+export function resolveColor(id: IndicatorId, settings?: IndicatorSettings): string {
+  const c = settings?.color;
+  return c && /^#[0-9a-f]{6}$/i.test(c) ? c : (DEFAULT_COLORS[id] ?? CHART_THEME.accent);
+}
+
+/** "20", "20 2", "12 26 9": parameters as shown in the legend. */
+export function paramsLabel(id: IndicatorId, settings?: IndicatorSettings): string {
+  return resolveParams(id, settings).join(" ");
+}
+
+/** Keeps only well-formed entries of a saved config. */
+export function parseIndicatorConfig(raw: unknown): IndicatorConfig {
+  const out: IndicatorConfig = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const def of INDICATORS) {
+    const entry = (raw as Record<string, unknown>)[def.id];
+    if (!entry || typeof entry !== "object") continue;
+    const { params, color } = entry as { params?: unknown; color?: unknown };
+    const settings: IndicatorSettings = {};
+    if (Array.isArray(params) && params.every((n) => typeof n === "number")) settings.params = resolveParams(def.id, { params });
+    if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) settings.color = color;
+    out[def.id] = settings;
+  }
+  return out;
+}
 
 export const DEFAULT_INDICATORS: IndicatorId[] = ["VOL", "EMA"];
 
@@ -130,19 +200,21 @@ function rsi(closes: number[], period: number): Series {
   return out;
 }
 
-export function computeIndicator(id: IndicatorId, bars: Candle[]): IndicatorPlot[] {
+export function computeIndicator(id: IndicatorId, bars: Candle[], settings?: IndicatorSettings): IndicatorPlot[] {
   const closes = bars.map((b) => b.close);
+  const p = resolveParams(id, settings);
+  const color = resolveColor(id, settings);
   switch (id) {
     case "MA":
-      return [{ key: "MA", type: "line", color: "#f7a600", values: sma(closes, 20) }];
+      return [{ key: "MA", type: "line", color, values: sma(closes, p[0]) }];
     case "EMA":
-      return [{ key: "EMA", type: "line", color: "#2962ff", values: ema(closes, 50) }];
+      return [{ key: "EMA", type: "line", color, values: ema(closes, p[0]) }];
     case "BOLL": {
-      const { mid, upper, lower } = bollinger(closes, 20, 2);
+      const { mid, upper, lower } = bollinger(closes, p[0], p[1]);
       return [
-        { key: "BOLL.upper", type: "line", color: "#2196f3", values: upper },
+        { key: "BOLL.upper", type: "line", color, values: upper },
         { key: "BOLL.mid", type: "line", color: "#ff9800", values: mid },
-        { key: "BOLL.lower", type: "line", color: "#2196f3", values: lower },
+        { key: "BOLL.lower", type: "line", color, values: lower },
       ];
     }
     case "VOL":
@@ -159,18 +231,18 @@ export function computeIndicator(id: IndicatorId, bars: Candle[]): IndicatorPlot
           key: "VOL.ma",
           type: "line",
           color: CHART_THEME.volumeMa,
-          values: sma(bars.map((b) => b.volume), 20),
+          values: sma(bars.map((b) => b.volume), p[0]),
           volume: true,
           legend: false,
         },
       ];
     case "RSI":
-      return [{ key: "RSI", type: "line", color: "#7e57c2", values: rsi(closes, 14), levels: [70, 30] }];
+      return [{ key: "RSI", type: "line", color, values: rsi(closes, p[0]), levels: [70, 30] }];
     case "MACD": {
-      const fast = ema(closes, 12);
-      const slow = ema(closes, 26);
+      const fast = ema(closes, p[0]);
+      const slow = ema(closes, p[1]);
       const macd = fast.map((f, i) => (f === null || slow[i] === null ? null : f - (slow[i] as number)));
-      const signal = ema(macd, 9);
+      const signal = ema(macd, p[2]);
       const hist = macd.map((m, i) => (m === null || signal[i] === null ? null : m - (signal[i] as number)));
       return [
         {
@@ -180,7 +252,7 @@ export function computeIndicator(id: IndicatorId, bars: Candle[]): IndicatorPlot
           values: hist,
           colors: hist.map((h) => ((h ?? 0) >= 0 ? CHART_THEME.volumeUp : CHART_THEME.volumeDown)),
         },
-        { key: "MACD.macd", type: "line", color: "#2962ff", values: macd },
+        { key: "MACD.macd", type: "line", color, values: macd },
         { key: "MACD.signal", type: "line", color: "#ff6d00", values: signal },
       ];
     }

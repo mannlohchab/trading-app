@@ -36,11 +36,15 @@
   font-display: swap;
 }
 
-@theme {
+/* `static` so every token is emitted on :root, where the chart canvas reads them (chart-theme.ts). */
+@theme static {
   --font-sans: "Söhne", "Sohne", "Soehne", ui-sans-serif, system-ui, sans-serif;
+  /* Numbers use the same face; `.font-mono` below turns on tabular figures so columns line up. */
   --font-mono: "Söhne", "Sohne", "Soehne", ui-sans-serif, system-ui, sans-serif;
 
-  /* One type scale for the whole terminal: captions, labels, body, controls, prices. */
+  /* One type scale for the whole terminal: badges, captions, labels, body, controls, prices. */
+  --text-tiny: 10px;
+  --text-tiny--line-height: 12px;
   --text-micro: 11px;
   --text-micro--line-height: 14px;
   --text-label: 12px;
@@ -52,39 +56,101 @@
   --text-price: 18px;
   --text-price--line-height: 24px;
 
-  /* TradingView black. One surface for chrome and the chart, raised only for menus and hover. */
+  /*
+   * TradingView black: one surface for chrome and the chart, raised only for menus and hover.
+   * This is the only palette; the chart canvas reads it too. Contrast on black / on panel-2:
+   * text 14.2 / 10.8, muted 6.5 / 4.9, white on up-strong 5.3, white on down-strong 5.2,
+   * field borders 3.4 on black.
+   */
   --color-ex-bg: #000000;
   --color-ex-panel: #000000;
   --color-ex-panel-2: #1e222d;
+  --color-ex-hover: #2a2e39;
   --color-ex-border: #2a2e39;
   --color-ex-border-strong: #363a45;
+  /* Input outlines: must reach 3:1 against the background to be seen as a control. */
+  --color-ex-field: #5d606b;
   --color-ex-text: #d1d4dc;
-  --color-ex-muted: #787b86;
+  --color-ex-muted: #8c8f9a;
   --color-ex-up: #089981;
   --color-ex-down: #f23645;
-  --color-ex-accent: #2962ff;
-  --color-ex-buy: #2962ff;
+  /* Solid fills that carry white text (submit buttons, countdown). */
+  --color-ex-up-strong: #067a68;
+  --color-ex-down-strong: #cf2c3a;
   --color-ex-up-dim: #082621;
   --color-ex-down-dim: #2a1215;
+  --color-ex-accent: #2962ff;
+  --color-ex-accent-hover: #1e53e5;
+  /* Accent as text or an icon on black (links, the AI mark). */
+  --color-ex-accent-soft: #5b8cff;
+  --color-ex-buy: #2962ff;
+  /* Starred pairs. */
+  --color-ex-star: #f7a600;
 
-  /* Actions on dark chrome */
-  --color-ex-slate: #d1d4dc;
-  --color-ex-slate-hover: #ffffff;
-  --color-ex-slate-soft: #363a45;
-  --color-ex-slate-muted: #787b86;
+  /* Canvas-only colours (chart-theme.ts). */
+  --color-ex-grid: #1e222d;
+  --color-ex-crosshair: #758696;
+}
 
-  /* Chart pane — same black as the toolbars */
-  --color-chart-bg: #000000;
-  --color-chart-panel: #000000;
-  --color-chart-border: #2a2e39;
-  --color-chart-hover: #2a2e39;
-  --color-chart-raised: #1e222d;
-  --color-chart-text: #d1d4dc;
-  --color-chart-muted: #787b86;
-  --color-chart-up: #089981;
-  --color-chart-down: #f23645;
-  --color-chart-buy: #2962ff;
-  --color-chart-accent: #2962ff;
+/* Stacking order. Use as z-(--z-menu) etc.; nothing in the app uses a bare z-50. */
+:root {
+  --z-overlay: 10; /* legend, hints and badges over the chart */
+  --z-raised: 20; /* floating toolbars over the chart */
+  --z-menu: 40; /* dropdowns and flyouts */
+  --z-drawer: 45; /* side panels shown over the chart on narrow screens */
+  --z-modal: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+}
+
+/* Numbers: tabular figures so prices and sizes line up in columns and don't jitter on ticks. */
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Brief highlight when a live price ticks (usePriceFlash). Each has an identical -alt twin so a
+   tick during a flash can restart it by switching class. */
+@keyframes flash-up {
+  from {
+    background-color: color-mix(in srgb, var(--color-ex-up) 35%, transparent);
+  }
+}
+@keyframes flash-up-alt {
+  from {
+    background-color: color-mix(in srgb, var(--color-ex-up) 35%, transparent);
+  }
+}
+@keyframes flash-down {
+  from {
+    background-color: color-mix(in srgb, var(--color-ex-down) 35%, transparent);
+  }
+}
+@keyframes flash-down-alt {
+  from {
+    background-color: color-mix(in srgb, var(--color-ex-down) 35%, transparent);
+  }
+}
+
+.flash-up {
+  animation: flash-up 0.6s ease-out;
+}
+.flash-up-alt {
+  animation: flash-up-alt 0.6s ease-out;
+}
+.flash-down {
+  animation: flash-down 0.6s ease-out;
+}
+.flash-down-alt {
+  animation: flash-down-alt 0.6s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-up,
+  .flash-up-alt,
+  .flash-down,
+  .flash-down-alt {
+    animation: none;
+  }
 }
 
 html,
@@ -113,23 +179,34 @@ body > div {
   box-sizing: border-box;
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ex-border-strong) transparent;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #363a45;
+  background: var(--color-ex-border-strong);
   border-radius: 3px;
-}
-
-button:focus-visible,
-a:focus-visible,
-input:focus-visible {
-  outline: 1px solid #2962ff;
-  outline-offset: 1px;
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Base layer, so a component's own focus style (outline-none + a border colour) can replace it. */
+@layer base {
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 1px solid var(--color-ex-accent);
+    outline-offset: 1px;
+  }
 }

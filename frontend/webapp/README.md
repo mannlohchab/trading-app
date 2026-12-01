@@ -12,12 +12,20 @@ Lightweight Charts only draws series. The terminal adds the rest in `app/compone
 
 | File | What it does |
 |---|---|
-| `TradingChart.tsx` | Loads 500 bars from `/market/candles` and pages further back as you scroll left (by `endTime`). Live bars come from the WebSocket's `candles:` topic; between candle updates, the streamed last price moves the forming bar. Also draws resting orders (dashed) and positions (solid) as price lines, and fills as markers. |
-| `chart-controller.ts` | Everything imperative about the chart: the price series in the chosen style (candles, hollow, bars, line, area), indicator series and their panes, price lines, markers and local-time axis labels. |
-| `indicators.ts` | MA 20, EMA 50, Bollinger 20/2 (on the price), and Volume, RSI 14 and MACD 12/26/9 (each in its own pane), computed in the browser. |
-| `ChartToolbar.tsx`, `ChartLegend.tsx` | Interval, style and indicator menus, snapshot and fullscreen; OHLC legend with bid/ask buttons that switch the order form's side. |
+| `TradingChart.tsx` | Loads 500 bars from `/market/candles` and pages further back as you scroll left (by `endTime`). Live bars come from the WebSocket's `candles:` topic; between candle updates, the streamed last price moves the forming bar. Shows loading and error states (with Retry), registers the chart's keyboard shortcuts, and keeps undo history for drawings. The parts that change on every tick (`ChartLiveFeed`, `ChartOverlays` with live P&L on position lines, the legend) are child components, so the chart itself doesn't re-render with the price. |
+| `chart-controller.ts` | Everything imperative about the chart: the price series in the chosen style (candles, hollow, bars, line, area), indicator series and their panes, price lines, markers, snapshots and local-time axis labels. |
+| `indicators.ts`, `IndicatorSettings.tsx` | Volume, MA, EMA, Bollinger Bands, RSI and MACD computed in the browser; periods and colours are editable and saved. |
+| `drawings.ts`, `drawing-store.ts`, `drawing-history.ts` | 17 drawing tools painted as a series primitive, saved per pair, with undo/redo. |
+| `ChartToolbar.tsx`, `ChartChrome.tsx`, `ChartLegend.tsx` | Toolbar (symbol, intervals, style, indicators, snapshot, full screen), the drawing rail, the footer (ranges, clock, scale) and the OHLC legend with bid/ask buttons. |
 
-The chart style and indicators are saved in `localStorage`. There are no drawing tools; Lightweight Charts has none built in. Its Apache 2.0 licence requires crediting TradingView, which the TradingView logo in the chart's corner does (`layout.attributionLogo`, on by default), so leave it on.
+Chart style, indicators, scale mode, magnet and drawing visibility are saved in `localStorage`. Lightweight Charts' Apache 2.0 licence requires crediting TradingView, which the TradingView logo in the chart's corner does (`layout.attributionLogo`, on by default), so leave it on.
+
+## UI building blocks
+
+- **Tokens:** one palette (`--color-ex-*`), type scale and z-index scale in `app/app.css`. The chart canvas reads the same tokens (`chart-theme.ts`), so don't hardcode colours in components.
+- **Primitives** in `app/components/ui/`: `IconButton` (with tooltip and shortcut), `Menu`, `Tabs`, `Modal`, `Toast`, `Skeleton`/`EmptyState`, `Splitter`, `Button`. `dismiss.ts` gives menus and dialogs Escape/click-outside handling as a stack, so Escape closes only the top one.
+- **Shortcuts** live in `app/lib/shortcuts.ts`; press `?` in the terminal for the list.
+- **Layout** (open panels, their sizes, blotter tab) is one `terminal.layout` object (`app/lib/layout.ts`). Below 1440 px one side panel shows at a time; below 1024 px panels slide over the chart.
 
 ## How it talks to the backend
 
@@ -61,6 +69,7 @@ Other scripts:
 
 ```bash
 bun run typecheck
+bun test tests       # unit tests for layout, shortcuts, undo history
 bun run build        # → build/client (static SPA)
 ```
 

@@ -14,6 +14,13 @@ import {
   type ToolGroupId,
 } from "./drawings";
 import { intervalMs } from "./period";
+import { displayKeys } from "../../lib/shortcuts";
+import { useDismiss } from "../ui/dismiss";
+import { Caret, Icon } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
+import { Menu, MenuItem, MenuTitle } from "../ui/Menu";
+import { Separator } from "../ui/Separator";
+import { useTooltip } from "../ui/Tooltip";
 
 // ---- Drawing rail -------------------------------------------------------------------------
 
@@ -88,6 +95,39 @@ const TOOL_ICONS: Record<DrawingKind, ReactNode> = {
   measure: <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />,
 };
 
+/** Hotkeys for the most used tools, as in TradingView. Registered in TradingChart. */
+export const TOOL_SHORTCUTS: Partial<Record<DrawingKind, string>> = {
+  trend: "Alt+T",
+  hline: "Alt+H",
+  hray: "Alt+J",
+  vline: "Alt+V",
+  fib: "Alt+F",
+};
+
+const RAIL_KEY = "terminal.railTools";
+const DEFAULT_LAST_USED: Record<ToolGroupId, DrawingKind> = {
+  lines: "trend",
+  fib: "fib",
+  positions: "long",
+  shapes: "rect",
+  annotation: "text",
+  measure: "measure",
+};
+
+function savedLastUsed(): Record<ToolGroupId, DrawingKind> {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(RAIL_KEY) ?? "null") as Record<string, unknown> | null;
+    const out = { ...DEFAULT_LAST_USED };
+    for (const group of TOOL_GROUPS) {
+      const kind = saved?.[group.id];
+      if (DRAWING_TOOLS.some((t) => t.id === kind && t.group === group.id)) out[group.id] = kind as DrawingKind;
+    }
+    return out;
+  } catch {
+    return DEFAULT_LAST_USED;
+  }
+}
+
 interface DrawingRailProps {
   tool: DrawingKind | null;
   onToolChange: (tool: DrawingKind | null) => void;
@@ -97,6 +137,10 @@ interface DrawingRailProps {
   onToggleDrawingsVisible: () => void;
   drawingCount: number;
   onClearDrawings: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
 export function DrawingRail({
@@ -108,47 +152,37 @@ export function DrawingRail({
   onToggleDrawingsVisible,
   drawingCount,
   onClearDrawings,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: DrawingRailProps) {
-  // Each group's button shows (and starts) the tool last picked from it.
-  const [lastUsed, setLastUsed] = useState<Record<ToolGroupId, DrawingKind>>({
-    lines: "trend",
-    fib: "fib",
-    positions: "long",
-    shapes: "rect",
-    annotation: "text",
-    measure: "measure",
-  });
+  // Each group's button shows (and starts) the tool last picked from it, remembered across visits.
+  const [lastUsed, setLastUsed] = useState<Record<ToolGroupId, DrawingKind>>(savedLastUsed);
   const [openGroup, setOpenGroup] = useState<ToolGroupId | null>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  useDismiss(openGroup !== null, () => setOpenGroup(null), [railRef]);
 
   useEffect(() => {
     if (!tool) return;
     const group = toolDef(tool).group;
-    setLastUsed((current) => (current[group] === tool ? current : { ...current, [group]: tool }));
+    setLastUsed((current) => {
+      if (current[group] === tool) return current;
+      const next = { ...current, [group]: tool };
+      window.localStorage.setItem(RAIL_KEY, JSON.stringify(next));
+      return next;
+    });
   }, [tool]);
-
-  useEffect(() => {
-    if (!openGroup) return;
-    const onDown = (e: PointerEvent) => {
-      if (!railRef.current?.contains(e.target as Node)) setOpenGroup(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenGroup(null);
-    };
-    document.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [openGroup]);
 
   return (
     <div
       ref={railRef}
-      className="relative z-20 flex w-11 shrink-0 flex-col items-center gap-0.5 border-r border-chart-border bg-chart-panel py-1.5"
+      role="toolbar"
+      aria-label="Drawing tools"
+      aria-orientation="vertical"
+      className="relative z-(--z-raised) flex w-11 shrink-0 flex-col items-center gap-0.5 overflow-visible border-r border-ex-border bg-ex-panel py-1.5"
     >
-      <RailBtn label="Crosshair" active={tool === null} onClick={() => onToolChange(null)}>
+      <RailBtn label="Crosshair" shortcut="Esc" active={tool === null} onClick={() => onToolChange(null)}>
         <path d="M12 4v16M4 12h16" />
       </RailBtn>
 
@@ -160,6 +194,7 @@ export function DrawingRail({
           <div key={group.id} className="group/tool relative">
             <RailBtn
               label={toolDef(current).label}
+              shortcut={TOOL_SHORTCUTS[current]}
               active={active}
               onClick={() => {
                 setOpenGroup(null);
@@ -171,10 +206,11 @@ export function DrawingRail({
             {tools.length > 1 && (
               <button
                 type="button"
-                aria-label={`More ${group.label.toLowerCase()}`}
-                title={group.label}
+                aria-label={`${group.label}: more tools`}
+                aria-haspopup="menu"
+                aria-expanded={openGroup === group.id}
                 onClick={() => setOpenGroup((g) => (g === group.id ? null : group.id))}
-                className={`absolute -right-1 bottom-0 flex h-4 w-3 items-center justify-center rounded-sm text-chart-muted hover:bg-chart-hover hover:text-chart-text ${
+                className={`absolute -right-1 bottom-0 flex h-4 w-3 items-center justify-center rounded-sm text-ex-muted hover:bg-ex-hover hover:text-ex-text pointer-coarse:opacity-100 ${
                   openGroup === group.id ? "opacity-100" : "opacity-60 group-hover/tool:opacity-100"
                 }`}
               >
@@ -184,33 +220,41 @@ export function DrawingRail({
               </button>
             )}
             {openGroup === group.id && (
-              <div className="absolute left-full top-0 z-30 ml-1.5 w-56 overflow-hidden rounded-md border border-chart-border bg-chart-raised py-1 shadow-xl shadow-black/60">
-                <div className="px-3 pb-1 pt-1.5 text-micro font-semibold uppercase tracking-wide text-chart-muted">
-                  {group.label}
-                </div>
+              <Menu label={group.label} align="right-start" className="w-60">
+                <MenuTitle>{group.label}</MenuTitle>
                 {tools.map((t) => (
-                  <button
+                  <MenuItem
                     key={t.id}
-                    type="button"
-                    onClick={() => {
+                    label={t.label}
+                    hint={TOOL_SHORTCUTS[t.id]}
+                    checked={tool === t.id}
+                    icon={
+                      <span className={tool === t.id ? "text-ex-accent" : "text-ex-muted"}>
+                        <ToolIcon>{TOOL_ICONS[t.id]}</ToolIcon>
+                      </span>
+                    }
+                    onSelect={() => {
                       setOpenGroup(null);
                       onToolChange(t.id);
                     }}
-                    className={`flex w-full items-center gap-3 px-3 py-2 text-left text-body ${
-                      tool === t.id ? "bg-chart-hover text-chart-accent" : "text-chart-text hover:bg-chart-hover"
-                    }`}
-                  >
-                    <ToolIcon>{TOOL_ICONS[t.id]}</ToolIcon>
-                    {t.label}
-                  </button>
+                  />
                 ))}
-              </div>
+              </Menu>
             )}
           </div>
         );
       })}
 
-      <div className="mt-auto flex flex-col items-center gap-1">
+      <div className="mt-auto flex flex-col items-center gap-0.5">
+        <RailBtn label="Undo" shortcut={displayKeys("Mod+Z")} disabled={!canUndo} onClick={onUndo}>
+          <path d="M9 14 4 9l5-5" />
+          <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+        </RailBtn>
+        <RailBtn label="Redo" shortcut={displayKeys("Mod+Shift+Z")} disabled={!canRedo} onClick={onRedo}>
+          <path d="m15 14 5-5-5-5" />
+          <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+        </RailBtn>
+        <div className="my-1 h-px w-6 bg-ex-border" />
         <RailBtn label={magnet ? "Magnet on" : "Magnet off"} active={magnet} onClick={onToggleMagnet}>
           <path d="M6 4v8a6 6 0 0012 0V4M6 8h4M14 8h4" />
         </RailBtn>
@@ -223,7 +267,7 @@ export function DrawingRail({
           <circle cx="12" cy="12" r="3" />
           {!drawingsVisible && <path d="M3 3l18 18" />}
         </RailBtn>
-        <RailBtn label="Remove all drawings" disabled={drawingCount === 0} onClick={onClearDrawings}>
+        <RailBtn label="Remove all drawings" tone="danger" disabled={drawingCount === 0} onClick={onClearDrawings}>
           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
         </RailBtn>
       </div>
@@ -232,42 +276,40 @@ export function DrawingRail({
 }
 
 function ToolIcon({ children }: { children: ReactNode }) {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      {children}
-    </svg>
-  );
+  return <Icon size={18}>{children}</Icon>;
 }
 
 function RailBtn({
   label,
-  active = false,
+  shortcut,
+  active,
   disabled = false,
+  tone,
   onClick,
   children,
 }: {
   label: string;
+  shortcut?: string;
   active?: boolean;
   disabled?: boolean;
+  tone?: "default" | "danger";
   onClick: () => void;
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-pressed={active}
+    <IconButton
+      label={label}
+      shortcut={shortcut}
+      active={active}
       disabled={disabled}
+      tone={tone}
+      size="md"
+      tooltip="right"
       onClick={onClick}
-      className={`relative flex size-8 items-center justify-center rounded disabled:opacity-30 ${
-        active
-          ? "bg-chart-raised text-chart-text before:absolute before:left-0 before:h-4 before:w-0.5 before:bg-chart-accent"
-          : "text-chart-muted hover:bg-chart-raised hover:text-chart-text"
-      }`}
+      className={active ? "before:absolute before:left-0 before:h-4 before:w-0.5 before:bg-ex-accent" : ""}
     >
       <ToolIcon>{children}</ToolIcon>
-    </button>
+    </IconButton>
   );
 }
 
@@ -286,45 +328,52 @@ export function DrawingToolbar({
 }) {
   const hasText = drawing.kind === "text" || drawing.kind === "callout";
   return (
-    <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1 rounded-md border border-chart-border bg-chart-raised px-2 py-1.5 shadow-xl shadow-black/60">
-      <span className="flex items-center gap-1.5 whitespace-nowrap pr-2 text-body text-chart-text">
+    <div
+      role="toolbar"
+      aria-label="Selected drawing"
+      className="absolute left-1/2 top-3 z-(--z-raised) flex -translate-x-1/2 items-center gap-1 rounded-md border border-ex-border bg-ex-panel-2 px-2 py-1.5 shadow-xl shadow-black/60"
+    >
+      <span className="flex items-center gap-1.5 whitespace-nowrap pr-2 text-body text-ex-text">
         <ToolIcon>{TOOL_ICONS[drawing.kind]}</ToolIcon>
         {toolDef(drawing.kind).label}
       </span>
       {hasText && (
         <>
-          <div className="mx-1 h-5 w-px bg-chart-border" />
+          <Separator className="!h-5" />
           <DrawingTextInput key={drawing.id} value={drawing.text ?? ""} onChange={onText} />
         </>
       )}
-      {!FIXED_COLOR.has(drawing.kind) && <div className="mx-1 h-5 w-px bg-chart-border" />}
-      {!FIXED_COLOR.has(drawing.kind) && DRAWING_COLORS.map((color) => (
-        <button
-          key={color}
-          type="button"
-          title="Colour"
-          aria-label={`Colour ${color}`}
-          aria-pressed={drawing.color === color}
-          onClick={() => onColor(color)}
-          className={`size-5 rounded-full border-2 ${drawing.color === color ? "border-white" : "border-transparent hover:border-white/40"}`}
-          style={{ background: color }}
-        />
-      ))}
-      <div className="mx-1 h-5 w-px bg-chart-border" />
-      <button
-        type="button"
-        title="Delete (Del)"
-        aria-label="Delete drawing"
-        onClick={onDelete}
-        className="flex size-7 items-center justify-center rounded-md text-chart-text/80 hover:bg-chart-hover hover:text-chart-down"
-      >
+      {!FIXED_COLOR.has(drawing.kind) && <Separator className="!h-5" />}
+      {!FIXED_COLOR.has(drawing.kind) &&
+        DRAWING_COLORS.map((color) => (
+          <button
+            key={color}
+            type="button"
+            aria-label={`Colour ${COLOR_NAMES[color] ?? color}`}
+            aria-pressed={drawing.color === color}
+            onClick={() => onColor(color)}
+            className={`size-5 rounded-full border-2 ${drawing.color === color ? "border-white" : "border-transparent hover:border-white/40"}`}
+            style={{ background: color }}
+          />
+        ))}
+      <Separator className="!h-5" />
+      <IconButton label="Delete drawing" shortcut="Del" tone="danger" onClick={onDelete}>
         <ToolIcon>
           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
         </ToolIcon>
-      </button>
+      </IconButton>
     </div>
   );
 }
+
+const COLOR_NAMES: Record<string, string> = {
+  "#2962ff": "blue",
+  "#f23645": "red",
+  "#089981": "green",
+  "#ff9800": "orange",
+  "#e040fb": "pink",
+  "#d1d4dc": "grey",
+};
 
 /**
  * The text of a text or callout drawing, edited in place. It takes focus when the drawing is
@@ -354,7 +403,7 @@ function DrawingTextInput({ value, onChange }: { value: string; onChange: (text:
           e.currentTarget.blur();
         }
       }}
-      className="h-7 w-48 resize-none rounded border border-chart-border bg-chart-bg px-2 py-1 text-body leading-5 text-chart-text outline-none focus:border-chart-accent"
+      className="h-7 w-48 resize-none rounded border border-ex-field bg-ex-bg px-2 py-1 text-body leading-5 text-ex-text outline-none focus:border-ex-accent focus-visible:outline-none"
     />
   );
 }
@@ -397,49 +446,109 @@ interface ChartFooterProps {
   onAutoScale: () => void;
 }
 
+const RANGE_NAME: Record<string, string> = {
+  "1D": "1 day",
+  "5D": "5 days",
+  "1M": "1 month",
+  "3M": "3 months",
+  "6M": "6 months",
+  YTD: "Year to date",
+  "1Y": "1 year",
+  "5Y": "5 years",
+  All: "All history",
+};
+
 export function ChartFooter({ onRange, scaleMode, onScaleModeChange, autoScale, onAutoScale }: ChartFooterProps) {
+  const [rangesOpen, setRangesOpen] = useState(false);
+  const rangesRef = useRef<HTMLDivElement>(null);
+  useDismiss(rangesOpen, () => setRangesOpen(false), [rangesRef]);
   return (
-    <div className="flex h-8 shrink-0 items-center gap-0.5 border-t border-chart-border bg-chart-panel px-2 text-[12px]">
-      {RANGES.map((range) => (
+    <div className="flex h-8 shrink-0 items-center gap-0.5 border-t border-ex-border bg-ex-panel px-2 text-label">
+      {/* Wide: every range inline. Narrow: one button that opens them. */}
+      <div className="hidden items-center gap-0.5 md:flex">
+        {RANGES.map((range) => (
+          <FooterBtn key={range.id} label={`${RANGE_NAME[range.id]} of ${range.interval} bars`} onClick={() => onRange(range)}>
+            {range.id}
+          </FooterBtn>
+        ))}
+      </div>
+      <div ref={rangesRef} className="relative md:hidden">
         <button
-          key={range.id}
           type="button"
-          onClick={() => onRange(range)}
-          className="h-6 min-w-8 rounded px-1.5 font-medium text-chart-muted hover:bg-chart-raised hover:text-chart-text"
+          aria-haspopup="menu"
+          aria-expanded={rangesOpen}
+          onClick={() => setRangesOpen((o) => !o)}
+          className="flex h-6 items-center gap-1 rounded px-1.5 font-medium text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
         >
-          {range.id}
+          Range
+          <Caret />
         </button>
-      ))}
+        {rangesOpen && (
+          <Menu label="Date range" align="top-start" className="w-44">
+            {RANGES.map((range) => (
+              <MenuItem
+                key={range.id}
+                label={RANGE_NAME[range.id]}
+                hint={range.interval}
+                onSelect={() => {
+                  setRangesOpen(false);
+                  onRange(range);
+                }}
+              />
+            ))}
+          </Menu>
+        )}
+      </div>
 
       <div className="ml-auto flex items-center gap-0.5">
         <Clock />
-        <div className="mx-1.5 h-4 w-px bg-chart-border" />
-        <ScaleBtn active={scaleMode === "percent"} onClick={() => onScaleModeChange(scaleMode === "percent" ? "normal" : "percent")}>
+        <Separator className="mx-1.5" />
+        <FooterBtn
+          label="Percent scale"
+          active={scaleMode === "percent"}
+          onClick={() => onScaleModeChange(scaleMode === "percent" ? "normal" : "percent")}
+        >
           %
-        </ScaleBtn>
-        <ScaleBtn active={scaleMode === "log"} onClick={() => onScaleModeChange(scaleMode === "log" ? "normal" : "log")}>
+        </FooterBtn>
+        <FooterBtn label="Log scale" active={scaleMode === "log"} onClick={() => onScaleModeChange(scaleMode === "log" ? "normal" : "log")}>
           log
-        </ScaleBtn>
-        <ScaleBtn active={autoScale} onClick={onAutoScale}>
+        </FooterBtn>
+        <FooterBtn label="Fit prices to the visible bars" active={autoScale} onClick={onAutoScale}>
           auto
-        </ScaleBtn>
+        </FooterBtn>
       </div>
     </div>
   );
 }
 
-function ScaleBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+function FooterBtn({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  const tip = useTooltip(label, undefined, "top");
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`h-6 rounded px-1.5 font-medium hover:bg-chart-raised ${
-        active ? "text-chart-accent" : "text-chart-muted hover:text-chart-text"
-      }`}
-    >
-      {children}
-    </button>
+    <>
+      <button
+        type="button"
+        {...tip.triggerProps}
+        aria-label={label}
+        aria-pressed={active}
+        onClick={onClick}
+        className={`h-6 min-w-8 rounded px-1.5 font-medium hover:bg-ex-panel-2 ${
+          active ? "text-ex-accent" : "text-ex-muted hover:text-ex-text"
+        }`}
+      >
+        {children}
+      </button>
+      {tip.tooltip}
+    </>
   );
 }
 
@@ -462,7 +571,7 @@ function Clock() {
     return () => window.clearInterval(id);
   }, []);
   return (
-    <span className="px-1 font-mono text-[12px] tabular-nums text-chart-muted" suppressHydrationWarning>
+    <span className="px-1 font-mono text-label text-ex-muted" suppressHydrationWarning>
       {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())} {utcOffsetLabel(now)}
     </span>
   );
@@ -512,12 +621,10 @@ export function BarCountdown({ controller, interval }: { controller: ChartContro
   if (!state) return null;
   return (
     <div
-      className="pointer-events-none absolute z-10 px-1.5 font-mono text-label leading-[18px] text-white"
-      style={{
-        top: state.y + 10,
-        left: `calc(100% - ${state.width}px)`,
-        background: state.up ? "var(--color-chart-up)" : "var(--color-chart-down)",
-      }}
+      className={`pointer-events-none absolute z-(--z-overlay) px-1.5 font-mono text-label leading-[18px] text-white ${
+        state.up ? "bg-ex-up-strong" : "bg-ex-down-strong"
+      }`}
+      style={{ top: state.y + 10, left: `calc(100% - ${state.width}px)` }}
     >
       {state.text}
     </div>

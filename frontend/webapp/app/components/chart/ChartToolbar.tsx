@@ -1,20 +1,39 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { formatPct, formatUsd } from "../../lib/format";
-import { useTradingStore } from "../../lib/trading-store";
+import { useQuote, useTradingStore } from "../../lib/trading-store";
 import type { Interval } from "../../lib/types";
+import { usePriceFlash } from "../../lib/use-price-flash";
 import { Logo } from "../Logo";
 import { MarketPicker } from "../MarketPicker";
+import { useDismiss } from "../ui/dismiss";
+import { Caret, Icon } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
+import { Menu, MenuItem, MenuSeparator, MenuTitle } from "../ui/Menu";
+import { Separator } from "../ui/Separator";
+import { useTooltip } from "../ui/Tooltip";
 import { CHART_TYPES, type ChartType } from "./chart-controller";
 import { INDICATORS, type IndicatorId } from "./indicators";
 
 const MAIN_INDICATORS = INDICATORS.filter((i) => i.pane === "main");
 const SUB_INDICATORS = INDICATORS.filter((i) => i.pane === "sub");
 
-/** Intervals shown inline; the rest sit behind the caret. */
+/** Intervals shown inline on wide screens; the rest sit behind the caret. */
 const PINNED: Interval[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
 const MORE: Interval[] = ["30m", "1w"];
+const ALL: Interval[] = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"];
 
 export const intervalLabel = (iv: Interval) => (iv === "1d" ? "D" : iv === "1w" ? "W" : iv);
+
+export const INTERVAL_NAME: Record<Interval, string> = {
+  "1m": "1 minute",
+  "5m": "5 minutes",
+  "15m": "15 minutes",
+  "30m": "30 minutes",
+  "1h": "1 hour",
+  "4h": "4 hours",
+  "1d": "1 day",
+  "1w": "1 week",
+};
 
 type MenuId = "type" | "indicators" | "intervals";
 
@@ -25,9 +44,14 @@ interface ChartToolbarProps {
   onChartTypeChange: (type: ChartType) => void;
   activeIndicators: IndicatorId[];
   onToggleIndicator: (id: IndicatorId) => void;
+  /** Opens indicator settings (periods, colours). */
+  onIndicatorSettings: () => void;
   onSnapshot: () => void;
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  /** Symbol search: null when closed, else the text it opens with. */
+  picker: string | null;
+  onPickerChange: (query: string | null) => void;
   /** Account controls, rendered on the right of the toolbar. */
   end?: ReactNode;
 }
@@ -39,111 +63,125 @@ export function ChartToolbar({
   onChartTypeChange,
   activeIndicators,
   onToggleIndicator,
+  onIndicatorSettings,
   onSnapshot,
   fullscreen = false,
   onToggleFullscreen,
+  picker,
+  onPickerChange,
   end,
 }: ChartToolbarProps) {
-  const { symbol, ticker, pricePrecision, live } = useTradingStore();
+  const { symbol } = useTradingStore();
   const [menu, setMenu] = useState<MenuId | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const barRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (menu === null) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!barRef.current?.contains(event.target as Node)) setMenu(null);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [menu]);
+  const intervalsRef = useRef<HTMLDivElement>(null);
+  const typeRef = useRef<HTMLDivElement>(null);
+  const indicatorsRef = useRef<HTMLDivElement>(null);
+  useDismiss(menu !== null, () => setMenu(null), [intervalsRef, typeRef, indicatorsRef]);
+  const symbolTip = useTooltip("Symbol search", "Type a name");
+  const indicatorsTip = useTooltip("Indicators");
 
   const toggleMenu = (id: MenuId) => setMenu((current) => (current === id ? null : id));
+  const pickInterval = (iv: Interval) => {
+    onIntervalChange(iv);
+    setMenu(null);
+  };
   const moreActive = MORE.includes(interval);
-  const hasQuote = ticker.symbol === symbol && ticker.last > 0;
-  const up = ticker.changePct24h >= 0;
 
   return (
-    <div
-      ref={barRef}
-      className="relative z-30 flex h-[38px] shrink-0 items-center gap-0.5 border-b border-chart-border bg-chart-panel px-1.5 text-[13px] text-chart-text"
-    >
+    <div className="relative flex h-[38px] shrink-0 items-center gap-0.5 border-b border-ex-border bg-ex-panel px-1.5 text-body text-ex-text">
       <button
         type="button"
-        onClick={() => setPickerOpen(true)}
-        title="Symbol search"
-        className="flex h-7 items-center gap-1.5 rounded px-1.5 text-left hover:bg-chart-raised"
+        {...symbolTip.triggerProps}
+        onClick={() => onPickerChange("")}
+        aria-label={`Symbol: ${symbol}. Search symbols`}
+        className="flex h-7 min-w-0 items-center gap-1.5 rounded px-1.5 text-left hover:bg-ex-panel-2"
       >
         <Logo className="size-[18px] shrink-0 text-white" />
-        <span className="text-[14px] font-semibold tracking-tight">{symbol}</span>
+        <span className="truncate text-control font-semibold tracking-tight">{symbol}</span>
         <Caret />
       </button>
+      {symbolTip.tooltip}
 
-      {hasQuote && (
-        <span className={`hidden items-center gap-1.5 pl-1 font-mono text-[13px] tabular-nums sm:flex ${up ? "text-chart-up" : "text-chart-down"}`}>
-          {formatUsd(ticker.last, pricePrecision)}
-          <span>{formatPct(ticker.changePct24h)}</span>
-          <span
-            title={live ? "Live stream" : "Delayed (reconnecting)"}
-            className={`size-1.5 rounded-full ${live ? "bg-chart-up" : "bg-chart-muted"}`}
-          />
-        </span>
-      )}
+      <ToolbarQuote />
 
-      <Sep />
+      <Separator />
 
-      <div className="flex items-center">
-        {PINNED.map((iv) => (
-          <IntervalBtn key={iv} active={interval === iv} onClick={() => onIntervalChange(iv)}>
-            {intervalLabel(iv)}
-          </IntervalBtn>
-        ))}
-        {moreActive && (
-          <IntervalBtn active onClick={() => toggleMenu("intervals")}>
-            {intervalLabel(interval)}
-          </IntervalBtn>
-        )}
-        <div className="relative">
-          <button
-            type="button"
-            title="More intervals"
+      <div ref={intervalsRef} className="relative flex items-center">
+        {/* Wide: the common intervals inline, the rest behind a caret. */}
+        <div className="hidden items-center lg:flex">
+          {PINNED.map((iv) => (
+            <IntervalBtn key={iv} active={interval === iv} label={INTERVAL_NAME[iv]} onClick={() => onIntervalChange(iv)}>
+              {intervalLabel(iv)}
+            </IntervalBtn>
+          ))}
+          {moreActive && (
+            <IntervalBtn active label={INTERVAL_NAME[interval]} onClick={() => toggleMenu("intervals")}>
+              {intervalLabel(interval)}
+            </IntervalBtn>
+          )}
+          <IconButton
+            label="More intervals"
+            shortcut="Type 15, 4h…"
+            active={menu === "intervals"}
+            aria-haspopup="menu"
+            aria-expanded={menu === "intervals"}
             onClick={() => toggleMenu("intervals")}
-            className="flex h-7 w-5 items-center justify-center rounded text-chart-muted hover:bg-chart-raised hover:text-chart-text"
+            className="!w-5"
           >
             <Caret />
-          </button>
-          {menu === "intervals" && (
-            <Menu className="w-32">
-              {MORE.map((iv) => (
-                <MenuRow
-                  key={iv}
-                  label={iv === "1w" ? "1 week" : "30 minutes"}
-                  checked={interval === iv}
-                  onClick={() => {
-                    onIntervalChange(iv);
-                    setMenu(null);
-                  }}
-                />
-              ))}
-            </Menu>
-          )}
+          </IconButton>
         </div>
+        {/* Narrow: the current interval opens the full list. */}
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={menu === "intervals"}
+          aria-label={`Interval: ${INTERVAL_NAME[interval]}`}
+          onClick={() => toggleMenu("intervals")}
+          className="flex h-7 items-center gap-1 rounded px-1.5 font-medium text-ex-accent hover:bg-ex-panel-2 lg:hidden"
+        >
+          {intervalLabel(interval)}
+          <span className="text-ex-muted">
+            <Caret />
+          </span>
+        </button>
+        {menu === "intervals" && (
+          <Menu label="Intervals" className="w-44">
+            {(inlineIntervalsHidden() ? ALL : MORE).map((iv) => (
+              <MenuItem key={iv} label={INTERVAL_NAME[iv]} checked={interval === iv} onSelect={() => pickInterval(iv)} />
+            ))}
+            <MenuSeparator />
+            <div className="px-3 py-1.5 text-micro text-ex-muted">Tip: type 15, 4h or D on the chart</div>
+          </Menu>
+        )}
       </div>
 
-      <Sep />
+      <Separator />
 
-      <div className="relative">
-        <IconBtn label="Chart type" active={menu === "type"} onClick={() => toggleMenu("type")}>
-          <CandlesIcon />
-        </IconBtn>
+      <div ref={typeRef} className="relative">
+        <IconButton
+          label={`Chart type: ${CHART_TYPES.find((t) => t.id === chartType)?.label ?? ""}`}
+          active={menu === "type"}
+          tooltip={menu === "type" ? false : "bottom"}
+          aria-haspopup="menu"
+          aria-expanded={menu === "type"}
+          onClick={() => toggleMenu("type")}
+        >
+          <ChartTypeIcon type={chartType} />
+        </IconButton>
         {menu === "type" && (
-          <Menu>
+          <Menu label="Chart type">
             {CHART_TYPES.map((type) => (
-              <MenuRow
+              <MenuItem
                 key={type.id}
                 label={type.label}
                 checked={chartType === type.id}
-                onClick={() => {
+                icon={
+                  <span className={chartType === type.id ? "text-ex-accent" : "text-ex-muted"}>
+                    <ChartTypeIcon type={type.id} />
+                  </span>
+                }
+                onSelect={() => {
                   onChartTypeChange(type.id);
                   setMenu(null);
                 }}
@@ -153,193 +191,214 @@ export function ChartToolbar({
         )}
       </div>
 
-      <Sep />
+      <Separator />
 
-      <div className="relative">
+      <div ref={indicatorsRef} className="relative">
         <button
           type="button"
+          {...indicatorsTip.triggerProps}
+          aria-haspopup="menu"
+          aria-expanded={menu === "indicators"}
+          aria-label="Indicators"
           onClick={() => toggleMenu("indicators")}
           className={`flex h-7 items-center gap-1.5 rounded px-2 font-medium ${
-            menu === "indicators" ? "bg-chart-raised text-chart-text" : "text-chart-text hover:bg-chart-raised"
+            menu === "indicators" ? "bg-ex-panel-2 text-ex-text" : "text-ex-text hover:bg-ex-panel-2"
           }`}
         >
           <IndicatorsIcon />
-          Indicators
-          <span className="text-chart-muted">
-            <Caret />
-          </span>
+          <span className="hidden xl:inline">Indicators</span>
+          {activeIndicators.length > 0 && (
+            <span className="rounded bg-ex-panel-2 px-1 font-mono text-micro text-ex-muted">{activeIndicators.length}</span>
+          )}
         </button>
+        {menu === null && indicatorsTip.tooltip}
         {menu === "indicators" && (
-          <Menu className="w-64">
+          <Menu label="Indicators" className="w-64">
             <MenuTitle>On the price chart</MenuTitle>
             {MAIN_INDICATORS.map((indicator) => (
-              <MenuRow
+              <MenuItem
                 key={indicator.id}
                 label={indicator.label}
-                hint={`${indicator.short} ${indicator.params}`}
+                hint={indicator.short}
                 checked={activeIndicators.includes(indicator.id)}
-                onClick={() => onToggleIndicator(indicator.id)}
+                onSelect={() => onToggleIndicator(indicator.id)}
               />
             ))}
             <MenuTitle>In a separate pane</MenuTitle>
             {SUB_INDICATORS.map((indicator) => (
-              <MenuRow
+              <MenuItem
                 key={indicator.id}
                 label={indicator.label}
-                hint={`${indicator.short} ${indicator.params}`}
+                hint={indicator.short}
                 checked={activeIndicators.includes(indicator.id)}
-                onClick={() => onToggleIndicator(indicator.id)}
+                onSelect={() => onToggleIndicator(indicator.id)}
               />
             ))}
+            <MenuSeparator />
+            <MenuItem
+              label="Indicator settings…"
+              icon={
+                <span className="text-ex-muted">
+                  <SlidersIcon />
+                </span>
+              }
+              onSelect={() => {
+                setMenu(null);
+                onIndicatorSettings();
+              }}
+            />
           </Menu>
         )}
       </div>
 
-      <div className="ml-auto flex items-center gap-2 pl-2">
+      <div className="ml-auto flex min-w-0 items-center gap-2 pl-2">
         {end}
         <div className="flex items-center">
-        <IconBtn label="Take a snapshot" onClick={onSnapshot}>
-          <path d="M4 8h3l2-2h6l2 2h3v11H4V8z" />
-          <circle cx="12" cy="13" r="3.5" />
-        </IconBtn>
-        <IconBtn label={fullscreen ? "Exit fullscreen" : "Fullscreen"} active={fullscreen} onClick={onToggleFullscreen}>
-          {fullscreen ? (
-            <path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" />
-          ) : (
-            <path d="M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4" />
-          )}
-        </IconBtn>
+          <IconButton label="Take a snapshot" shortcut="Alt+S" onClick={onSnapshot}>
+            <Icon>
+              <path d="M4 8h3l2-2h6l2 2h3v11H4V8z" />
+              <circle cx="12" cy="13" r="3.5" />
+            </Icon>
+          </IconButton>
+          <IconButton
+            label={fullscreen ? "Exit full screen" : "Full screen"}
+            shortcut="Shift+F"
+            active={fullscreen}
+            onClick={onToggleFullscreen}
+          >
+            <Icon>
+              {fullscreen ? <path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" /> : <path d="M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4" />}
+            </Icon>
+          </IconButton>
         </div>
       </div>
 
-      <MarketPicker open={pickerOpen} onClose={() => setPickerOpen(false)} />
+      <MarketPicker open={picker !== null} initialQuery={picker ?? ""} onClose={() => onPickerChange(null)} />
     </div>
   );
 }
 
-function IntervalBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+/** Below lg the inline interval buttons are hidden, so the menu lists every interval. */
+function inlineIntervalsHidden(): boolean {
+  return typeof window !== "undefined" && !window.matchMedia("(min-width: 1024px)").matches;
+}
+
+/** Last price, 24h change and stream state; the only part of the toolbar that ticks. */
+function ToolbarQuote() {
+  const { symbol, pricePrecision } = useTradingStore();
+  const { ticker, live } = useQuote();
+  const flash = usePriceFlash(ticker.symbol === symbol ? ticker.last : 0, symbol);
+  if (ticker.symbol !== symbol || !(ticker.last > 0)) return null;
+  const up = ticker.changePct24h >= 0;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`h-7 min-w-7 rounded px-1.5 font-medium transition-colors ${
-        active ? "text-chart-accent" : "text-chart-muted hover:bg-chart-raised hover:text-chart-text"
-      }`}
-    >
-      {children}
-    </button>
+    <span className={`hidden shrink-0 items-center gap-1.5 pl-1 font-mono text-body sm:flex ${up ? "text-ex-up" : "text-ex-down"}`}>
+      <span className={`rounded-sm px-0.5 ${flash}`}>{formatUsd(ticker.last, pricePrecision)}</span>
+      <span>{formatPct(ticker.changePct24h)}</span>
+      <LiveDot live={live} />
+    </span>
   );
 }
 
-function Menu({ className = "w-56", children }: { className?: string; children: ReactNode }) {
+function LiveDot({ live }: { live: boolean }) {
+  const tip = useTooltip(live ? "Live prices" : "Prices delayed — reconnecting");
   return (
-    <div
-      className={`absolute left-0 top-full z-30 mt-1 overflow-hidden rounded-md border border-chart-border bg-chart-raised py-1 shadow-xl shadow-black/60 ${className}`}
-    >
-      {children}
-    </div>
+    <>
+      <span
+        {...tip.triggerProps}
+        tabIndex={0}
+        role="img"
+        aria-label={live ? "Live prices" : "Prices delayed, reconnecting"}
+        className={`size-1.5 rounded-full ${live ? "bg-ex-up" : "animate-pulse bg-ex-down"}`}
+      />
+      {tip.tooltip}
+    </>
   );
 }
 
-function MenuTitle({ children }: { children: ReactNode }) {
-  return (
-    <div className="px-3 pb-1 pt-1.5 text-micro font-semibold uppercase tracking-wide text-chart-muted">{children}</div>
-  );
-}
-
-function MenuRow({
-  label,
-  hint,
-  checked,
-  onClick,
-}: {
-  label: string;
-  hint?: string;
-  checked: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={checked}
-      className={`flex w-full items-center gap-2 px-3 py-2 text-left text-body ${
-        checked ? "bg-chart-hover text-chart-text" : "text-chart-muted hover:bg-chart-hover hover:text-chart-text"
-      }`}
-    >
-      <span className="w-3 shrink-0 text-chart-accent">{checked ? "✓" : ""}</span>
-      <span className="flex-1">{label}</span>
-      {hint && <span className="font-mono text-micro opacity-60">{hint}</span>}
-    </button>
-  );
-}
-
-function Sep() {
-  return <div className="mx-1 h-4 w-px shrink-0 bg-chart-border" />;
-}
-
-function Caret() {
-  return (
-    <svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" aria-hidden>
-      <path d="M1 3h8L5 8z" />
-    </svg>
-  );
-}
-
-function IconBtn({
-  label,
+function IntervalBtn({
   active,
+  label,
   onClick,
   children,
 }: {
+  active: boolean;
   label: string;
-  active?: boolean;
-  onClick?: () => void;
+  onClick: () => void;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      title={label}
-      aria-label={label}
       onClick={onClick}
-      className={`flex size-7 items-center justify-center rounded ${
-        active ? "bg-chart-raised text-chart-text" : "text-chart-muted hover:bg-chart-raised hover:text-chart-text"
+      aria-pressed={active}
+      aria-label={label}
+      className={`h-7 min-w-7 rounded px-1.5 font-medium transition-colors ${
+        active ? "text-ex-accent" : "text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
       }`}
     >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {children}
-      </svg>
+      {children}
     </button>
   );
 }
 
-function CandlesIcon() {
-  return (
-    <>
-      <rect x="5" y="7" width="4" height="10" rx="0.5" fill="currentColor" stroke="none" />
-      <path d="M7 4v3M7 17v3" />
-      <rect x="15" y="5" width="4" height="10" rx="0.5" fill="currentColor" stroke="none" />
-      <path d="M17 3v2M17 15v5" />
-    </>
-  );
+function ChartTypeIcon({ type }: { type: ChartType }) {
+  switch (type) {
+    case "candles":
+      return (
+        <Icon>
+          <rect x="5" y="7" width="4" height="10" rx="0.5" fill="currentColor" stroke="none" />
+          <path d="M7 4v3M7 17v3" />
+          <rect x="15" y="5" width="4" height="10" rx="0.5" fill="currentColor" stroke="none" />
+          <path d="M17 3v2M17 15v5" />
+        </Icon>
+      );
+    case "hollow":
+      return (
+        <Icon>
+          <rect x="5" y="7" width="4" height="10" rx="0.5" />
+          <path d="M7 4v3M7 17v3" />
+          <rect x="15" y="5" width="4" height="10" rx="0.5" fill="currentColor" stroke="none" />
+          <path d="M17 3v2M17 15v5" />
+        </Icon>
+      );
+    case "bars":
+      return (
+        <Icon>
+          <path d="M7 4v16M4 8h3M7 16h3M17 3v15M14 6h3M17 14h3" />
+        </Icon>
+      );
+    case "line":
+      return (
+        <Icon>
+          <path d="M3 17l5-6 4 3 8-9" />
+        </Icon>
+      );
+    case "area":
+      return (
+        <Icon>
+          <path d="M3 17l5-6 4 3 8-9v15H3z" fill="currentColor" fillOpacity=".25" />
+          <path d="M3 17l5-6 4 3 8-9" />
+        </Icon>
+      );
+  }
 }
 
 function IndicatorsIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <Icon>
       <path d="M4 20V10M9 20V6M14 20v-8M19 20V4" />
-      <path d="M3 13l5-5 5 4 7-7" className="text-chart-muted" />
-    </svg>
+      <path d="M3 13l5-5 5 4 7-7" className="text-ex-muted" />
+    </Icon>
+  );
+}
+
+function SlidersIcon() {
+  return (
+    <Icon size={14}>
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="18" cy="18" r="2" />
+    </Icon>
   );
 }

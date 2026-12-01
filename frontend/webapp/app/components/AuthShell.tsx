@@ -4,9 +4,9 @@ import type { InputHTMLAttributes, ReactNode } from "react";
 export function AuthShell({ subtitle, children, footer }: { subtitle: string; children: ReactNode; footer?: ReactNode }) {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-ex-bg px-4">
-      <div className="w-full max-w-sm border border-ex-border bg-ex-panel p-6 shadow-sm">
+      <div className="w-full max-w-sm rounded-md border border-ex-border bg-ex-panel p-6 shadow-xl shadow-black/60">
         <div className="mb-6 text-center">
-          <div className="text-[20px] font-bold tracking-tight text-ex-text">ZRS</div>
+          <div className="text-price font-bold tracking-tight text-ex-text">ZRS</div>
           <p className="mt-1 text-control text-ex-muted">{subtitle}</p>
         </div>
         {children}
@@ -22,7 +22,7 @@ export function AuthField({ label, ...input }: { label: string } & InputHTMLAttr
       {label}
       <input
         {...input}
-        className="rounded border border-ex-border bg-ex-bg px-3 py-2 text-control text-ex-text outline-none focus:border-ex-border-strong"
+        className="h-10 rounded border border-ex-field bg-ex-bg px-3 text-control text-ex-text outline-none focus:border-ex-accent focus-visible:outline-none"
       />
     </label>
   );
@@ -42,7 +42,7 @@ export function AuthSubmit({ pending, label, pendingLabel }: { pending: boolean;
     <button
       type="submit"
       disabled={pending}
-      className="mt-1 rounded bg-ex-accent px-3 py-2 text-control font-semibold text-black hover:brightness-110 disabled:opacity-60"
+      className="mt-1 h-10 rounded bg-ex-accent px-3 text-control font-semibold text-white hover:bg-ex-accent-hover disabled:opacity-60"
     >
       {pending ? pendingLabel : label}
     </button>
@@ -51,7 +51,8 @@ export function AuthSubmit({ pending, label, pendingLabel }: { pending: boolean;
 
 export function AuthLoading() {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-ex-bg text-control text-ex-muted">
+    <div role="status" className="flex min-h-dvh items-center justify-center gap-2 bg-ex-bg text-control text-ex-muted">
+      <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-ex-border-strong border-t-ex-accent" />
       Loading…
     </div>
   );

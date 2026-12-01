@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { AiBlock, AnalysisData, ChartData, TickerData } from "../../lib/api/ai";
 import { formatCompact, formatPct, formatPrice } from "../../lib/format";
 import { Markdown } from "./Markdown";
+import { Button } from "../ui/Button";
 
 export interface BlockActions {
   /** Shows a pair (and optionally a timeframe) on the chart. */
@@ -18,19 +19,14 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" ?
 const tone = (n: number) => (n > 0 ? "text-ex-up" : n < 0 ? "text-ex-down" : "text-ex-muted");
 
 function Card({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-lg border border-ex-border bg-ex-panel-2/60 p-3">{children}</div>;
+  return <div className="rounded-md border border-ex-border bg-ex-panel-2/60 p-3">{children}</div>;
 }
 
 function SmallButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-ex-border-strong px-2.5 py-1 text-label font-medium text-ex-text hover:bg-ex-panel-2 disabled:opacity-50"
-    >
+    <Button size="sm" variant="outline" onClick={onClick} disabled={disabled}>
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -162,17 +158,17 @@ function MiniChart({ c, actions }: { c: ChartData; actions: BlockActions }) {
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-[150px] w-full" preserveAspectRatio="none" role="img" aria-label={`${c.symbol} ${c.timeframe} chart`}>
         {c.levels.map((l, i) => (
-          <line key={`lv${i}`} x1={0} x2={W} y1={y(l.price)} y2={y(l.price)} stroke={l.kind === "support" ? "#22ab94" : "#f23645"} strokeDasharray="4 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <line key={`lv${i}`} x1={0} x2={W} y1={y(l.price)} y2={y(l.price)} className={l.kind === "support" ? "stroke-ex-up" : "stroke-ex-down"} strokeDasharray="4 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         ))}
         {c.chartType === "line" ? (
-          <path d={linePath(candles.map((k) => k[4]))} fill="none" stroke="#d1d4dc" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+          <path d={linePath(candles.map((k) => k[4]))} fill="none" className="stroke-ex-text" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         ) : (
           candles.map(([, o, h, l, cl], i) => {
-            const color = cl >= o ? "#22ab94" : "#f23645";
+            const color = cl >= o ? "var(--color-ex-up)" : "var(--color-ex-down)";
             return (
               <g key={i}>
-                <line x1={x(i)} x2={x(i)} y1={y(h)} y2={y(l)} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-                <rect x={x(i) - body / 2} width={body} y={y(Math.max(o, cl))} height={Math.max(0.8, Math.abs(y(o) - y(cl)))} fill={color} />
+                <line x1={x(i)} x2={x(i)} y1={y(h)} y2={y(l)} style={{ stroke: color }} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                <rect x={x(i) - body / 2} width={body} y={y(Math.max(o, cl))} height={Math.max(0.8, Math.abs(y(o) - y(cl)))} style={{ fill: color }} />
               </g>
             );
           })
@@ -314,7 +310,7 @@ export function AiBlocks({ blocks, actions, skipMarkdown }: { blocks: AiBlock[];
                     key={k}
                     type="button"
                     onClick={() => (a.kind === "ask" ? actions.ask(a.prompt) : actions.openPair(a.target.symbol!, a.target.timeframe))}
-                    className="rounded-full border border-ex-border-strong px-3 py-1 text-label text-ex-text hover:border-[#2962ff] hover:bg-[#2962ff]/10"
+                    className="rounded-full border border-ex-border-strong px-3 py-1 text-label text-ex-text hover:border-ex-accent hover:bg-ex-accent/10"
                   >
                     {a.label}
                   </button>

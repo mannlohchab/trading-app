@@ -1,125 +1,143 @@
-import { useState, type ReactNode } from "react";
+// The overlay at the top-left of the chart: pair, OHLC of the bar under the crosshair (or the
+// latest), Sell/Buy at bid/ask with the spread, and the indicator rows. It follows the chart and
+// the quote itself, so live updates re-render only the legend, not the whole chart.
+import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { pairName } from "../../lib/api/market";
 import { formatCompact, formatUsd } from "../../lib/format";
 import { baseAsset } from "../../lib/marketAssets";
-import type { Interval, Side } from "../../lib/types";
-import type { IndicatorLegend } from "./chart-controller";
+import { useQuote, useTradingStore } from "../../lib/trading-store";
+import type { Candle, Interval, Side } from "../../lib/types";
+import { usePriceFlash } from "../../lib/use-price-flash";
+import { Icon } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
+import type { ChartController } from "./chart-controller";
 import { intervalLabel } from "./ChartToolbar";
 import type { IndicatorId } from "./indicators";
 
-export interface OhlcSnapshot {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-}
-
 interface ChartLegendProps {
-  symbol: string;
+  controller: ChartController | null;
   interval: Interval;
-  ohlc: OhlcSnapshot | null;
-  bid: number;
-  ask: number;
-  /** Decimals the pair is quoted with. */
-  precision: number;
-  indicators: IndicatorLegend[];
+  /** Bumped when indicator series are rebuilt or shown/hidden, so their values are re-read. */
+  indicatorsVersion: number;
   seriesVisible: boolean;
   onToggleSeries: () => void;
   onToggleIndicatorVisible: (id: IndicatorId, visible: boolean) => void;
   onRemoveIndicator: (id: IndicatorId) => void;
+  onEditIndicator: (id: IndicatorId) => void;
   onTradeClick: (side: Side) => void;
 }
 
+/** The bar under the crosshair, or the latest. Re-renders on crosshair moves and bar updates. */
+function useLegendBar(controller: ChartController | null): Candle | null {
+  const [hovered, setHovered] = useState<Candle | null>(null);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!controller) return;
+    const stopCrosshair = controller.onCrosshair(setHovered);
+    const stopBars = controller.onBarsChange(bump);
+    return () => {
+      stopCrosshair();
+      stopBars();
+    };
+  }, [controller]);
+  return hovered ?? controller?.lastBar() ?? null;
+}
+
 export function ChartLegend({
-  symbol,
+  controller,
   interval,
-  ohlc,
-  bid,
-  ask,
-  precision,
-  indicators,
+  indicatorsVersion,
   seriesVisible,
   onToggleSeries,
   onToggleIndicatorVisible,
   onRemoveIndicator,
+  onEditIndicator,
   onTradeClick,
 }: ChartLegendProps) {
+  const { symbol, pricePrecision: precision } = useTradingStore();
   const [indicatorsOpen, setIndicatorsOpen] = useState(true);
-  const up = ohlc ? ohlc.close >= ohlc.open : true;
-  const color = up ? "text-chart-up" : "text-chart-down";
-  const change = ohlc ? ohlc.close - ohlc.open : 0;
-  const changePct = ohlc && ohlc.open !== 0 ? (change / ohlc.open) * 100 : 0;
+  const bar = useLegendBar(controller);
+  // indicatorsVersion is a prop so a rebuild re-renders this; the values come from the controller.
+  void indicatorsVersion;
+  const indicators = controller?.indicatorLegend(bar?.time ?? null) ?? [];
+
+  const up = bar ? bar.close >= bar.open : true;
+  const color = up ? "text-ex-up" : "text-ex-down";
+  const change = bar ? bar.close - bar.open : 0;
+  const changePct = bar && bar.open !== 0 ? (change / bar.open) * 100 : 0;
 
   return (
-    <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%-8px)] flex-col items-start gap-1.5 text-[12px] leading-4">
+    <div className="pointer-events-none absolute left-2 top-2 z-(--z-overlay) flex max-w-[calc(100%-8px)] flex-col items-start gap-1.5 text-label">
       <div className="group pointer-events-auto flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="font-semibold text-chart-text">{pairName(symbol)}</span>
+        <span className="font-semibold text-ex-text">{pairName(symbol)}</span>
         <Dot />
-        <span className="text-chart-muted">{intervalLabel(interval)}</span>
+        <span className="text-ex-muted">{intervalLabel(interval)}</span>
         <Dot />
-        <span className="mr-1 text-chart-muted">{baseAsset(symbol)}</span>
-        <RowIcon label={seriesVisible ? "Hide price" : "Show price"} onClick={onToggleSeries} hover>
+        <span className="mr-1 text-ex-muted">{baseAsset(symbol)}</span>
+        <RowIcon label={seriesVisible ? "Hide price" : "Show price"} onClick={onToggleSeries} hover={seriesVisible}>
           {seriesVisible ? <EyeIcon /> : <EyeOffIcon />}
         </RowIcon>
-        {ohlc && (
-          <span className="flex flex-wrap items-center gap-x-2 font-mono text-[12px] tabular-nums">
-            <Value letter="O" className={color}>{formatUsd(ohlc.open, precision)}</Value>
-            <Value letter="H" className={color}>{formatUsd(ohlc.high, precision)}</Value>
-            <Value letter="L" className={color}>{formatUsd(ohlc.low, precision)}</Value>
-            <Value letter="C" className={color}>{formatUsd(ohlc.close, precision)}</Value>
+        {bar && (
+          <span className="flex flex-wrap items-center gap-x-2 font-mono">
+            <Value letter="O" className={color}>{formatUsd(bar.open, precision)}</Value>
+            <Value letter="H" className={color}>{formatUsd(bar.high, precision)}</Value>
+            <Value letter="L" className={color}>{formatUsd(bar.low, precision)}</Value>
+            <Value letter="C" className={color}>{formatUsd(bar.close, precision)}</Value>
             <span className={color}>
               {formatDelta(change, precision)} ({formatDelta(changePct, 2)}%)
             </span>
-            <Value letter="V" className={color}>{formatCompact(ohlc.volume)}</Value>
+            <Value letter="V" className={color}>{formatCompact(bar.volume)}</Value>
           </span>
         )}
       </div>
 
-      <div className="pointer-events-auto flex items-stretch gap-1.5">
-        <TradeBtn side="sell" price={bid} precision={precision} onClick={() => onTradeClick("sell")} />
-        <TradeBtn side="buy" price={ask} precision={precision} onClick={() => onTradeClick("buy")} />
-      </div>
+      <TradeButtons onTradeClick={onTradeClick} />
 
       {indicators.length > 0 && (
         <>
           <button
             type="button"
             onClick={() => setIndicatorsOpen((open) => !open)}
-            title={indicatorsOpen ? "Hide indicator legend" : "Show indicator legend"}
-            className="pointer-events-auto flex h-6 items-center gap-1 rounded-md border border-chart-border bg-chart-bg px-2 text-label text-chart-text hover:bg-chart-hover"
+            aria-expanded={indicatorsOpen}
+            aria-label={indicatorsOpen ? "Hide indicator legend" : "Show indicator legend"}
+            className="pointer-events-auto flex h-6 items-center gap-1 rounded border border-ex-border bg-ex-bg px-2 text-label text-ex-text hover:bg-ex-hover"
           >
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
               {indicatorsOpen ? <path d="M2.5 7.5 6 4l3.5 3.5" /> : <path d="M2.5 4.5 6 8l3.5-3.5" />}
             </svg>
-            {indicators.length}
+            <span className="font-mono">{indicators.length}</span>
           </button>
 
           {indicatorsOpen &&
-            indicators.map(({ def, visible, values }) => (
+            indicators.map(({ def, params, visible, values }) => (
               <div key={def.id} className="group pointer-events-auto flex items-center gap-2">
-                <span className={visible ? "text-chart-text" : "text-chart-muted"}>
-                  {def.short} {def.params.replace(/,/g, "")}
+                <span className={visible ? "text-ex-text" : "text-ex-muted"}>
+                  {def.short} <span className="font-mono">{params}</span>
                 </span>
                 {visible &&
                   values.map((v, i) => (
-                    <span
-                      key={i}
-                      className="font-mono text-body"
-                      style={{ color: v.volume ? "var(--color-chart-muted)" : v.color }}
-                    >
+                    <span key={i} className={`font-mono text-body ${v.volume ? "text-ex-muted" : ""}`} style={v.volume ? undefined : { color: v.color }}>
                       {v.value === null ? "∅" : v.volume ? formatCompact(v.value) : formatUsd(v.value, def.id === "RSI" ? 2 : precision)}
                     </span>
                   ))}
-                <RowIcon label={visible ? "Hide" : "Show"} onClick={() => onToggleIndicatorVisible(def.id, !visible)}>
-                  {visible ? <EyeIcon /> : <EyeOffIcon />}
-                </RowIcon>
-                <RowIcon label="Remove" onClick={() => onRemoveIndicator(def.id)}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                    <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
-                  </svg>
-                </RowIcon>
+                <span className="flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+                  <RowIcon label={visible ? `Hide ${def.label}` : `Show ${def.label}`} onClick={() => onToggleIndicatorVisible(def.id, !visible)}>
+                    {visible ? <EyeIcon /> : <EyeOffIcon />}
+                  </RowIcon>
+                  <RowIcon label={`${def.label} settings`} onClick={() => onEditIndicator(def.id)}>
+                    <Icon size={13} strokeWidth={1.8}>
+                      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+                      <circle cx="16" cy="6" r="2" />
+                      <circle cx="10" cy="12" r="2" />
+                      <circle cx="18" cy="18" r="2" />
+                    </Icon>
+                  </RowIcon>
+                  <RowIcon label={`Remove ${def.label}`} onClick={() => onRemoveIndicator(def.id)} danger>
+                    <Icon size={12} strokeWidth={2}>
+                      <path d="M6 6l12 12M18 6 6 18" />
+                    </Icon>
+                  </RowIcon>
+                </span>
               </div>
             ))}
         </>
@@ -128,14 +146,33 @@ export function ChartLegend({
   );
 }
 
+/** Sell at bid, the spread, Buy at ask; each price flashes as it ticks. */
+function TradeButtons({ onTradeClick }: { onTradeClick: (side: Side) => void }) {
+  const { symbol, pricePrecision } = useTradingStore();
+  const { ticker } = useQuote();
+  const current = ticker.symbol === symbol;
+  const bid = current ? ticker.bid : 0;
+  const ask = current ? ticker.ask : 0;
+  const spread = bid > 0 && ask > 0 ? ask - bid : null;
+  return (
+    <div className="pointer-events-auto flex items-center gap-1">
+      <TradeBtn side="sell" price={bid} precision={pricePrecision} symbol={symbol} onClick={() => onTradeClick("sell")} />
+      <span className="min-w-8 px-0.5 text-center font-mono text-micro text-ex-muted" aria-label="Spread">
+        {spread === null ? "" : formatUsd(spread, pricePrecision)}
+      </span>
+      <TradeBtn side="buy" price={ask} precision={pricePrecision} symbol={symbol} onClick={() => onTradeClick("buy")} />
+    </div>
+  );
+}
+
 function Dot() {
-  return <span className="text-chart-muted">•</span>;
+  return <span className="text-ex-muted">•</span>;
 }
 
 function Value({ letter, className, children }: { letter: string; className: string; children: ReactNode }) {
   return (
     <span>
-      <span className="text-chart-text">{letter}</span>
+      <span className="text-ex-text">{letter}</span>
       <span className={className}>{children}</span>
     </span>
   );
@@ -145,26 +182,28 @@ function TradeBtn({
   side,
   price,
   precision,
+  symbol,
   onClick,
 }: {
   side: Side;
   price: number;
   precision: number;
+  symbol: string;
   onClick: () => void;
 }) {
   const buy = side === "buy";
+  const flash = usePriceFlash(price, symbol);
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex min-w-[76px] flex-col items-center justify-center rounded-sm border bg-black/40 px-2 py-0.5 leading-tight backdrop-blur-[1px] ${
-        buy
-          ? "border-chart-buy text-chart-buy hover:bg-chart-buy/15"
-          : "border-chart-down text-chart-down hover:bg-chart-down/15"
+      aria-label={`${buy ? "Buy" : "Sell"} at ${price > 0 ? formatUsd(price, precision) : "market"}`}
+      className={`flex min-w-[76px] flex-col items-center justify-center rounded-sm border bg-black/40 px-2 py-0.5 leading-tight backdrop-blur-[1px] ${flash} ${
+        buy ? "border-ex-buy text-ex-buy hover:bg-ex-buy/15" : "border-ex-down text-ex-down hover:bg-ex-down/15"
       }`}
     >
-      <span className="font-mono text-[13px] font-semibold tabular-nums">{price > 0 ? formatUsd(price, precision) : "—"}</span>
-      <span className="text-[10px] font-semibold tracking-wide">{buy ? "BUY" : "SELL"}</span>
+      <span className="font-mono text-body font-semibold">{price > 0 ? formatUsd(price, precision) : "—"}</span>
+      <span className="text-tiny font-semibold tracking-wide">{buy ? "BUY" : "SELL"}</span>
     </button>
   );
 }
@@ -180,42 +219,42 @@ function RowIcon({
   label,
   onClick,
   hover = false,
+  danger = false,
   children,
 }: {
   label: string;
   onClick: () => void;
-  /** Only show while the row is hovered. */
+  /** Only show while the row is hovered or focused (always on touch screens). */
   hover?: boolean;
+  danger?: boolean;
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
+    <IconButton
+      label={label}
+      size="xs"
+      tone={danger ? "danger" : "default"}
       onClick={onClick}
-      className={`flex size-5 items-center justify-center rounded text-chart-muted hover:bg-chart-hover hover:text-chart-text ${
-        hover ? "opacity-0 group-hover:opacity-100 focus:opacity-100" : ""
-      }`}
+      className={hover ? "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" : ""}
     >
       {children}
-    </button>
+    </IconButton>
   );
 }
 
 function EyeIcon() {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+    <Icon size={13} strokeWidth={1.8}>
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
       <circle cx="12" cy="12" r="3" />
-    </svg>
+    </Icon>
   );
 }
 
 function EyeOffIcon() {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+    <Icon size={13} strokeWidth={1.8}>
       <path d="M3 3l18 18M10.6 10.6A3 3 0 0012 15a3 3 0 002.4-4.4M6.1 6.1C3.7 7.7 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.4 4.8-1.1M9.9 4.2C10.6 4.1 11.3 4 12 4c6.5 0 10 8 10 8a18 18 0 01-3.2 4.2" />
-    </svg>
+    </Icon>
   );
 }

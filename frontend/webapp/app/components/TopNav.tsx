@@ -1,38 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { displayName, useAuth } from "../lib/auth";
 import { formatUsd } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
+import { useDismiss } from "./ui/dismiss";
+import { Kbd } from "./ui/Icon";
+import { Menu, MenuItem, MenuSeparator } from "./ui/Menu";
+import { Skeleton } from "./ui/Skeleton";
 
 /** Account cluster on the right of the chart toolbar: balance, Trade, and the session menu. */
 export function ToolbarSession({
   orderOpen,
   onToggleOrder,
+  onShowShortcuts,
 }: {
   orderOpen: boolean;
   onToggleOrder: () => void;
+  onShowShortcuts: () => void;
 }) {
-  const { account } = useTradingStore();
+  const { account, accountStatus } = useTradingStore();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  useDismiss(open, () => setOpen(false), [menuRef]);
 
   const onLogout = async () => {
     await logout();
@@ -42,18 +33,19 @@ export function ToolbarSession({
   const initial = user ? displayName(user).slice(0, 1).toUpperCase() : "?";
 
   return (
-    <div className="flex items-center gap-2">
-      {account && (
-        <span className="hidden font-mono text-[13px] tabular-nums text-chart-muted lg:inline" title="Paper buying power">
-          {formatUsd(account.available, 2)}
-          <span className="ml-1 text-[11px]">USDT</span>
-        </span>
-      )}
+    <div className="flex shrink-0 items-center gap-2">
+      <span className="hidden items-baseline gap-1 font-mono text-body text-ex-muted lg:flex" title="Paper buying power">
+        {account ? formatUsd(account.available, 2) : accountStatus === "loading" ? <Skeleton className="h-3 w-20" /> : "—"}
+        <span className="font-sans text-micro">USDT</span>
+      </span>
       <button
         type="button"
         aria-pressed={orderOpen}
         onClick={onToggleOrder}
-        className="h-7 rounded-full bg-[#2962ff] px-3.5 text-[13px] font-semibold text-white hover:bg-[#1e53e5]"
+        title="Trade (Shift+T)"
+        className={`h-7 rounded-full px-3.5 text-body font-semibold text-white ${
+          orderOpen ? "bg-ex-accent-hover ring-1 ring-ex-accent-soft/50" : "bg-ex-accent hover:bg-ex-accent-hover"
+        }`}
       >
         Trade
       </button>
@@ -62,30 +54,29 @@ export function ToolbarSession({
           type="button"
           aria-haspopup="menu"
           aria-expanded={open}
-          title={user ? displayName(user) : "Account"}
+          aria-label={user ? `Account: ${displayName(user)}` : "Account"}
           onClick={() => setOpen((current) => !current)}
-          className="flex size-7 items-center justify-center rounded-full bg-chart-raised text-[12px] font-semibold text-chart-text hover:bg-chart-hover"
+          className="flex size-7 items-center justify-center rounded-full bg-ex-panel-2 text-label font-semibold text-ex-text hover:bg-ex-hover"
         >
           {initial}
         </button>
         {open && user && (
-          <div
-            role="menu"
-            className="absolute right-0 top-full z-30 mt-1 w-56 overflow-hidden rounded-md border border-chart-border bg-chart-raised py-1 shadow-xl shadow-black/60"
-          >
-            <div className="px-3 py-2">
-              <div className="truncate text-[13px] font-medium text-chart-text">{displayName(user)}</div>
-              <div className="truncate text-[12px] text-chart-muted">{user.email}</div>
+          <Menu label="Account" align="bottom-end" className="w-60">
+            <div className="px-3 py-2" role="presentation">
+              <div className="truncate text-body font-medium text-ex-text">{displayName(user)}</div>
+              <div className="truncate text-label text-ex-muted">{user.email}</div>
             </div>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => void onLogout()}
-              className="flex w-full px-3 py-2 text-left text-[13px] text-chart-text hover:bg-chart-hover"
-            >
-              Log out
-            </button>
-          </div>
+            <MenuSeparator />
+            <MenuItem
+              label="Keyboard shortcuts"
+              hint={<Kbd>?</Kbd>}
+              onSelect={() => {
+                setOpen(false);
+                onShowShortcuts();
+              }}
+            />
+            <MenuItem label="Log out" onSelect={() => void onLogout()} />
+          </Menu>
         )}
       </div>
     </div>

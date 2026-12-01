@@ -188,8 +188,10 @@ export function sellableQuantity(account: Account | null, symbol: string): numbe
   return account?.positions.find((p) => p.symbol === symbol && p.side === "long")?.size ?? 0;
 }
 
-/** Why an order can't go out yet, or null. */
-export function orderProblem(input: {
+export type OrderField = "amount" | "price" | "stopPrice" | "general";
+
+/** Why an order can't go out yet, and which field it is about; null when it can. */
+export function orderIssue(input: {
   side: Side;
   type: OrderType;
   quantity: string;
@@ -200,31 +202,32 @@ export function orderProblem(input: {
   account: Account | null;
   symbol: string;
   now?: number;
-}): string | null {
-  if (!input.account) return "Waiting for your paper account balance.";
-  if (!(input.last > 0)) return "Waiting for a live price.";
+}): { field: OrderField; message: string } | null {
+  const issue = (field: OrderField, message: string) => ({ field, message });
+  if (!input.account) return issue("general", "Waiting for your paper account balance.");
+  if (!(input.last > 0)) return issue("general", "Waiting for a live price.");
   const age = ((input.now ?? Date.now()) - input.quoteTime) / 1000;
-  if (input.quoteTime > 0 && (age > 120 || age < -60)) return "The quote is delayed. Wait for prices to refresh.";
-  const q = input.quantity.trim();
-  const quantity = Number(q);
-  if (!/^\d*\.?\d{0,12}$/.test(q) || !Number.isFinite(quantity) || quantity <= 0) return "Enter a positive quantity.";
+  if (input.quoteTime > 0 && (age > 120 || age < -60)) return issue("general", "The quote is delayed. Wait for prices to refresh.");
   let price = input.last;
   if (input.type === "limit") {
     price = Number(input.price);
-    if (!Number.isFinite(price) || price <= 0) return "Enter a positive limit price.";
+    if (!Number.isFinite(price) || price <= 0) return issue("price", "Enter a positive limit price.");
   }
   if (input.type === "stop") {
     const stop = Number(input.stopPrice);
-    if (!Number.isFinite(stop) || stop <= 0) return "Enter a positive stop price.";
-    if (input.side === "buy" && stop <= input.last) return "A buy stop must be above the current price.";
-    if (input.side === "sell" && stop >= input.last) return "A sell stop must be below the current price.";
+    if (!Number.isFinite(stop) || stop <= 0) return issue("stopPrice", "Enter a positive stop price.");
+    if (input.side === "buy" && stop <= input.last) return issue("stopPrice", "A buy stop must be above the current price.");
+    if (input.side === "sell" && stop >= input.last) return issue("stopPrice", "A sell stop must be below the current price.");
     price = stop;
   }
+  const q = input.quantity.trim();
+  const quantity = Number(q);
+  if (!/^\d*\.?\d{0,12}$/.test(q) || !Number.isFinite(quantity) || quantity <= 0) return issue("amount", "Enter a positive quantity.");
   if (input.side === "buy") {
     const needed = requiredCash(input.type, price, quantity);
-    if (needed > input.account.available + 1e-8) return "This order exceeds your available paper cash (including the 0.1% fee).";
+    if (needed > input.account.available + 1e-8) return issue("amount", "This order exceeds your available paper cash (including the 0.1% fee).");
   } else if (quantity > sellableQuantity(input.account, input.symbol) + 1e-12) {
-    return "You don't hold enough of this pair to sell.";
+    return issue("amount", "You don't hold enough of this pair to sell.");
   }
   return null;
 }

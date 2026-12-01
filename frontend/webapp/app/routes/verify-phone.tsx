@@ -104,7 +104,7 @@ export default function VerifyPhonePage() {
           pendingLabel={sentTo ? "Verifying…" : "Sending…"}
         />
         {sentTo && (
-          <div className="flex justify-between text-[12px] text-ex-muted">
+          <div className="flex justify-between text-label text-ex-muted">
             <button type="button" className="hover:text-ex-text" onClick={() => { setSentTo(null); setError(null); }}>
               Change number
             </button>

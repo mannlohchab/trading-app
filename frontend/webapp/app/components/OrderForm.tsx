@@ -1,29 +1,35 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { pairName } from "../lib/api/market";
-import { COMMISSION_RATE, MARKET_BUFFER, orderProblem, requiredCash, sellableQuantity } from "../lib/api/paper";
+import { COMMISSION_RATE, MARKET_BUFFER, orderIssue, requiredCash, sellableQuantity, type OrderField } from "../lib/api/paper";
 import { formatQty, formatUsd } from "../lib/format";
 import { baseAsset, quoteAsset } from "../lib/marketAssets";
 import { floorToStep, stepFor } from "../lib/pricePrecision";
-import { useTradingStore } from "../lib/trading-store";
+import { useQuote, useTradingStore } from "../lib/trading-store";
 import type { OrderType, Side } from "../lib/types";
+import { usePriceFlash } from "../lib/use-price-flash";
+import { CloseIcon } from "./ui/Icon";
+import { IconButton } from "./ui/IconButton";
+import { Tabs } from "./ui/Tabs";
+import { useToast } from "./ui/Toast";
 
 type SizeUnit = "quote" | "base";
 
 const TYPE_LABEL: Record<OrderType, string> = { market: "Market", limit: "Limit", stop: "Stop" };
 
+/** Rounds a typed price to the pair's tick size, e.g. "64123.456" → "64123.46". */
+function roundToTick(value: string, tickSize: string | null | undefined, precision: number): string {
+  const v = Number(value);
+  const tick = Number(tickSize);
+  if (!value.trim() || !Number.isFinite(v) || v <= 0) return value;
+  const rounded = tick > 0 ? Math.round(v / tick) * tick : v;
+  return rounded.toFixed(precision);
+}
+
 export function OrderForm({ onClose }: { onClose?: () => void }) {
-  const {
-    symbol,
-    ticker,
-    account,
-    accountError,
-    instrument,
-    pricePrecision,
-    quantityPrecision,
-    placeOrder,
-    orderSideFocus,
-    setOrderSideFocus,
-  } = useTradingStore();
+  const { symbol, account, accountError, instrument, pricePrecision, quantityPrecision, placeOrder, orderSideFocus, setOrderSideFocus } =
+    useTradingStore();
+  const { ticker } = useQuote();
+  const { toast } = useToast();
 
   const base = baseAsset(symbol);
   const quote = quoteAsset(symbol);
@@ -33,14 +39,16 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
   const [amount, setAmount] = useState("");
   const [limitPrice, setLimitPrice] = useState("");
   const [stopPrice, setStopPrice] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [flash, setFlash] = useState<string | null>(null);
+  /** Set after a submit attempt, so problems show even on untouched fields. */
+  const [attempted, setAttempted] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const current = ticker.symbol === symbol;
   const step = instrument?.stepSize ?? stepFor(quantityPrecision);
-  const bid = ticker.bid || ticker.last;
-  const ask = ticker.ask || ticker.last;
-  const last = ticker.last;
+  const bid = current ? ticker.bid || ticker.last : 0;
+  const ask = current ? ticker.ask || ticker.last : 0;
+  const last = current ? ticker.last : 0;
 
   useEffect(() => setSide(orderSideFocus), [orderSideFocus]);
 
@@ -49,7 +57,8 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
     setLimitPrice("");
     setStopPrice("");
     setAmount("");
-    setError(null);
+    setAttempted(false);
+    setServerError(null);
   }, [symbol]);
 
   useEffect(() => {
@@ -61,13 +70,7 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
 
   /** The price the order is expected to execute at, for sizing and cost estimates. */
   const refPrice =
-    orderType === "limit"
-      ? Number(limitPrice) || 0
-      : orderType === "stop"
-        ? Number(stopPrice) || 0
-        : side === "buy"
-          ? ask
-          : bid;
+    orderType === "limit" ? Number(limitPrice) || 0 : orderType === "stop" ? Number(stopPrice) || 0 : side === "buy" ? ask : bid;
 
   const quantity = useMemo(() => {
     const value = Number(amount) || 0;
@@ -82,14 +85,30 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
   const available = account?.available ?? 0;
   const sellable = sellableQuantity(account, symbol);
 
+  const issue = orderIssue({
+    side,
+    type: orderType,
+    quantity,
+    price: limitPrice,
+    stopPrice,
+    last,
+    quoteTime: ticker.time,
+    account,
+    symbol,
+  });
+  // Show a problem once the user has entered an amount or tried to submit.
+  const shown = issue && (attempted || amount.trim() !== "") ? issue : null;
+  const fieldError = (field: OrderField) => (shown?.field === field ? shown.message : null);
+
   const selectSide = (next: Side) => {
     setSide(next);
     setOrderSideFocus(next);
-    setError(null);
+    setServerError(null);
   };
 
   /** Size to a share of what's available: cash for buys, holdings for sells. */
   const fillPercent = (pct: number) => {
+    setServerError(null);
     if (side === "sell") {
       const q = floorToStep((sellable * pct) / 100, step);
       setSizeUnit("base");
@@ -97,29 +116,16 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
       return;
     }
     const multiplier = (orderType === "market" ? 1 + MARKET_BUFFER : 1) * (1 + COMMISSION_RATE);
-    const spend = ((available * pct) / 100) / multiplier;
+    const spend = (available * pct) / 100 / multiplier;
     setSizeUnit("quote");
     setAmount(spend > 0 ? (Math.floor(spend * 100) / 100).toFixed(2) : "");
   };
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    setError(null);
-    const problem = orderProblem({
-      side,
-      type: orderType,
-      quantity,
-      price: limitPrice,
-      stopPrice,
-      last,
-      quoteTime: ticker.time,
-      account,
-      symbol,
-    });
-    if (problem) {
-      setError(problem);
-      return;
-    }
+    setAttempted(true);
+    setServerError(null);
+    if (issue) return;
     setSubmitting(true);
     try {
       const result = await placeOrder({
@@ -129,206 +135,173 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
         ...(orderType === "limit" ? { price: limitPrice } : {}),
         ...(orderType === "stop" ? { stopPrice } : {}),
       });
+      const label = `${side === "buy" ? "Buy" : "Sell"} ${formatQty(qty)} ${base}`;
       if (!result.ok) {
-        setError(result.error);
+        setServerError(result.error);
+        toast({ tone: "error", title: `${label} rejected`, description: result.error });
         return;
       }
       const filled = result.order?.status === "filled";
-      setFlash(
-        `${side === "buy" ? "Buy" : "Sell"} ${formatQty(qty)} ${base} ${
-          filled ? `filled at ${formatUsd(result.order?.avgFillPrice ?? refPrice, pricePrecision)}` : "placed"
-        }`,
-      );
+      toast({
+        tone: "success",
+        title: filled ? `${label} filled` : `${label} placed`,
+        description: filled
+          ? `at ${formatUsd(result.order?.avgFillPrice ?? refPrice, pricePrecision)} ${quote}`
+          : `${TYPE_LABEL[orderType]} order at ${formatUsd(refPrice, pricePrecision)} ${quote}`,
+      });
       setAmount("");
-      window.setTimeout(() => setFlash(null), 2500);
+      setAttempted(false);
     } finally {
       setSubmitting(false);
     }
   }
 
   const sellActive = side === "sell";
+  const general = fieldError("general") ?? (accountError && !account ? accountError : null);
 
   return (
-    <form onSubmit={onSubmit} className="flex h-full min-h-0 flex-col overflow-hidden bg-ex-panel">
-      {/* Header */}
-      <div className="flex h-10 shrink-0 items-center gap-2.5 border-b border-ex-border px-3">
-        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ex-panel-2 text-[9px] font-bold text-ex-text">
+    <form onSubmit={onSubmit} noValidate className="flex h-full min-h-0 flex-col overflow-hidden bg-ex-panel" aria-label="Order ticket">
+      <div className="flex h-[38px] shrink-0 items-center gap-2.5 border-b border-ex-border pl-3 pr-1.5">
+        <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-ex-panel-2 text-tiny font-bold text-ex-text" aria-hidden>
           {base.slice(0, 3)}
         </span>
         <span className="text-control font-semibold tracking-tight text-ex-text">{symbol}</span>
         <span className="truncate text-body text-ex-muted">{pairName(symbol)}</span>
-        <span className="ml-auto rounded bg-ex-panel-2 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-ex-muted">
-          Paper
-        </span>
+        <span className="ml-auto rounded bg-ex-panel-2 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-ex-text">Paper</span>
         {onClose && (
-          <button
-            type="button"
-            aria-label="Close trade panel"
-            onClick={onClose}
-            className="flex size-7 items-center justify-center rounded text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-              <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
-            </svg>
-          </button>
+          <IconButton label="Close trade panel" shortcut="Shift+T" onClick={onClose}>
+            <CloseIcon />
+          </IconButton>
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        {/* Sell / Buy */}
-        <div className="grid grid-cols-2 overflow-hidden rounded-lg">
-          <button
-            type="button"
-            onClick={() => selectSide("sell")}
-            className={`flex flex-col items-start px-3 py-2.5 text-left transition-colors ${
-              sellActive ? "bg-ex-down-dim text-ex-down" : "bg-ex-bg text-ex-text hover:bg-ex-panel-2"
-            }`}
-          >
-            <span className="text-control font-semibold">Sell</span>
-            <span className="font-mono text-body font-medium tabular-nums">
-              {bid > 0 ? formatUsd(bid, pricePrecision) : "—"}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => selectSide("buy")}
-            className={`flex flex-col items-end px-3 py-2.5 text-right transition-colors ${
-              !sellActive ? "bg-ex-up-dim text-ex-up" : "bg-ex-bg text-ex-text hover:bg-ex-panel-2"
-            }`}
-          >
-            <span className="text-control font-semibold">Buy</span>
-            <span className="font-mono text-body font-medium tabular-nums">
-              {ask > 0 ? formatUsd(ask, pricePrecision) : "—"}
-            </span>
-          </button>
+      {/* Children don't shrink: when the panel is short this area scrolls instead of squashing them. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 [&>*]:shrink-0">
+        <div className="grid grid-cols-2 overflow-hidden rounded-md" role="group" aria-label="Side">
+          <SideTile side="sell" active={sellActive} price={bid} precision={pricePrecision} symbol={symbol} onClick={() => selectSide("sell")} />
+          <SideTile side="buy" active={!sellActive} price={ask} precision={pricePrecision} symbol={symbol} onClick={() => selectSide("buy")} />
         </div>
 
-        {/* Market / Limit / Stop */}
-        <div className="flex gap-4 border-b border-ex-border text-control">
-          {(["market", "limit", "stop"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                setOrderType(t);
-                setError(null);
-              }}
-              className={`-mb-px border-b-2 pb-2 ${
-                orderType === t
-                  ? "border-ex-text font-semibold text-ex-text"
-                  : "border-transparent text-ex-muted hover:text-ex-text"
-              }`}
-            >
-              {TYPE_LABEL[t]}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="Order type"
+          items={(["market", "limit", "stop"] as const).map((t) => ({ id: t, label: TYPE_LABEL[t] }))}
+          value={orderType}
+          onChange={(t) => {
+            setOrderType(t);
+            setServerError(null);
+          }}
+          className="border-b border-ex-border"
+        />
 
         {orderType === "limit" && (
-          <PriceInput label="Limit price" value={limitPrice} onChange={setLimitPrice} unit={quote} />
+          <Field
+            label="Limit price"
+            value={limitPrice}
+            onChange={setLimitPrice}
+            onBlur={() => setLimitPrice((v) => roundToTick(v, instrument?.tickSize, pricePrecision))}
+            suffix={quote}
+            error={fieldError("price")}
+          />
         )}
         {orderType === "stop" && (
-          <PriceInput
+          <Field
             label={side === "buy" ? "Trigger price (above market)" : "Trigger price (below market)"}
             value={stopPrice}
             onChange={setStopPrice}
-            unit={quote}
+            onBlur={() => setStopPrice((v) => roundToTick(v, instrument?.tickSize, pricePrecision))}
+            suffix={quote}
+            error={fieldError("stopPrice")}
           />
         )}
 
-        {/* Size */}
         <div className="space-y-1.5">
-          <span className="text-body text-ex-muted">{sizeUnit === "quote" ? `Amount (${quote})` : `Quantity (${base})`}</span>
-          <div className="flex overflow-hidden rounded-lg border border-ex-border focus-within:border-ex-border-strong">
-            <input
-              value={amount}
-              inputMode="decimal"
-              placeholder="0.00"
-              onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-              className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-control text-ex-text outline-none placeholder:text-ex-muted"
-            />
-            <button
-              type="button"
-              title="Switch unit"
-              onClick={() => {
-                if (sizeUnit === "quote") {
-                  setAmount(quantity);
-                  setSizeUnit("base");
-                } else {
-                  setAmount(notional > 0 ? notional.toFixed(2) : "");
-                  setSizeUnit("quote");
-                }
-              }}
-              className="flex items-center gap-1 border-l border-ex-border bg-ex-bg px-3 text-body text-ex-text"
-            >
-              {sizeUnit === "quote" ? quote : base}
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M7 8h11l-2-2M17 16H6l2 2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </div>
-          <div className="grid grid-cols-4 gap-1">
+          <Field
+            label={sizeUnit === "quote" ? `Amount (${quote})` : `Quantity (${base})`}
+            value={amount}
+            placeholder="0.00"
+            onChange={(v) => {
+              setAmount(v);
+              setServerError(null);
+            }}
+            error={fieldError("amount")}
+            suffix={
+              <button
+                type="button"
+                aria-label={`Enter in ${sizeUnit === "quote" ? base : quote} instead`}
+                title={`Enter in ${sizeUnit === "quote" ? base : quote} instead`}
+                onClick={() => {
+                  if (sizeUnit === "quote") {
+                    setAmount(quantity === "0" ? "" : quantity);
+                    setSizeUnit("base");
+                  } else {
+                    setAmount(notional > 0 ? notional.toFixed(2) : "");
+                    setSizeUnit("quote");
+                  }
+                }}
+                className="flex h-full items-center gap-1 border-l border-ex-border bg-ex-bg px-3 text-body text-ex-text hover:bg-ex-panel-2"
+              >
+                {sizeUnit === "quote" ? quote : base}
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+                  <path d="M7 8h11l-2-2M17 16H6l2 2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            }
+          />
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label={side === "buy" ? "Share of available cash" : "Share of holdings"}>
             {[25, 50, 75, 100].map((pct) => (
               <button
                 key={pct}
                 type="button"
                 onClick={() => fillPercent(pct)}
-                className="rounded-md border border-ex-border py-1.5 text-label text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
+                className="h-7 rounded border border-ex-border text-label text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
               >
                 {pct}%
               </button>
             ))}
           </div>
-          <p className="text-label text-ex-muted">
+          <p className="font-mono text-label text-ex-muted">
             {sizeUnit === "quote" ? `≈ ${quantity || "0"} ${base}` : `≈ ${formatUsd(notional, 2)} ${quote}`}
           </p>
         </div>
 
-        {/* Order info */}
-        <div className="space-y-2">
-          <div className="text-control font-semibold text-ex-text">Order info</div>
-          <InfoRow
-            label="Available"
-            value={
-              side === "buy"
-                ? account
-                  ? `${formatUsd(available, 2)} ${quote}`
-                  : "—"
-                : `${formatQty(sellable)} ${base}`
-            }
-          />
-          <InfoRow label={side === "buy" ? "Est. cost" : "Est. proceeds"} value={qty > 0 ? `${formatUsd(cost, 2)} ${quote}` : "—"} />
-          <InfoRow label="Fee (0.1%)" value={qty > 0 ? `${formatUsd(fee, 2)} ${quote}` : "—"} />
+        <section aria-label="Order info" className="space-y-2">
+          <h3 className="text-control font-semibold text-ex-text">Order info</h3>
+          <dl className="space-y-2">
+            <InfoRow
+              label="Available"
+              value={side === "buy" ? (account ? `${formatUsd(available, 2)} ${quote}` : "—") : `${formatQty(sellable)} ${base}`}
+            />
+            <InfoRow label={side === "buy" ? "Est. cost" : "Est. proceeds"} value={qty > 0 ? `${formatUsd(cost, 2)} ${quote}` : "—"} />
+            <InfoRow label="Fee (0.1%)" value={qty > 0 ? `${formatUsd(fee, 2)} ${quote}` : "—"} />
+          </dl>
           {orderType === "market" && side === "buy" && (
-            <p className="text-label text-ex-muted">
-              Market buys reserve a 2% price buffer; unused cash is released on fill.
-            </p>
+            <p className="text-label text-ex-muted">Market buys reserve a 2% price buffer; unused cash is released on fill.</p>
           )}
-        </div>
+        </section>
 
-        {accountError && !account && <p className="text-body text-ex-down">{accountError}</p>}
-        {error && (
-          <p className="text-body text-ex-down" role="alert">
-            {error}
+        {general && (
+          <p className="text-body text-ex-muted" role="status">
+            {general}
           </p>
         )}
-        {flash && <p className="text-body text-ex-up">{flash}</p>}
+        {serverError && (
+          <p className="rounded border border-ex-down/40 bg-ex-down/10 px-3 py-2 text-body text-ex-down" role="alert">
+            {serverError}
+          </p>
+        )}
       </div>
 
-      {/* Submit */}
       <div className="shrink-0 border-t border-ex-border p-4">
         <button
           type="submit"
           disabled={submitting}
-          className={`flex w-full flex-col items-center rounded-lg py-3 text-white hover:brightness-110 disabled:opacity-60 ${
-            sellActive ? "bg-ex-down" : "bg-ex-up"
+          className={`flex w-full flex-col items-center rounded-md py-2.5 text-white hover:brightness-110 disabled:opacity-60 ${
+            sellActive ? "bg-ex-down-strong" : "bg-ex-up-strong"
           }`}
         >
-          <span className="text-price font-bold leading-tight">
-            {submitting ? "Submitting…" : sellActive ? `Sell ${base}` : `Buy ${base}`}
-          </span>
+          <span className="text-price font-bold leading-tight">{submitting ? "Submitting…" : sellActive ? `Sell ${base}` : `Buy ${base}`}</span>
           {!submitting && (
-            <span className="text-label font-medium opacity-90">
+            <span className="font-mono text-label font-medium">
               {quantity || "0"} {base} · {TYPE_LABEL[orderType].toUpperCase()}
             </span>
           )}
@@ -338,29 +311,81 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
   );
 }
 
-function PriceInput({
+function SideTile({
+  side,
+  active,
+  price,
+  precision,
+  symbol,
+  onClick,
+}: {
+  side: Side;
+  active: boolean;
+  price: number;
+  precision: number;
+  symbol: string;
+  onClick: () => void;
+}) {
+  const buy = side === "buy";
+  const flash = usePriceFlash(price, symbol);
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`flex flex-col px-3 py-2.5 transition-colors ${buy ? "items-end text-right" : "items-start text-left"} ${
+        active ? (buy ? "bg-ex-up-dim text-ex-up" : "bg-ex-down-dim text-ex-down") : "bg-ex-bg text-ex-text hover:bg-ex-panel-2"
+      }`}
+    >
+      <span className="text-control font-semibold">{buy ? "Buy" : "Sell"}</span>
+      <span className={`rounded-sm font-mono text-body font-medium ${flash}`}>{price > 0 ? formatUsd(price, precision) : "—"}</span>
+    </button>
+  );
+}
+
+function Field({
   label,
   value,
   onChange,
-  unit,
+  onBlur,
+  placeholder,
+  suffix,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
-  unit: string;
+  onBlur?: () => void;
+  placeholder?: string;
+  suffix: ReactNode;
+  error: string | null;
 }) {
+  const id = useId();
   return (
     <div className="space-y-1.5">
-      <span className="text-body text-ex-muted">{label}</span>
-      <div className="flex overflow-hidden rounded-lg border border-ex-border focus-within:border-ex-border-strong">
+      <label htmlFor={id} className="block text-body text-ex-muted">
+        {label}
+      </label>
+      <div className={`flex h-10 overflow-hidden rounded border focus-within:border-ex-accent ${error ? "border-ex-down" : "border-ex-field"}`}>
         <input
+          id={id}
           value={value}
           inputMode="decimal"
+          autoComplete="off"
+          placeholder={placeholder}
+          aria-invalid={error !== null}
+          aria-describedby={error ? `${id}-error` : undefined}
           onChange={(e) => onChange(e.target.value.replace(",", "."))}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-control text-ex-text outline-none"
+          onBlur={onBlur}
+          className="min-w-0 flex-1 bg-transparent px-3 font-mono text-control text-ex-text outline-none placeholder:text-ex-muted focus-visible:outline-none"
         />
-        <span className="flex items-center px-3 text-body text-ex-muted">{unit}</span>
+        {typeof suffix === "string" ? <span className="flex items-center px-3 text-body text-ex-muted">{suffix}</span> : suffix}
       </div>
+      {error && (
+        <p id={`${id}-error`} className="text-label text-ex-down">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -368,8 +393,8 @@ function PriceInput({
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between text-body">
-      <span className="text-ex-muted">{label}</span>
-      <span className="font-mono font-semibold text-ex-text">{value}</span>
+      <dt className="text-ex-muted">{label}</dt>
+      <dd className="font-mono font-semibold text-ex-text">{value}</dd>
     </div>
   );
 }

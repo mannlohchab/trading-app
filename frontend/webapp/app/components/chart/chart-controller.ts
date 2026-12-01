@@ -28,7 +28,15 @@ import {
 import type { Candle, Interval, Side } from "../../lib/types";
 import { CHART_THEME, FONT_FAMILY } from "./chart-theme";
 import { DrawingLayer } from "./drawings";
-import { computeIndicator, indicatorDef, type IndicatorDef, type IndicatorId, type IndicatorPlot } from "./indicators";
+import {
+  computeIndicator,
+  indicatorDef,
+  paramsLabel,
+  type IndicatorConfig,
+  type IndicatorDef,
+  type IndicatorId,
+  type IndicatorPlot,
+} from "./indicators";
 import { intervalMs, isDailyOrLonger } from "./period";
 
 export type ChartType = "candles" | "hollow" | "bars" | "line" | "area";
@@ -57,6 +65,8 @@ export type ScaleMode = "normal" | "percent" | "log";
 /** One indicator's legend entry at a given bar. */
 export interface IndicatorLegend {
   def: IndicatorDef;
+  /** Current parameters, e.g. "20" or "12 26 9". */
+  params: string;
   visible: boolean;
   values: { color: string; value: number | null; volume: boolean }[];
 }
@@ -97,11 +107,20 @@ export class ChartController {
   private plotCache = new Map<IndicatorId, IndicatorPlot[]>();
   private hiddenIndicators = new Set<IndicatorId>();
   private barSpan = 60_000;
+  private indicatorIds: IndicatorId[] = [];
+  private indicatorConfig: IndicatorConfig = {};
+  private barListeners = new Set<() => void>();
+  private readonly container: HTMLElement;
   /** The user's drawings, painted on the price series. */
   readonly drawings: DrawingLayer;
 
-  constructor(container: HTMLElement, options: { chartType: ChartType; indicators: IndicatorId[] }) {
+  constructor(
+    container: HTMLElement,
+    options: { chartType: ChartType; indicators: IndicatorId[]; indicatorConfig?: IndicatorConfig },
+  ) {
+    this.container = container;
     this.chartType = options.chartType;
+    this.indicatorConfig = options.indicatorConfig ?? {};
     this.chart = createChart(container, {
       autoSize: true,
       layout: {
@@ -109,7 +128,7 @@ export class ChartController {
         textColor: CHART_THEME.text,
         fontFamily: FONT_FAMILY,
         fontSize: 12,
-        panes: { separatorColor: CHART_THEME.grid, separatorHoverColor: "rgba(41, 98, 255, 0.25)" },
+        panes: { separatorColor: CHART_THEME.grid, separatorHoverColor: CHART_THEME.accentSoft },
       },
       grid: {
         vertLines: { color: CHART_THEME.grid },
@@ -146,6 +165,7 @@ export class ChartController {
   }
 
   destroy() {
+    this.barListeners.clear();
     this.drawings.destroy();
     this.chart.remove();
   }
@@ -157,6 +177,7 @@ export class ChartController {
     this.bars = bars.slice();
     this.applyAllData();
     this.chart.timeScale().scrollToRealTime();
+    this.emitBars();
   }
 
   /** Adds older history in front. Bars that overlap what's loaded are dropped. */
@@ -166,6 +187,7 @@ export class ChartController {
     if (!fresh.length) return;
     this.bars = [...fresh, ...this.bars];
     this.applyAllData();
+    this.emitBars();
   }
 
   /** Live update of the forming bar, or a new bar after it. Older bars are ignored. */
@@ -179,13 +201,14 @@ export class ChartController {
     this.updateMainPoint(bar);
     const index = this.bars.length - 1;
     for (const indicator of this.indicators) {
-      const plots = computeIndicator(indicator.id, this.bars);
+      const plots = computeIndicator(indicator.id, this.bars, this.indicatorConfig[indicator.id]);
       this.plotCache.set(indicator.id, plots);
       indicator.plots.forEach(({ api }, i) => {
         api.update(this.plotPoint(plots[i], index) as never);
       });
     }
     if (appended) this.applyMarkers();
+    this.emitBars();
   }
 
   lastBar(): Candle | null {
@@ -239,8 +262,15 @@ export class ChartController {
     this.main.applyOptions({ visible });
   }
 
+  /** New periods / colours: rebuilds the indicator series with them. */
+  setIndicatorConfig(config: IndicatorConfig) {
+    this.indicatorConfig = config;
+    this.setIndicators(this.indicatorIds);
+  }
+
   /** Rebuilds every indicator series; sub-pane indicators get one pane each, in order. */
   setIndicators(ids: IndicatorId[]) {
+    this.indicatorIds = ids.slice();
     for (const indicator of this.indicators) {
       for (const { api } of indicator.plots) this.chart.removeSeries(api);
     }
@@ -251,7 +281,7 @@ export class ChartController {
       const def = indicatorDef(id);
       // Empty panes are removed with their last series, so a new sub pane goes at the end.
       const paneIndex = def.pane === "main" ? 0 : this.chart.panes().length;
-      const plots = computeIndicator(id, this.bars).map((plot) => {
+      const plots = computeIndicator(id, this.bars, this.indicatorConfig[id]).map((plot) => {
         const common = {
           color: plot.color,
           visible: !this.hiddenIndicators.has(id),
@@ -301,6 +331,7 @@ export class ChartController {
       const plots = this.plotCache.get(id) ?? [];
       return {
         def: indicatorDef(id),
+        params: paramsLabel(id, this.indicatorConfig[id]),
         visible: !this.hiddenIndicators.has(id),
         values: plots
           .filter((plot) => plot.legend !== false)
@@ -365,8 +396,19 @@ export class ChartController {
 
   // ---- Trading overlays -------------------------------------------------------------------
 
+  /** Updates lines in place when only their text or price moved (live P&L), else rebuilds them. */
   setPriceLines(specs: PriceLineSpec[]) {
+    const sameShape =
+      specs.length === this.priceLines.length &&
+      specs.every((spec, i) => {
+        const old = this.priceLineSpecs[i];
+        return old && old.color === spec.color && old.dashed === spec.dashed;
+      });
     this.priceLineSpecs = specs;
+    if (sameShape) {
+      specs.forEach((spec, i) => this.priceLines[i].applyOptions({ price: spec.price, title: spec.title }));
+      return;
+    }
     for (const line of this.priceLines) this.main.removePriceLine(line);
     this.priceLines = [];
     this.applyPriceLines();
@@ -388,6 +430,23 @@ export class ChartController {
     return () => this.chart.unsubscribeCrosshairMove(handler);
   }
 
+  /** Calls back when bars are loaded or the forming bar changes. */
+  onBarsChange(callback: () => void): () => void {
+    this.barListeners.add(callback);
+    return () => this.barListeners.delete(callback);
+  }
+
+  /** True when the latest bar has been scrolled out of view to the right. */
+  isScrolledBack(): boolean {
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    return range !== null && this.bars.length > 0 && range.to < this.bars.length - 1;
+  }
+
+  /** Back to the latest bar, keeping the zoom. */
+  scrollToLatest() {
+    this.chart.timeScale().scrollToRealTime();
+  }
+
   /** Calls back whenever the visible range scrolls or zooms. */
   onViewChange(callback: () => void): () => void {
     const timeScale = this.chart.timeScale();
@@ -405,8 +464,31 @@ export class ChartController {
     return () => timeScale.unsubscribeVisibleLogicalRangeChange(handler);
   }
 
-  screenshot(): string {
-    return this.chart.takeScreenshot().toDataURL("image/png");
+  /**
+   * The chart as a PNG data URL, with a header (pair, interval, OHLC) drawn on top, since the
+   * legend is HTML and isn't part of the canvas.
+   */
+  screenshot(header?: { title: string; detail: string }): string {
+    const canvas = this.chart.takeScreenshot();
+    const ctx = canvas.getContext("2d");
+    if (header && ctx) {
+      const scale = canvas.width / Math.max(1, this.container.clientWidth || canvas.width);
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.fillStyle = CHART_THEME.bg;
+      ctx.globalAlpha = 0.75;
+      ctx.fillRect(0, 0, Math.max(ctx.measureText(header.detail).width * 1.3, 320), 46);
+      ctx.globalAlpha = 1;
+      ctx.textBaseline = "top";
+      ctx.fillStyle = CHART_THEME.strong;
+      ctx.font = `600 14px ${FONT_FAMILY}`;
+      ctx.fillText(header.title, 10, 8);
+      ctx.fillStyle = CHART_THEME.text;
+      ctx.font = `12px ${FONT_FAMILY}`;
+      ctx.fillText(header.detail, 10, 27);
+      ctx.restore();
+    }
+    return canvas.toDataURL("image/png");
   }
 
   // ---- Internals --------------------------------------------------------------------------
@@ -443,8 +525,8 @@ export class ChartController {
           ...base,
           lineColor: accent,
           lineWidth: 2,
-          topColor: "rgba(41, 98, 255, 0.28)",
-          bottomColor: "rgba(41, 98, 255, 0.02)",
+          topColor: CHART_THEME.areaTop,
+          bottomColor: CHART_THEME.areaBottom,
         });
     }
   }
@@ -476,8 +558,12 @@ export class ChartController {
     return plot.colors ? { time, value, color: plot.colors[index] } : { time, value };
   }
 
+  private emitBars() {
+    this.barListeners.forEach((listener) => listener());
+  }
+
   private setIndicatorData(indicator: IndicatorSeries) {
-    const plots = computeIndicator(indicator.id, this.bars);
+    const plots = computeIndicator(indicator.id, this.bars, this.indicatorConfig[indicator.id]);
     this.plotCache.set(indicator.id, plots);
     indicator.plots.forEach(({ api }, i) => {
       api.setData(this.bars.map((_, index) => this.plotPoint(plots[i], index)) as never);

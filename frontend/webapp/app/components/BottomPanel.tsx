@@ -1,17 +1,27 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { formatDateTime, formatPct, formatPrice, formatQty, formatUsd } from "../lib/format";
+import type { BlotterTab } from "../lib/layout";
 import { useTradingStore } from "../lib/trading-store";
 import type { Order, Side } from "../lib/types";
-
-type Tab = "positions" | "open" | "stops" | "fills" | "history";
+import { Caret } from "./ui/Icon";
+import { EmptyState, Skeleton } from "./ui/Skeleton";
+import { Tabs } from "./ui/Tabs";
+import { useToast } from "./ui/Toast";
+import { useTooltip } from "./ui/Tooltip";
 
 const STATUS_LABEL: Record<string, string> = {
-  PENDING: "Pending", OPEN: "Open", PARTIALLY_FILLED: "Partly filled", FILLED: "Filled",
-  CANCELLED: "Cancelled", REJECTED: "Rejected", EXPIRED: "Expired",
+  PENDING: "Pending",
+  OPEN: "Open",
+  PARTIALLY_FILLED: "Partly filled",
+  FILLED: "Filled",
+  CANCELLED: "Cancelled",
+  REJECTED: "Rejected",
+  EXPIRED: "Expired",
 };
 
-function SideCell({ side }: { side: Side }) {
-  return <span className={side === "buy" ? "text-ex-up" : "text-ex-down"}>{side.toUpperCase()}</span>;
+function SideCell({ side }: { side: Side | "long" | "short" }) {
+  const up = side === "buy" || side === "long";
+  return <span className={up ? "text-ex-up" : "text-ex-down"}>{side.toUpperCase()}</span>;
 }
 
 function Pnl({ value, suffix }: { value: number | null; suffix?: string }) {
@@ -27,225 +37,361 @@ function Pnl({ value, suffix }: { value: number | null; suffix?: string }) {
 
 const typeLabel = (o: Order) => (o.type === "stop" ? "Stop" : o.type === "limit" ? "Limit" : "Market");
 
-export function BottomPanel({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const { account, positions, openOrders, stopOrders, fills, orderHistory, cancelOrder, closePosition } =
-    useTradingStore();
-  const [tab, setTab] = useState<Tab>("positions");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+interface BottomPanelProps {
+  open: boolean;
+  onToggle: () => void;
+  /** Height when open, in px (the splitter above sets it). */
+  height: number;
+  tab: BlotterTab;
+  onTabChange: (tab: BlotterTab) => void;
+  thisPair: boolean;
+  onThisPairChange: (on: boolean) => void;
+}
 
-  const run = async (id: string, action: () => Promise<{ ok: boolean; error?: string }>) => {
+export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair, onThisPairChange }: BottomPanelProps) {
+  const {
+    symbol,
+    setSymbol,
+    markets,
+    pricePrecision,
+    accountStatus,
+    accountStale,
+    accountError,
+    positions,
+    openOrders,
+    stopOrders,
+    fills,
+    orderHistory,
+    cancelOrder,
+    closePosition,
+  } = useTradingStore();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  /** Decimals for any pair's prices: the open pair's tick size, else the market list's. */
+  const precisionOf = useMemo(() => {
+    const map = new Map(markets.map((m) => [m.market, m.pricePrecision]));
+    return (s: string) => (s === symbol ? pricePrecision : map.get(s));
+  }, [markets, pricePrecision, symbol]);
+  const price = (s: string, p: number | null | undefined) => (p == null ? "—" : formatPrice(p, precisionOf(s)));
+
+  const run = async (id: string, done: string, failed: string, action: () => Promise<{ ok: boolean; error?: string }>) => {
     setBusy(id);
-    setActionError(null);
     const result = await action();
-    if (!result.ok) setActionError(result.error ?? "Request failed");
     setBusy(null);
+    if (result.ok) toast({ tone: "success", title: done });
+    else toast({ tone: "error", title: failed, description: result.error ?? "Request failed" });
   };
 
-  const tabs: { id: Tab; label: string; count?: number }[] = [
-    { id: "positions", label: "Positions", count: positions.length },
-    { id: "open", label: "Open Orders", count: openOrders.length },
-    { id: "stops", label: "Stop Orders", count: stopOrders.length },
-    { id: "fills", label: "Fills", count: fills.length },
-    { id: "history", label: "Order History", count: orderHistory.length },
+  const mine = <T extends { symbol: string }>(list: T[]) => (thisPair ? list.filter((x) => x.symbol === symbol) : list);
+  const pos = mine(positions);
+  const openList = mine(openOrders);
+  const stops = mine(stopOrders);
+  const fillRows = mine(fills);
+  const hist = mine(orderHistory);
+
+  const tabs: { id: BlotterTab; label: string; count?: number }[] = [
+    { id: "positions", label: "Positions", count: pos.length },
+    { id: "open", label: "Open orders", count: openList.length },
+    { id: "stops", label: "Stop orders", count: stops.length },
+    { id: "fills", label: "Fills", count: fillRows.length },
+    { id: "history", label: "Order history", count: hist.length },
   ];
 
   const cancelButton = (o: Order) =>
     o.cancellable ? (
-      <button
-        key="cancel"
-        type="button"
-        disabled={busy === o.id}
-        onClick={() => void run(o.id, () => cancelOrder(o.id))}
-        className="text-ex-muted hover:text-ex-down disabled:opacity-50"
-      >
+      <RowAction key="cancel" busy={busy === o.id} onClick={() => void run(o.id, "Order cancelled", "Couldn't cancel the order", () => cancelOrder(o.id))}>
         {busy === o.id ? "Cancelling…" : "Cancel"}
-      </button>
+      </RowAction>
     ) : null;
 
-  const openRows = (list: Order[]) =>
-    list.map((o) => [
-      formatDateTime(o.createdAt),
-      o.symbol,
-      <SideCell key="side" side={o.side} />,
-      typeLabel(o),
-      o.price != null ? formatPrice(o.price) : "Market",
-      formatQty(o.size),
-      o.filledSize > 0 ? formatQty(o.filledSize) : "—",
-      cancelButton(o),
-    ]);
+  const openRows = (list: Order[]): Row[] =>
+    list.map((o) => ({
+      key: o.id,
+      symbol: o.symbol,
+      cells: [
+        formatDateTime(o.createdAt),
+        o.symbol,
+        <SideCell key="side" side={o.side} />,
+        typeLabel(o),
+        o.price != null ? price(o.symbol, o.price) : "Market",
+        formatQty(o.size),
+        o.filledSize > 0 ? formatQty(o.filledSize) : "—",
+        cancelButton(o),
+      ],
+    }));
+
+  const loading = accountStatus === "loading";
+  const failed = accountStatus === "error";
 
   return (
-    <div className={`flex shrink-0 flex-col border-t border-ex-border bg-ex-panel ${open ? "h-56" : "h-8"}`}>
-      <div className={`flex shrink-0 items-center gap-0.5 px-1 text-[13px] ${open ? "h-9 border-b border-ex-border" : "h-8"}`}>
+    <section
+      aria-label="Paper trading"
+      className="flex shrink-0 flex-col border-t border-ex-border bg-ex-panel"
+      style={{ height: open ? height : undefined }}
+    >
+      <div className={`flex h-[34px] shrink-0 items-stretch gap-0.5 pl-1 pr-2 ${open ? "border-b border-ex-border" : ""}`}>
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className="flex h-7 items-center gap-1.5 rounded px-2 font-medium text-ex-text hover:bg-ex-panel-2"
+          className="my-auto flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-body font-medium text-ex-text hover:bg-ex-panel-2"
         >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 10 10"
-            fill="currentColor"
-            aria-hidden
-            className={`text-ex-muted ${open ? "" : "-rotate-90"}`}
-          >
-            <path d="M1 3.5h8L5 8z" />
-          </svg>
+          <span className={`text-ex-muted transition-transform ${open ? "" : "-rotate-90"}`}>
+            <Caret />
+          </span>
           Paper trading
         </button>
-        {open &&
-          tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`relative flex h-full items-center px-2.5 ${
-                tab === t.id
-                  ? "font-medium text-ex-text after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-ex-accent"
-                  : "text-ex-muted hover:text-ex-text"
-              }`}
-            >
-              {t.label}
-              {typeof t.count === "number" && t.count > 0 ? (
-                <span className="ml-1.5 rounded bg-ex-panel-2 px-1.5 text-[11px] text-ex-text">{t.count}</span>
-              ) : null}
-            </button>
-          ))}
-        {actionError && <span className="ml-3 truncate text-label text-ex-down">{actionError}</span>}
-        {account && (
-          <div className="ml-auto hidden items-center gap-4 pr-2 font-mono text-[12px] text-ex-muted md:flex">
-            <span>
-              Equity <span className="text-ex-text">{account.equity !== null ? formatUsd(account.equity, 2) : "—"}</span>
-            </span>
-            <span>
-              Available <span className="text-ex-text">{formatUsd(account.available, 2)}</span>
-            </span>
-            <span>
-              uPnL <Pnl value={account.unrealizedPnl} />
-            </span>
-            <span>
-              Realized <Pnl value={account.realizedPnl} />
-            </span>
-            <span>
-              Return <span className={(account.totalPnlPct ?? 0) >= 0 ? "text-ex-up" : "text-ex-down"}>{formatPct(account.totalPnlPct)}</span>
-            </span>
-          </div>
+        {open && (
+          <>
+            <Tabs label="Blotter" size="sm" items={tabs} value={tab} onChange={onTabChange} className="min-w-0 overflow-x-auto" />
+            <label className="my-auto ml-2 flex shrink-0 cursor-pointer items-center gap-1.5 text-label text-ex-muted hover:text-ex-text">
+              <input type="checkbox" checked={thisPair} onChange={(e) => onThisPairChange(e.target.checked)} className="size-3.5 accent-ex-accent" />
+              This pair only
+            </label>
+          </>
         )}
+        <AccountSummary roomy={!open} />
+        {accountStale && <StaleMark message={accountError} />}
       </div>
 
-      {open && <div className="min-h-0 flex-1 overflow-auto">
-        {tab === "positions" && (
-          <Table
-            headers={["Symbol", "Side", "Size", "Entry", "Mark", "uPnL", ""]}
-            empty="No open positions"
-            rows={positions.map((p) => [
-              p.symbol,
-              <span key="side" className={p.side === "long" ? "text-ex-up" : "text-ex-down"}>
-                {p.side.toUpperCase()}
-              </span>,
-              formatQty(p.size),
-              formatPrice(p.entryPrice),
-              p.markPrice !== null ? formatPrice(p.markPrice) : "—",
-              <span key="pnl">
-                <Pnl value={p.unrealizedPnl} />
-                {p.unrealizedPnlPct !== null && <span className="ml-1 text-ex-muted">({formatPct(p.unrealizedPnlPct)})</span>}
-              </span>,
-              <button
-                key="close"
-                type="button"
-                disabled={busy === p.id}
-                onClick={() => void run(p.id, () => closePosition(p.id))}
-                className="text-ex-muted hover:text-ex-down disabled:opacity-50"
-              >
-                {busy === p.id ? "Closing…" : "Close"}
-              </button>,
-            ])}
-          />
-        )}
+      {open && (
+        <div className="min-h-0 flex-1 overflow-auto">
+          {failed ? (
+            <EmptyState tone="error" title="Couldn't load your paper account." description={accountError ?? undefined} />
+          ) : tab === "positions" ? (
+            <Table
+              headers={["Symbol", "Side", "Size", "Entry", "Mark", "uPnL", ""]}
+              align={["l", "l", "r", "r", "r", "r", "r"]}
+              loading={loading}
+              empty={thisPair ? `No open ${symbol} position` : "No open positions"}
+              onRowClick={setSymbol}
+              rows={pos.map((p) => ({
+                key: p.id,
+                symbol: p.symbol,
+                cells: [
+                  p.symbol,
+                  <SideCell key="side" side={p.side} />,
+                  formatQty(p.size),
+                  price(p.symbol, p.entryPrice),
+                  price(p.symbol, p.markPrice),
+                  <span key="pnl">
+                    <Pnl value={p.unrealizedPnl} />
+                    {p.unrealizedPnlPct !== null && <span className="ml-1 text-ex-muted">({formatPct(p.unrealizedPnlPct)})</span>}
+                  </span>,
+                  <RowAction
+                    key="close"
+                    busy={busy === p.id}
+                    onClick={() => void run(p.id, "Position closed", "Couldn't close the position", () => closePosition(p.id))}
+                  >
+                    {busy === p.id ? "Closing…" : "Close"}
+                  </RowAction>,
+                ],
+              }))}
+            />
+          ) : tab === "open" ? (
+            <Table
+              headers={["Time", "Symbol", "Side", "Type", "Price", "Size", "Filled", ""]}
+              align={["l", "l", "l", "l", "r", "r", "r", "r"]}
+              loading={loading}
+              empty="No open orders"
+              onRowClick={setSymbol}
+              rows={openRows(openList)}
+            />
+          ) : tab === "stops" ? (
+            <Table
+              headers={["Time", "Symbol", "Side", "Type", "Trigger", "Size", "Filled", ""]}
+              align={["l", "l", "l", "l", "r", "r", "r", "r"]}
+              loading={loading}
+              empty="No stop orders"
+              onRowClick={setSymbol}
+              rows={openRows(stops)}
+            />
+          ) : tab === "fills" ? (
+            <Table
+              headers={["Time", "Symbol", "Side", "Price", "Size", "Value"]}
+              align={["l", "l", "l", "r", "r", "r"]}
+              loading={loading}
+              empty="No fills yet"
+              onRowClick={setSymbol}
+              rows={fillRows.map((f, i) => ({
+                key: `${f.time}-${i}`,
+                symbol: f.symbol,
+                cells: [
+                  formatDateTime(f.time),
+                  f.symbol,
+                  <SideCell key="side" side={f.side} />,
+                  price(f.symbol, f.price),
+                  formatQty(f.size),
+                  formatUsd(f.price * f.size, 2),
+                ],
+              }))}
+            />
+          ) : (
+            <Table
+              headers={["Time", "Symbol", "Side", "Type", "Price", "Avg fill", "Size", "Status"]}
+              align={["l", "l", "l", "l", "r", "r", "r", "l"]}
+              loading={loading}
+              empty="No order history"
+              onRowClick={setSymbol}
+              rows={hist.map((o) => ({
+                key: o.id,
+                symbol: o.symbol,
+                cells: [
+                  formatDateTime(o.updatedAt),
+                  o.symbol,
+                  <SideCell key="side" side={o.side} />,
+                  typeLabel(o),
+                  o.price != null ? price(o.symbol, o.price) : "Market",
+                  price(o.symbol, o.avgFillPrice),
+                  formatQty(o.size),
+                  <span key="status" className={o.status === "rejected" ? "text-ex-down" : undefined}>
+                    {STATUS_LABEL[o.rawStatus] ?? o.rawStatus}
+                    {o.rejectReason && <span className="ml-1.5 font-sans text-ex-muted">· {o.rejectReason}</span>}
+                  </span>,
+                ],
+              }))}
+            />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 
-        {tab === "open" && (
-          <Table
-            headers={["Time", "Symbol", "Side", "Type", "Price", "Size", "Filled", ""]}
-            empty="No open orders"
-            rows={openRows(openOrders)}
-          />
-        )}
+/** Equity, cash and P&L on the right of the blotter header (wide screens). */
+function AccountSummary({ roomy }: { roomy: boolean }) {
+  // With the tabs showing, the summary needs a wide screen; a collapsed blotter has room for it.
+  const show = roomy ? "md:flex" : "xl:flex";
+  const { account, accountStatus } = useTradingStore();
+  if (!account) {
+    return accountStatus === "loading" ? (
+      <div className={`my-auto ml-auto hidden items-center gap-4 ${show}`}>
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-3 w-20" />
+      </div>
+    ) : null;
+  }
+  return (
+    <dl className={`my-auto ml-auto hidden shrink-0 items-center gap-4 pl-3 font-mono text-label text-ex-muted ${show}`}>
+      <Stat label="Equity">
+        <span className="text-ex-text">{account.equity !== null ? formatUsd(account.equity, 2) : "—"}</span>
+      </Stat>
+      <Stat label="Available">
+        <span className="text-ex-text">{formatUsd(account.available, 2)}</span>
+      </Stat>
+      <Stat label="uPnL">
+        <Pnl value={account.unrealizedPnl} />
+      </Stat>
+      <Stat label="Realized" className="hidden lg:flex">
+        <Pnl value={account.realizedPnl} />
+      </Stat>
+      <Stat label="Return">
+        <span className={(account.totalPnlPct ?? 0) >= 0 ? "text-ex-up" : "text-ex-down"}>{formatPct(account.totalPnlPct)}</span>
+      </Stat>
+    </dl>
+  );
+}
 
-        {tab === "stops" && (
-          <Table
-            headers={["Time", "Symbol", "Side", "Type", "Trigger", "Size", "Filled", ""]}
-            empty="No stop orders"
-            rows={openRows(stopOrders)}
-          />
-        )}
-
-        {tab === "fills" && (
-          <Table
-            headers={["Time", "Symbol", "Side", "Price", "Size", "Value"]}
-            empty="No fills yet"
-            rows={fills.map((f) => [
-              formatDateTime(f.time),
-              f.symbol,
-              <SideCell key="side" side={f.side} />,
-              formatPrice(f.price),
-              formatQty(f.size),
-              formatUsd(f.price * f.size, 2),
-            ])}
-          />
-        )}
-
-        {tab === "history" && (
-          <Table
-            headers={["Time", "Symbol", "Side", "Type", "Price", "Avg fill", "Size", "Status"]}
-            empty="No order history"
-            rows={orderHistory.map((o) => [
-              formatDateTime(o.updatedAt),
-              o.symbol,
-              <SideCell key="side" side={o.side} />,
-              typeLabel(o),
-              o.price != null ? formatPrice(o.price) : "Market",
-              o.avgFillPrice != null ? formatPrice(o.avgFillPrice) : "—",
-              formatQty(o.size),
-              <span key="status" title={o.rejectReason ?? undefined} className={o.status === "rejected" ? "text-ex-down" : undefined}>
-                {STATUS_LABEL[o.rawStatus] ?? o.rawStatus}
-              </span>,
-            ])}
-          />
-        )}
-      </div>}
+function Stat({ label, className = "flex", children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={`${className} items-baseline gap-1.5`}>
+      <dt className="font-sans">{label}</dt>
+      <dd>{children}</dd>
     </div>
   );
 }
 
-function Table({ headers, rows, empty }: { headers: string[]; rows: ReactNode[][]; empty: string }) {
-  if (rows.length === 0) {
-    return <div className="flex h-full items-center justify-center text-control text-ex-muted">{empty}</div>;
-  }
+function StaleMark({ message }: { message: string | null }) {
+  const tip = useTooltip(`Couldn't refresh${message ? `: ${message}` : ""}. Showing the last known values.`, undefined, "top");
+  return (
+    <>
+      <span
+        {...tip.triggerProps}
+        tabIndex={0}
+        role="status"
+        className="my-auto ml-2 shrink-0 rounded bg-ex-down/15 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-ex-down"
+      >
+        Stale
+      </span>
+      {tip.tooltip}
+    </>
+  );
+}
+
+function RowAction({ busy, onClick, children }: { busy: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className="rounded px-1.5 py-0.5 font-sans text-label font-medium text-ex-muted hover:bg-ex-hover hover:text-ex-down disabled:opacity-50"
+    >
+      {children}
+    </button>
+  );
+}
+
+interface Row {
+  key: string;
+  symbol: string;
+  cells: ReactNode[];
+}
+
+function Table({
+  headers,
+  align,
+  rows,
+  empty,
+  loading,
+  onRowClick,
+}: {
+  headers: string[];
+  /** Per column: numbers right-aligned so decimals line up. */
+  align: ("l" | "r")[];
+  rows: Row[];
+  empty: string;
+  loading: boolean;
+  onRowClick: (symbol: string) => void;
+}) {
+  const cellAlign = (i: number) => (align[i] === "r" ? "text-right" : "text-left");
+  if (!loading && rows.length === 0) return <EmptyState title={empty} />;
 
   return (
-    <table className="w-full text-left text-body">
-      <thead className="sticky top-0 bg-ex-panel text-label text-ex-muted">
+    <table className="w-full border-separate border-spacing-0 text-body">
+      <thead className="sticky top-0 z-[1] bg-ex-panel text-label text-ex-muted">
         <tr>
           {headers.map((h, i) => (
-            <th key={h || `action-${i}`} className="px-4 py-2.5 font-medium">
+            <th key={h || `action-${i}`} scope="col" className={`whitespace-nowrap border-b border-ex-border px-3 py-1.5 font-medium ${cellAlign(i)}`}>
               {h}
             </th>
           ))}
         </tr>
       </thead>
       <tbody className="font-mono text-ex-text">
-        {rows.map((row, i) => (
-          <tr key={i} className="border-t border-ex-border/70 hover:bg-ex-panel-2">
-            {row.map((cell, j) => (
-              <td key={j} className="px-4 py-2.5">
-                {cell}
-              </td>
+        {loading
+          ? Array.from({ length: 3 }, (_, r) => (
+              <tr key={r}>
+                {headers.map((_, i) => (
+                  <td key={i} className={`px-3 py-2 ${cellAlign(i)}`}>
+                    <Skeleton className="h-3 w-14" />
+                  </td>
+                ))}
+              </tr>
+            ))
+          : rows.map((row) => (
+              <tr key={row.key} onClick={() => onRowClick(row.symbol)} title={`Show ${row.symbol} on the chart`} className="cursor-pointer hover:bg-ex-panel-2">
+                {row.cells.map((cell, j) => (
+                  <td key={j} className={`max-w-[28rem] truncate whitespace-nowrap border-b border-ex-border/60 px-3 py-1.5 ${cellAlign(j)}`}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
             ))}
-          </tr>
-        ))}
       </tbody>
     </table>
   );

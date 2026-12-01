@@ -16,8 +16,10 @@ export function formatPrice(n: number | null | undefined, precision?: number): s
 
 export function formatPct(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${n.toFixed(2)}%`;
+  const fixed = n.toFixed(2);
+  // Values that round to zero show as 0.00%, not -0.00% or +0.00%.
+  if (Number(fixed) === 0) return "0.00%";
+  return `${n > 0 ? "+" : ""}${fixed}%`;
 }
 
 export function formatCompact(n: number): string {
