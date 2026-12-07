@@ -10,6 +10,8 @@ const SIZES = {
   md: "size-8 rounded",
   /** 36px: the right dock. */
   lg: "size-9 rounded",
+  /** The right rail's tool buttons. */
+  xl: "size-11 rounded-md",
 } as const;
 
 export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "title"> {

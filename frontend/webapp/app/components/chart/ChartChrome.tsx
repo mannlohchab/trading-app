@@ -440,6 +440,7 @@ export function rangeSpanMs(range: RangePreset): number | null {
 
 interface ChartFooterProps {
   onRange: (range: RangePreset) => void;
+  onGoToDate: () => void;
   scaleMode: ScaleMode;
   onScaleModeChange: (mode: ScaleMode) => void;
   autoScale: boolean;
@@ -458,7 +459,7 @@ const RANGE_NAME: Record<string, string> = {
   All: "All history",
 };
 
-export function ChartFooter({ onRange, scaleMode, onScaleModeChange, autoScale, onAutoScale }: ChartFooterProps) {
+export function ChartFooter({ onRange, onGoToDate, scaleMode, onScaleModeChange, autoScale, onAutoScale }: ChartFooterProps) {
   const [rangesOpen, setRangesOpen] = useState(false);
   const rangesRef = useRef<HTMLDivElement>(null);
   useDismiss(rangesOpen, () => setRangesOpen(false), [rangesRef]);
@@ -499,6 +500,14 @@ export function ChartFooter({ onRange, scaleMode, onScaleModeChange, autoScale, 
           </Menu>
         )}
       </div>
+
+      <Separator className="mx-1" />
+      <FooterBtn label="Go to date (Alt+G)" onClick={onGoToDate}>
+        <Icon size={13} strokeWidth={1.7} className="mx-auto">
+          <rect x="4" y="5" width="16" height="15" rx="1.5" />
+          <path d="M4 9.5h16M8 3v4M16 3v4" />
+        </Icon>
+      </FooterBtn>
 
       <div className="ml-auto flex items-center gap-0.5">
         <Clock />

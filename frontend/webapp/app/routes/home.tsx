@@ -5,14 +5,33 @@ import { AiPanel } from "../components/ai/AiPanel";
 import { AuthLoading } from "../components/AuthShell";
 import { BottomPanel } from "../components/BottomPanel";
 import { OrderForm } from "../components/OrderForm";
+import { AlertsPanel } from "../components/panels/AlertsPanel";
+import { CommunityPanel } from "../components/panels/CommunityPanel";
+import { FlowRadarPanel } from "../components/panels/FlowRadarPanel";
+import { JournalPanel } from "../components/panels/JournalPanel";
+import { ObjectsPanel } from "../components/panels/ObjectsPanel";
+import { OrderBookPanel } from "../components/panels/OrderBookPanel";
+import { WatchlistPanel } from "../components/panels/WatchlistPanel";
 import { RightDock } from "../components/RightDock";
 import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { ToolbarSession } from "../components/TopNav";
 import { TradingChart } from "../components/chart/TradingChart";
 import { Splitter } from "../components/ui/Splitter";
 import { ToastProvider, useToast } from "../components/ui/Toast";
+import { useAlertEngine } from "../lib/alerts";
 import { authRedirect, useAuth } from "../lib/auth";
-import { BOTH_PANELS_MIN_WIDTH, DEFAULT_LAYOUT, LIMITS, toggleSidePanel, useTerminalLayout, type SidePanel } from "../lib/layout";
+import { formatPrice, formatQty } from "../lib/format";
+import {
+  BOTH_PANELS_MIN_WIDTH,
+  DEFAULT_LAYOUT,
+  LIMITS,
+  toggleDockTool,
+  toggleSidePanel,
+  useTerminalLayout,
+  type DockTool,
+  type SidePanel,
+} from "../lib/layout";
+import { pushNotification } from "../lib/notifications";
 import { useShortcuts, type Shortcut } from "../lib/shortcuts";
 import { TradingStoreProvider, useQuote, useTradingStore } from "../lib/trading-store";
 import type { Side } from "../lib/types";
@@ -68,11 +87,10 @@ function Terminal() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** Both side panels fit next to the chart. */
   const wide = useMediaQuery(`(min-width: ${BOTH_PANELS_MIN_WIDTH}px)`);
-  /** Side panels slide over the chart instead of squeezing it. */
-  const narrow = !useMediaQuery("(min-width: 1024px)");
   const blotterMax = Math.max(LIMITS.blotterHeight[0], Math.min(LIMITS.blotterHeight[1], Math.round(useWindowHeight() * 0.6)));
 
   const setPanel = (panel: SidePanel, open: boolean) => setLayout((l) => toggleSidePanel(l, panel, open, wide));
+  const setTool = (tool: DockTool) => setLayout((l) => toggleDockTool(l, tool, wide));
   const openTicket = (side: Side) => {
     setOrderSideFocus(side);
     setPanel("order", true);
@@ -90,6 +108,13 @@ function Terminal() {
       { id: "panel.buy", keys: "Shift+B", description: "Buy ticket", group: "Panels", run: () => openTicket("buy") },
       { id: "panel.sell", keys: "Shift+S", description: "Sell ticket", group: "Panels", run: () => openTicket("sell") },
       { id: "panel.ai", keys: "Shift+A", description: "AI assistant", group: "Panels", run: () => setPanel("ai", !layout.aiOpen) },
+      { id: "panel.watchlist", keys: "Shift+W", description: "Watchlist", group: "Panels", run: () => setTool("watchlist") },
+      { id: "panel.book", keys: "Shift+D", description: "Order book & time and sales", group: "Panels", run: () => setTool("book") },
+      { id: "panel.alerts", keys: "Shift+L", description: "Price alerts", group: "Panels", run: () => setTool("alerts") },
+      { id: "panel.flow", keys: "Shift+R", description: "Flow radar", group: "Panels", run: () => setTool("flow") },
+      { id: "panel.objects", keys: "Shift+O", description: "Objects & data window", group: "Panels", run: () => setTool("objects") },
+      { id: "panel.journal", keys: "Shift+J", description: "Trade journal", group: "Panels", run: () => setTool("journal") },
+      { id: "panel.community", keys: "Shift+C", description: "Community", group: "Panels", run: () => setTool("community") },
       {
         id: "panel.blotter",
         keys: "Shift+P",
@@ -98,7 +123,7 @@ function Terminal() {
         run: () => setLayout((l) => ({ ...l, blotterOpen: !l.blotterOpen })),
       },
     ],
-    // setPanel/openTicket only close over `wide` and stable setters.
+    // setPanel/setTool/openTicket only close over `wide` and stable setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [layout.orderOpen, layout.aiOpen, wide],
   );
@@ -109,7 +134,6 @@ function Terminal() {
       {layout.aiOpen && (
         <SidePanelFrame
           label="Resize AI assistant"
-          narrow={narrow}
           width={layout.aiWidth}
           limits={LIMITS.aiWidth}
           defaultWidth={DEFAULT_LAYOUT.aiWidth}
@@ -121,13 +145,29 @@ function Terminal() {
       {layout.orderOpen && (
         <SidePanelFrame
           label="Resize trade panel"
-          narrow={narrow}
           width={layout.orderWidth}
           limits={LIMITS.orderWidth}
           defaultWidth={DEFAULT_LAYOUT.orderWidth}
           onWidth={(orderWidth) => setLayout({ orderWidth })}
         >
           <OrderForm onClose={() => setPanel("order", false)} />
+        </SidePanelFrame>
+      )}
+      {layout.dockTool && (
+        <SidePanelFrame
+          label="Resize tool panel"
+          width={layout.dockWidth}
+          limits={LIMITS.dockWidth}
+          defaultWidth={DEFAULT_LAYOUT.dockWidth}
+          onWidth={(dockWidth) => setLayout({ dockWidth })}
+        >
+          {layout.dockTool === "watchlist" && <WatchlistPanel onClose={() => setTool("watchlist")} />}
+          {layout.dockTool === "book" && <OrderBookPanel onClose={() => setTool("book")} />}
+          {layout.dockTool === "alerts" && <AlertsPanel onClose={() => setTool("alerts")} />}
+          {layout.dockTool === "flow" && <FlowRadarPanel onClose={() => setTool("flow")} />}
+          {layout.dockTool === "objects" && <ObjectsPanel onClose={() => setTool("objects")} />}
+          {layout.dockTool === "journal" && <JournalPanel onClose={() => setTool("journal")} />}
+          {layout.dockTool === "community" && <CommunityPanel onClose={() => setTool("community")} />}
         </SidePanelFrame>
       )}
       <RightDock
@@ -137,6 +177,8 @@ function Terminal() {
         onToggleAi={() => setPanel("ai", !layout.aiOpen)}
         blotterOpen={layout.blotterOpen}
         onToggleBlotter={() => setLayout((l) => ({ ...l, blotterOpen: !l.blotterOpen }))}
+        dockTool={layout.dockTool}
+        onToggleTool={setTool}
         onShowShortcuts={() => setShortcutsOpen(true)}
       />
     </>
@@ -185,17 +227,47 @@ function Terminal() {
       />
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <ConnectionWatcher />
+      <AlertEngine />
+      <FillNotifier />
     </div>
   );
 }
 
-/**
- * A side panel with a drag handle on its left edge. On narrow screens it slides over the chart
- * (next to the dock) instead of taking width from it.
- */
+/** Runs the price-alert engine for the whole terminal (alerts fire with the panel closed). */
+function AlertEngine() {
+  useAlertEngine();
+  return null;
+}
+
+/** Pushes a notification for each fill that lands while the terminal is open. */
+function FillNotifier() {
+  const { fills, accountStatus } = useTradingStore();
+  const seen = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    if (accountStatus === "loading") return;
+    if (seen.current === null) {
+      // First settled load: existing fills are history, not news.
+      seen.current = new Set(fills.map((f) => f.id));
+      return;
+    }
+    for (const fill of fills) {
+      if (seen.current.has(fill.id)) continue;
+      seen.current.add(fill.id);
+      pushNotification({
+        kind: "fill",
+        title: `${fill.side === "buy" ? "Bought" : "Sold"} ${formatQty(fill.size)} ${fill.symbol}`,
+        body: `Filled at ${formatPrice(fill.price)} USDT`,
+      });
+    }
+  }, [fills, accountStatus]);
+
+  return null;
+}
+
+/** A side panel docked beside the chart, with a drag handle on its left edge. */
 function SidePanelFrame({
   label,
-  narrow,
   width,
   limits,
   defaultWidth,
@@ -203,7 +275,6 @@ function SidePanelFrame({
   children,
 }: {
   label: string;
-  narrow: boolean;
   width: number;
   limits: readonly [number, number];
   defaultWidth: number;
@@ -211,25 +282,18 @@ function SidePanelFrame({
   children: ReactNode;
 }) {
   return (
-    <aside
-      className={`flex flex-col border-l border-ex-border bg-ex-panel ${
-        narrow ? "absolute inset-y-0 right-11 z-(--z-drawer) max-w-[calc(100%-5.5rem)] shadow-2xl shadow-black" : "relative shrink-0"
-      }`}
-      style={{ width }}
-    >
-      {!narrow && (
-        <Splitter
-          axis="x"
-          grow="left"
-          label={label}
-          value={width}
-          min={limits[0]}
-          max={limits[1]}
-          defaultValue={defaultWidth}
-          onChange={onWidth}
-          className="left-0"
-        />
-      )}
+    <aside className="panel-lg relative flex shrink-0 flex-col border-l border-ex-border bg-ex-panel" style={{ width }}>
+      <Splitter
+        axis="x"
+        grow="left"
+        label={label}
+        value={width}
+        min={limits[0]}
+        max={limits[1]}
+        defaultValue={defaultWidth}
+        onChange={onWidth}
+        className="left-0"
+      />
       {children}
     </aside>
   );

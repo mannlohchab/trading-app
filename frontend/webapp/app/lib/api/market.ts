@@ -7,6 +7,51 @@ import { apiFetch } from "./client";
 
 export const EXCHANGE = "BINANCE";
 export const DEFAULT_SYMBOL = "BTCUSDT";
+/** The other exchanges the backend serves (forex pairs and NSE equities via its data gateway). */
+export const EXTRA_EXCHANGES = ["FOREX", "NSE"] as const;
+
+// ---- Symbol → exchange registry ----------------------------------------------------------------
+// Symbols stay bare strings everywhere ("EURUSD", "RELIANCE"); this map remembers which exchange
+// each one trades on, persisted so a saved non-crypto pair still loads after a reload.
+
+const EXCHANGES_KEY = "terminal.symbolExchanges";
+let exchangeMap: Map<string, string> | null = null;
+
+function exchanges(): Map<string, string> {
+  if (exchangeMap) return exchangeMap;
+  exchangeMap = new Map();
+  if (typeof window !== "undefined") {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(EXCHANGES_KEY) ?? "{}");
+      if (saved && typeof saved === "object") {
+        for (const [symbol, exchange] of Object.entries(saved)) {
+          if (typeof exchange === "string") exchangeMap.set(symbol, exchange);
+        }
+      }
+    } catch {
+      // Unreadable storage: everything defaults to Binance until the market list loads.
+    }
+  }
+  return exchangeMap;
+}
+
+export function registerExchange(symbol: string, exchange: string) {
+  const map = exchanges();
+  if ((map.get(symbol) ?? EXCHANGE) === exchange) return;
+  map.set(symbol, exchange);
+  try {
+    window.localStorage.setItem(EXCHANGES_KEY, JSON.stringify(Object.fromEntries([...map].filter(([, e]) => e !== EXCHANGE))));
+  } catch {
+    // Full or blocked storage: the in-memory map still works for this session.
+  }
+}
+
+export function exchangeOf(symbol: string): string {
+  return exchanges().get(symbol) ?? EXCHANGE;
+}
+
+/** Stream-topic key for a pair: "FOREX:EURUSD", "BINANCE:BTCUSDT". */
+export const marketKey = (symbol: string) => `${exchangeOf(symbol)}:${symbol}`;
 
 export interface BackendTicker {
   exchange: string;
@@ -57,8 +102,30 @@ const NAMES: Record<string, string> = {
   HBAR: "Hedera", ICP: "Internet Computer", AAVE: "Aave", TAO: "Bittensor", WLD: "Worldcoin",
 };
 
-/** Human name for a pair, e.g. BTCUSDT → "Bitcoin". */
+/** Short names for the NSE catalog. */
+const NSE_NAMES: Record<string, string> = {
+  NIFTY: "Nifty 50", BANKNIFTY: "Nifty Bank", RELIANCE: "Reliance Industries", TCS: "Tata Consultancy",
+  HDFCBANK: "HDFC Bank", ICICIBANK: "ICICI Bank", INFY: "Infosys", SBIN: "State Bank of India",
+  BHARTIARTL: "Bharti Airtel", ITC: "ITC", LT: "Larsen & Toubro", HCLTECH: "HCL Technologies",
+  AXISBANK: "Axis Bank", KOTAKBANK: "Kotak Mahindra Bank", BAJFINANCE: "Bajaj Finance", MARUTI: "Maruti Suzuki",
+  SUNPHARMA: "Sun Pharma", TITAN: "Titan", TATAMOTORS: "Tata Motors", TATASTEEL: "Tata Steel",
+  WIPRO: "Wipro", ADANIENT: "Adani Enterprises", NTPC: "NTPC", POWERGRID: "Power Grid",
+  ULTRACEMCO: "UltraTech Cement", ASIANPAINT: "Asian Paints",
+};
+
+/** The pair's base and quote, exchange-aware: EURUSD → [EUR, USD], RELIANCE → [RELIANCE, INR]. */
+export function pairAssets(symbol: string): [string, string] {
+  const exchange = exchangeOf(symbol);
+  if (exchange === "FOREX") return [symbol.slice(0, 3), symbol.slice(3)];
+  if (exchange === "NSE") return [symbol, "INR"];
+  return marketAssets(symbol) ?? [symbol, ""];
+}
+
+/** Human name for a pair, e.g. BTCUSDT → "Bitcoin", RELIANCE → "Reliance Industries". */
 export function pairName(symbol: string): string {
+  const exchange = exchangeOf(symbol);
+  if (exchange === "NSE") return NSE_NAMES[symbol] ?? symbol;
+  if (exchange === "FOREX") return `${symbol.slice(0, 3)} / ${symbol.slice(3)}`;
   const assets = marketAssets(symbol);
   if (!assets) return symbol;
   return NAMES[assets[0]] ?? `${assets[0]} / ${assets[1]}`;
@@ -112,6 +179,7 @@ export function emptyTicker(symbol: string = DEFAULT_SYMBOL): Ticker {
 
 export interface ListedMarket {
   market: string;
+  exchange: string;
   base: string;
   quote: string;
   name: string;
@@ -123,21 +191,29 @@ export interface ListedMarket {
 }
 
 function toListed(t: BackendTicker): ListedMarket {
-  const [base, quote] = marketAssets(t.symbol) ?? [t.symbol, ""];
+  if (t.exchange && t.exchange !== EXCHANGE) registerExchange(t.symbol, t.exchange);
+  const [base, quote] = pairAssets(t.symbol);
   return {
-    market: t.symbol, base, quote, name: pairName(t.symbol),
+    market: t.symbol, exchange: t.exchange ?? EXCHANGE, base, quote, name: pairName(t.symbol),
     last: num(t.lastPrice), changePct24h: num(t.priceChangePercent),
     volume24h: num(t.quoteVolume), pricePrecision: decimalsOf(t.lastPrice),
   };
 }
 
-/** Most active USDT pairs with 24h statistics, without stablecoin pairs. */
+/** Most active USDT pairs, plus every forex pair and NSE name the backend lists. */
 export async function fetchMarkets(limit = 60, signal?: AbortSignal): Promise<ListedMarket[]> {
-  const { tickers } = await apiFetch<{ tickers: BackendTicker[] }>(
-    `/api/v1/market/tickers?quote=USDT&sort=volume&limit=${limit + 15}`,
-    { signal },
-  );
-  return tickers.filter((t) => !isPegged(t.symbol)).slice(0, limit).map(toListed);
+  const [crypto, ...extra] = await Promise.allSettled([
+    apiFetch<{ tickers: BackendTicker[] }>(`/api/v1/market/tickers?quote=USDT&sort=volume&limit=${limit + 15}`, { signal }),
+    ...EXTRA_EXCHANGES.map((exchange) =>
+      apiFetch<{ tickers: BackendTicker[] }>(`/api/v1/market/tickers?exchange=${exchange}`, { signal }),
+    ),
+  ]);
+  // Crypto is the backbone; a gateway exchange that fails just stays out of the list this round.
+  if (crypto.status === "rejected") throw crypto.reason;
+  return [
+    ...crypto.value.tickers.filter((t) => !isPegged(t.symbol)).slice(0, limit).map(toListed),
+    ...extra.flatMap((r) => (r.status === "fulfilled" ? r.value.tickers.map(toListed) : [])),
+  ];
 }
 
 /** Search the USDT pair catalog, with current prices. */
@@ -161,9 +237,28 @@ export async function searchMarkets(query: string, signal?: AbortSignal): Promis
   });
 }
 
+/** Current tickers for an explicit set of pairs (watchlist seeds), across exchanges. */
+export async function fetchTickers(symbols: string[], signal?: AbortSignal): Promise<Ticker[]> {
+  if (!symbols.length) return [];
+  const byExchange = new Map<string, string[]>();
+  for (const symbol of symbols) {
+    const exchange = exchangeOf(symbol);
+    byExchange.set(exchange, [...(byExchange.get(exchange) ?? []), symbol]);
+  }
+  const pages = await Promise.all(
+    [...byExchange].map(([exchange, list]) =>
+      apiFetch<{ tickers: BackendTicker[] }>(
+        `/api/v1/market/tickers?exchange=${exchange}&symbols=${encodeURIComponent(list.join(","))}`,
+        { signal },
+      ),
+    ),
+  );
+  return pages.flatMap((p) => p.tickers.map(tickerFromBackend));
+}
+
 export async function fetchTicker(symbol: string, signal?: AbortSignal): Promise<Ticker | null> {
   const { tickers } = await apiFetch<{ tickers: BackendTicker[] }>(
-    `/api/v1/market/tickers?symbols=${encodeURIComponent(symbol)}`,
+    `/api/v1/market/tickers?exchange=${exchangeOf(symbol)}&symbols=${encodeURIComponent(symbol)}`,
     { signal },
   );
   return tickers[0] ? tickerFromBackend(tickers[0]) : null;
@@ -172,7 +267,7 @@ export async function fetchTicker(symbol: string, signal?: AbortSignal): Promise
 /** Trading rules (tick, lot step, minimum notional) for one pair. */
 export async function fetchInstrument(symbol: string, signal?: AbortSignal): Promise<BackendInstrument | null> {
   const { symbols } = await apiFetch<{ symbols: BackendInstrument[] }>(
-    `/api/v1/market/symbols?q=${encodeURIComponent(symbol)}&limit=20`,
+    `/api/v1/market/symbols?exchange=${exchangeOf(symbol)}&q=${encodeURIComponent(symbol)}&limit=20`,
     { signal },
   );
   return symbols.find((s) => s.symbol === symbol) ?? null;
@@ -186,7 +281,7 @@ export async function fetchCandles(
   endTime?: number,
   signal?: AbortSignal,
 ): Promise<{ candles: Candle[]; pricePrecision: number }> {
-  const q = new URLSearchParams({ symbol, timeframe: interval, limit: String(limit) });
+  const q = new URLSearchParams({ symbol, exchange: exchangeOf(symbol), timeframe: interval, limit: String(limit) });
   if (endTime !== undefined) q.set("endTime", String(endTime));
   const res = await apiFetch<{ candles: BackendCandle[] }>(`/api/v1/market/candles?${q}`, { signal });
   return { candles: res.candles.map(candleFromBackend), pricePrecision: candlePrecision(res.candles) };

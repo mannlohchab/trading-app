@@ -170,9 +170,21 @@ body {
   @apply text-body;
 }
 
-#root,
-body > div {
-  height: 100%;
+/*
+ * Roomier type inside the right-side panels: the text utilities read these variables, so
+ * redefining them on the panel scales every size one step up without touching the chart.
+ */
+.panel-lg {
+  --text-tiny: 11px;
+  --text-tiny--line-height: 14px;
+  --text-micro: 12px;
+  --text-micro--line-height: 16px;
+  --text-label: 13.5px;
+  --text-label--line-height: 18px;
+  --text-body: 14.5px;
+  --text-body--line-height: 20px;
+  --text-control: 15.5px;
+  --text-control--line-height: 22px;
 }
 
 * {

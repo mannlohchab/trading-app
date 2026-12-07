@@ -13,6 +13,7 @@ import { Separator } from "../ui/Separator";
 import { useTooltip } from "../ui/Tooltip";
 import { CHART_TYPES, type ChartType } from "./chart-controller";
 import { INDICATORS, type IndicatorId } from "./indicators";
+import { LayoutMenu } from "./LayoutMenu";
 
 const MAIN_INDICATORS = INDICATORS.filter((i) => i.pane === "main");
 const SUB_INDICATORS = INDICATORS.filter((i) => i.pane === "sub");
@@ -52,6 +53,16 @@ interface ChartToolbarProps {
   /** Symbol search: null when closed, else the text it opens with. */
   picker: string | null;
   onPickerChange: (query: string | null) => void;
+  /** Pair overlaid on the chart for comparison, if any. */
+  compareSymbol: string | null;
+  onCompareOpen: () => void;
+  onCompareClear: () => void;
+  heatmapOn: boolean;
+  onToggleHeatmap: () => void;
+  replayActive: boolean;
+  onToggleReplay: () => void;
+  profileOn: boolean;
+  onToggleProfile: () => void;
   /** Account controls, rendered on the right of the toolbar. */
   end?: ReactNode;
 }
@@ -69,6 +80,15 @@ export function ChartToolbar({
   onToggleFullscreen,
   picker,
   onPickerChange,
+  compareSymbol,
+  onCompareOpen,
+  onCompareClear,
+  heatmapOn,
+  onToggleHeatmap,
+  replayActive,
+  onToggleReplay,
+  profileOn,
+  onToggleProfile,
   end,
 }: ChartToolbarProps) {
   const { symbol } = useTradingStore();
@@ -251,9 +271,51 @@ export function ChartToolbar({
         )}
       </div>
 
+      <Separator />
+
+      <div className="flex items-center">
+        <IconButton label={compareSymbol ? `Compare: ${compareSymbol}` : "Compare or add symbol"} active={compareSymbol !== null} onClick={onCompareOpen}>
+          <Icon>
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 8v8M8 12h8" />
+          </Icon>
+        </IconButton>
+        {compareSymbol && (
+          <button
+            type="button"
+            onClick={onCompareClear}
+            aria-label={`Remove ${compareSymbol} comparison`}
+            title="Remove comparison"
+            className="hidden h-6 items-center gap-1 rounded bg-ex-panel-2 px-1.5 text-micro font-medium text-ex-star hover:text-ex-text md:flex"
+          >
+            {compareSymbol}
+            <span aria-hidden>×</span>
+          </button>
+        )}
+        <IconButton label="Volume profile" active={profileOn} onClick={onToggleProfile}>
+          <Icon>
+            <path d="M20 4v16" />
+            <path d="M20 6h-9M20 10h-13M20 14h-6M20 18h-10" />
+          </Icon>
+        </IconButton>
+        <IconButton label="Liquidity heatmap" active={heatmapOn} onClick={onToggleHeatmap}>
+          <Icon>
+            <path d="M4 6h7M4 9h10M4 12h6M4 15h9M4 18h5" opacity=".9" />
+            <path d="M20 6h-4M20 9h-2M20 12h-6M20 15h-3M20 18h-7" opacity=".5" />
+          </Icon>
+        </IconButton>
+        <IconButton label={replayActive ? "Exit bar replay" : "Bar replay"} active={replayActive} onClick={onToggleReplay}>
+          <Icon>
+            <path d="M5 4v16" />
+            <path d="M19 5l-9 7 9 7V5z" />
+          </Icon>
+        </IconButton>
+      </div>
+
       <div className="ml-auto flex min-w-0 items-center gap-2 pl-2">
         {end}
         <div className="flex items-center">
+          <LayoutMenu />
           <IconButton label="Take a snapshot" shortcut="Alt+S" onClick={onSnapshot}>
             <Icon>
               <path d="M4 8h3l2-2h6l2 2h3v11H4V8z" />

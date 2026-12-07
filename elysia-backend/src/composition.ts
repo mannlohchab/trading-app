@@ -4,14 +4,14 @@ import { config } from './config';
 import { db } from './db/client';
 import { clientIpResolver } from './http/client-ip';
 import { createLogger } from './logger';
-import { createAiModule, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS, OpenRouterChatProvider, WorkersAiProvider } from './modules/ai';
+import { createAiModule, MIMO_DEFAULT_MODEL, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS, OpenRouterChatProvider, WorkersAiProvider } from './modules/ai';
 import { backtestGateway } from './modules/ai/infrastructure/gateways';
 import { backtestResearchGateway } from './modules/ai/infrastructure/backtest-research.gateway';
 import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testing.gateway';
 import { createBacktestingModule } from './modules/backtesting';
 import { verifySandboxIsolation } from './modules/backtesting/workers/backtest.worker-manager';
 import { ConsoleSmsSender, createIdentityModule, type SmsSender } from './modules/identity';
-import { binanceAdapters, createMarketModule, dhanAdapters } from './modules/market';
+import { binanceAdapters, createMarketModule, dhanAdapters, tradingViewAdapters } from './modules/market';
 import { createCommunityModule, marketInstrumentResolver } from './modules/community';
 import { createCalendarModule } from './modules/calendar';
 import { createNewsModule, newsSourcesFromConfig } from './modules/news';
@@ -35,7 +35,18 @@ export function composeModules() {
   });
   const profiles = createProfilesModule({ db, requireActiveUser: identity.requireActiveUser });
   const calendar = createCalendarModule({ requireActiveUser: identity.requireActiveUser });
-  const market = createMarketModule({ db, requireActiveUser: identity.requireActiveUser, exchanges: [binanceAdapters(), ...(config.market.dhan ? [dhanAdapters(config.market.dhan)] : [])] });
+  const market = createMarketModule({
+    db,
+    requireActiveUser: identity.requireActiveUser,
+    exchanges: [
+      binanceAdapters(),
+      ...(config.market.dhan ? [dhanAdapters(config.market.dhan)] : []),
+      // NSE always; forex from the gateway only while Dhan (the richer source) has no token.
+      ...(config.market.tradingView
+        ? tradingViewAdapters(config.market.tradingView, config.market.dhan ? ['NSE'] : ['NSE', 'FOREX'])
+        : []),
+    ],
+  });
   const strategies = createStrategiesModule({
     db,
     requireActiveUser: identity.requireActiveUser,
@@ -75,7 +86,17 @@ export function composeModules() {
         ...(config.ai.cloudflare ? [new WorkersAiProvider(config.ai.cloudflare)] : []),
       ],
     models: config.ai.mimo
-      ? MIMO_MODELS
+      ? (config.ai.mimo.chatModel
+        ? [{
+          id: MIMO_DEFAULT_MODEL,
+          provider: 'mimo' as const,
+          providerModel: config.ai.mimo.chatModel,
+          label: config.ai.mimo.chatModel,
+          supportsTools: true,
+          contextWindow: 128_000,
+          maxOutputTokens: 8192,
+        }]
+        : MIMO_MODELS)
       : [
         ...(config.ai.openRouter ? [NEMOTRON_FREE_MODEL] : []),
         ...WORKERS_AI_MODELS,

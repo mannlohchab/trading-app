@@ -18,6 +18,7 @@ import {
   type IPriceLine,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
+  type Logical,
   type MouseEventParams,
   type SeriesMarker,
   type SeriesType,
@@ -73,6 +74,8 @@ export interface IndicatorLegend {
 
 /** Hidden price scale the volume histogram sits on, along the bottom of the price pane. */
 const VOLUME_SCALE = "volume";
+/** Top margin of that scale: the volume bars use the bottom quarter of the price pane. */
+const VOLUME_TOP_MARGIN = 0.76;
 
 export interface FillMarkerSpec {
   /** Fill time, unix ms. Snapped to the bar it landed in. */
@@ -135,7 +138,7 @@ export class ChartController {
         horzLines: { color: CHART_THEME.grid },
       },
       // Leave room at the bottom of the price pane for the volume overlay.
-      rightPriceScale: { borderColor: CHART_THEME.border, scaleMargins: { top: 0.08, bottom: 0.16 } },
+      rightPriceScale: { borderColor: CHART_THEME.border, scaleMargins: { top: 0.08, bottom: 0.2 } },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { color: CHART_THEME.crosshair, labelBackgroundColor: CHART_THEME.labelBg },
@@ -176,6 +179,7 @@ export class ChartController {
   setBars(bars: Candle[]) {
     this.bars = bars.slice();
     this.applyAllData();
+    this.applyTradeVolumeData();
     this.chart.timeScale().scrollToRealTime();
     this.emitBars();
   }
@@ -208,6 +212,12 @@ export class ChartController {
       });
     }
     if (appended) this.applyMarkers();
+    // The forming bar's volume grew, so its buy/sell split bars track it.
+    const point = this.tradeVolumePoint(bar);
+    if (point && this.sellVolSeries && this.buyVolSeries) {
+      this.sellVolSeries.update(point.sell);
+      this.buyVolSeries.update(point.buy);
+    }
     this.emitBars();
   }
 
@@ -221,6 +231,105 @@ export class ChartController {
 
   hasBars(): boolean {
     return this.bars.length > 0;
+  }
+
+  /** A copy of every loaded bar (bar replay snapshots the full set before truncating). */
+  allBars(): Candle[] {
+    return this.bars.slice();
+  }
+
+  /** The bars inside the visible range (the volume profile is computed over these). */
+  visibleBars(): Candle[] {
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    if (!range) return [];
+    const from = Math.max(0, Math.ceil(range.from));
+    const to = Math.min(this.bars.length - 1, Math.floor(range.to));
+    return from > to ? [] : this.bars.slice(from, to + 1);
+  }
+
+  // ---- Compare series -----------------------------------------------------------------------
+
+  private compareSeries: ISeriesApi<"Line"> | null = null;
+  private compareBars: Candle[] = [];
+
+  /** Shows another pair as a line on the price pane (use the percent scale to compare them). */
+  setCompareBars(bars: Candle[]) {
+    this.compareSeries ??= this.chart.addSeries(
+      LineSeries,
+      {
+        color: CHART_THEME.compare,
+        lineWidth: 1,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        crosshairMarkerVisible: false,
+        priceFormat: this.priceFormat(),
+      },
+      0,
+    );
+    this.compareBars = bars.slice();
+    this.compareSeries.setData(bars.map((b) => ({ time: toTime(b.time), value: b.close })));
+  }
+
+  updateCompareBar(bar: Candle) {
+    const last = this.compareBars.at(-1);
+    if (!this.compareSeries || !last || bar.time < last.time) return;
+    if (bar.time > last.time) this.compareBars.push(bar);
+    else this.compareBars[this.compareBars.length - 1] = bar;
+    this.compareSeries.update({ time: toTime(bar.time), value: bar.close });
+  }
+
+  clearCompare() {
+    if (!this.compareSeries) return;
+    this.chart.removeSeries(this.compareSeries);
+    this.compareSeries = null;
+    this.compareBars = [];
+  }
+
+  // ---- Navigation helpers ---------------------------------------------------------------------
+
+  /** Centers the view on the bar at `ms`, keeping the current zoom. */
+  scrollToTime(ms: number) {
+    const bar = this.barAt(ms);
+    if (!bar) return;
+    const index = this.bars.indexOf(bar);
+    const timeScale = this.chart.timeScale();
+    const range = timeScale.getVisibleLogicalRange();
+    const half = range ? Math.max(10, (range.to - range.from) / 2) : 60;
+    timeScale.setVisibleLogicalRange({ from: index - half, to: index + half });
+  }
+
+  /** Index of the leftmost visible bar (where bar replay starts). */
+  visibleFromIndex(): number | null {
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    if (!range || !this.bars.length) return null;
+    return Math.min(this.bars.length - 1, Math.max(0, Math.floor(range.from)));
+  }
+
+  // ---- Overlay coordinates (liquidity heatmap) ------------------------------------------------
+
+  /**
+   * X of a unix-ms moment, interpolated inside its bar (null while off scale).
+   * logicalToCoordinate only takes whole bar indexes, so the fraction is added as bar spacing.
+   */
+  msToX(ms: number): number | null {
+    const bar = this.barAt(ms);
+    if (!bar) return null;
+    const index = this.bars.indexOf(bar);
+    const timeScale = this.chart.timeScale();
+    const base = timeScale.logicalToCoordinate(index as Logical);
+    if (base === null) return null;
+    return base + ((ms - bar.time) / this.barSpan) * timeScale.options().barSpacing;
+  }
+
+  /** Y of a price on the main pane (null while off scale). */
+  priceToY(price: number): number | null {
+    return this.main.priceToCoordinate(price);
+  }
+
+  /** Width and height of the price pane (excludes the price axis). */
+  paneMetrics(): { width: number; height: number } {
+    const size = this.chart.paneSize(0);
+    return { width: size.width, height: size.height };
   }
 
   // ---- Appearance -------------------------------------------------------------------------
@@ -312,15 +421,88 @@ export class ChartController {
             title: "",
           });
         }
-        if (def.bottomOverlay) api.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+        if (def.bottomOverlay) api.priceScale().applyOptions({ scaleMargins: { top: VOLUME_TOP_MARGIN, bottom: 0 } });
         return { plot, api };
       });
       this.indicators.push({ id, plots });
     }
 
     this.indicators.forEach((indicator) => this.setIndicatorData(indicator));
+    this.rebuildTradeVolume();
     const panes = this.chart.panes();
     panes.forEach((pane, i) => pane.setStretchFactor(i === 0 ? 3 : 1));
+  }
+
+  // ---- Buy / sell split of the volume bars ----------------------------------------------------
+  // Live aggressor volume per bar (from the trade stream): the bar is repainted in full colour,
+  // red for the whole bar and green for the bought share, stacked over the indicator's own bar.
+
+  private tradeVol = new Map<number, { buy: number; sell: number }>();
+  private sellVolSeries: ISeriesApi<"Histogram"> | null = null;
+  private buyVolSeries: ISeriesApi<"Histogram"> | null = null;
+
+  /** Records a bar's aggressor totals and repaints its split. */
+  setTradeVolume(time: number, buy: number, sell: number) {
+    this.tradeVol.set(time, { buy, sell });
+    const bar = this.barAt(time);
+    if (!bar || !this.sellVolSeries || !this.buyVolSeries) return;
+    const point = this.tradeVolumePoint(bar);
+    if (!point) return;
+    this.sellVolSeries.update(point.sell);
+    this.buyVolSeries.update(point.buy);
+  }
+
+  clearTradeVolume() {
+    this.tradeVol.clear();
+    this.sellVolSeries?.setData([]);
+    this.buyVolSeries?.setData([]);
+  }
+
+  /** Split bar heights on the volume scale: total in red, the bought share in green on top. */
+  private tradeVolumePoint(bar: Candle) {
+    const split = this.tradeVol.get(bar.time);
+    if (!split || !(split.buy + split.sell > 0)) return null;
+    const time = toTime(bar.time);
+    return {
+      sell: { time, value: bar.volume },
+      buy: { time, value: (bar.volume * split.buy) / (split.buy + split.sell) },
+    };
+  }
+
+  private applyTradeVolumeData() {
+    if (!this.sellVolSeries || !this.buyVolSeries) return;
+    const points = this.bars.map((bar) => this.tradeVolumePoint(bar)).filter((p) => p !== null);
+    this.sellVolSeries.setData(points.map((p) => p.sell));
+    this.buyVolSeries.setData(points.map((p) => p.buy));
+  }
+
+  /** (Re)creates the split series; they exist only while the volume indicator is active. */
+  private rebuildTradeVolume() {
+    for (const series of [this.sellVolSeries, this.buyVolSeries]) {
+      if (series) this.chart.removeSeries(series);
+    }
+    this.sellVolSeries = null;
+    this.buyVolSeries = null;
+    if (!this.indicatorIds.includes("VOL")) return;
+    const make = (color: string) => {
+      const api = this.chart.addSeries(
+        HistogramSeries,
+        {
+          color,
+          priceScaleId: VOLUME_SCALE,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          visible: !this.hiddenIndicators.has("VOL"),
+          priceFormat: { type: "volume" },
+        },
+        0,
+      );
+      api.priceScale().applyOptions({ scaleMargins: { top: VOLUME_TOP_MARGIN, bottom: 0 } });
+      return api;
+    };
+    this.sellVolSeries = make(CHART_THEME.down);
+    this.buyVolSeries = make(CHART_THEME.up);
+    this.applyTradeVolumeData();
   }
 
   /** Indicator values at the bar under the crosshair, or at the latest bar when `time` is null. */
@@ -349,6 +531,10 @@ export class ChartController {
     else this.hiddenIndicators.add(id);
     const indicator = this.indicators.find((item) => item.id === id);
     for (const { api } of indicator?.plots ?? []) api.applyOptions({ visible });
+    if (id === "VOL") {
+      this.sellVolSeries?.applyOptions({ visible });
+      this.buyVolSeries?.applyOptions({ visible });
+    }
   }
 
   // ---- Drawing tools and scale ------------------------------------------------------------

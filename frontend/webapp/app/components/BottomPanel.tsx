@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { formatDateTime, formatPct, formatPrice, formatQty, formatUsd } from "../lib/format";
+import type { ListedMarket } from "../lib/api/market";
+import { formatCompact, formatDateTime, formatPct, formatPrice, formatQty, formatUsd } from "../lib/format";
 import type { BlotterTab } from "../lib/layout";
 import { useTradingStore } from "../lib/trading-store";
 import type { Order, Side } from "../lib/types";
@@ -96,6 +97,7 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
     { id: "stops", label: "Stop orders", count: stops.length },
     { id: "fills", label: "Fills", count: fillRows.length },
     { id: "history", label: "Order history", count: hist.length },
+    { id: "screener", label: "Screener" },
   ];
 
   const cancelButton = (o: Order) =>
@@ -157,7 +159,9 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
 
       {open && (
         <div className="min-h-0 flex-1 overflow-auto">
-          {failed ? (
+          {tab === "screener" ? (
+            <Screener />
+          ) : failed ? (
             <EmptyState tone="error" title="Couldn't load your paper account." description={accountError ?? undefined} />
           ) : tab === "positions" ? (
             <Table
@@ -256,6 +260,91 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
         </div>
       )}
     </section>
+  );
+}
+
+type ScreenerKey = "market" | "last" | "changePct24h" | "volume24h";
+
+/** Top USDT pairs with 24h statistics, sortable by column. Clicking a row opens the pair. */
+function Screener() {
+  const { markets, marketsStatus, reloadMarkets, setSymbol } = useTradingStore();
+  const [sort, setSort] = useState<{ key: ScreenerKey; dir: 1 | -1 }>({ key: "volume24h", dir: -1 });
+
+  const rows = useMemo(() => {
+    const list = [...markets];
+    list.sort((a, b) => {
+      const va = a[sort.key];
+      const vb = b[sort.key];
+      const cmp = typeof va === "string" ? va.localeCompare(vb as string) : (va as number) - (vb as number);
+      return cmp * sort.dir;
+    });
+    return list;
+  }, [markets, sort]);
+
+  const toggleSort = (key: ScreenerKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "market" ? 1 : -1 }));
+
+  if (marketsStatus === "error" && !markets.length) {
+    return <EmptyState tone="error" title="Couldn't load the market list." action={{ label: "Retry", onClick: reloadMarkets }} />;
+  }
+  if (!markets.length) {
+    return (
+      <div className="space-y-2 p-3">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-4 w-full" />
+        ))}
+      </div>
+    );
+  }
+
+  const header = (key: ScreenerKey, label: string, right = false) => (
+    <th scope="col" className={`whitespace-nowrap border-b border-ex-border px-3 py-1.5 font-medium ${right ? "text-right" : "text-left"}`}>
+      <button
+        type="button"
+        onClick={() => toggleSort(key)}
+        className={`inline-flex items-center gap-1 hover:text-ex-text ${sort.key === key ? "text-ex-text" : ""}`}
+      >
+        {label}
+        {sort.key === key && <span aria-hidden className="text-micro">{sort.dir === 1 ? "▲" : "▼"}</span>}
+      </button>
+    </th>
+  );
+
+  return (
+    <table className="w-full border-separate border-spacing-0 text-body">
+      <thead className="sticky top-0 z-[1] bg-ex-panel text-label text-ex-muted">
+        <tr>
+          {header("market", "Pair")}
+          <th scope="col" className="whitespace-nowrap border-b border-ex-border px-3 py-1.5 text-left font-medium">Name</th>
+          {header("last", "Last", true)}
+          {header("changePct24h", "24h %", true)}
+          {header("volume24h", "24h volume", true)}
+        </tr>
+      </thead>
+      <tbody className="font-mono text-ex-text">
+        {rows.map((m: ListedMarket) => (
+          <tr
+            key={m.market}
+            onClick={() => setSymbol(m.market)}
+            title={`Show ${m.market} on the chart`}
+            className="cursor-pointer hover:bg-ex-panel-2"
+          >
+            <td className="whitespace-nowrap border-b border-ex-border/60 px-3 py-1.5">
+              {m.base}
+              <span className="text-ex-muted">/{m.quote}</span>
+            </td>
+            <td className="max-w-[16rem] truncate whitespace-nowrap border-b border-ex-border/60 px-3 py-1.5 font-sans text-ex-muted">{m.name}</td>
+            <td className="whitespace-nowrap border-b border-ex-border/60 px-3 py-1.5 text-right">{formatPrice(m.last, m.pricePrecision)}</td>
+            <td className={`whitespace-nowrap border-b border-ex-border/60 px-3 py-1.5 text-right ${m.changePct24h > 0 ? "text-ex-up" : m.changePct24h < 0 ? "text-ex-down" : "text-ex-muted"}`}>
+              {formatPct(m.changePct24h)}
+            </td>
+            <td className="whitespace-nowrap border-b border-ex-border/60 px-3 py-1.5 text-right text-ex-muted">
+              {formatCompact(m.volume24h)} {m.quote}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

@@ -46,7 +46,46 @@ async function toError(response: Response, what: string): Promise<AiProviderErro
   return new AiProviderError('AI_PROVIDER_ERROR', `MiMo could not ${what} (${response.status}): ${message}`, response.status >= 500);
 }
 
-const wireTools = (tools?: ToolSpec[]) => (tools?.length ? { tools: tools.map(t => ({ type: 'function', function: t })), tool_choice: 'auto' } : {});
+/** The `const`/`enum` values a property schema allows, or null when it is not an enum shape. */
+const constsOf = (schema: unknown): unknown[] | null => {
+  if (!schema || typeof schema !== 'object') return null;
+  const s = schema as { enum?: unknown; const?: unknown };
+  if (Array.isArray(s.enum)) return s.enum;
+  return 'const' in s ? [s.const] : null;
+};
+
+/**
+ * A union-rooted schema (zod discriminatedUnion) converts to a bare `anyOf`, which strict
+ * OpenAI-compatible endpoints refuse: the root must be `type: "object"` with no top-level
+ * anyOf/oneOf. Merge the branches into one permissive object (discriminators become enums,
+ * everything optional); the tool's zod schema still validates the real shape on execution.
+ */
+const objectRoot = (parameters: Record<string, unknown>): Record<string, unknown> => {
+  if (parameters.type === 'object') return parameters;
+  const p = parameters as { anyOf?: unknown; oneOf?: unknown; description?: string };
+  const branches = [p.anyOf, p.oneOf].find(Array.isArray) as Record<string, unknown>[] | undefined;
+  if (!branches) return { type: 'object', ...parameters };
+  const properties: Record<string, unknown> = {};
+  for (const branch of branches) {
+    const props = branch?.properties;
+    if (!props || typeof props !== 'object') continue;
+    for (const [key, schema] of Object.entries(props)) {
+      const existing = properties[key];
+      if (existing === undefined) properties[key] = schema;
+      else if (JSON.stringify(existing) !== JSON.stringify(schema)) {
+        const merged = [...(constsOf(existing) ?? []), ...(constsOf(schema) ?? [])];
+        // Same key, different shape across branches: an enum of the discriminator values, or anything.
+        properties[key] = constsOf(existing) && constsOf(schema) ? { enum: [...new Set(merged)] } : {};
+      }
+    }
+  }
+  return { type: 'object', ...(p.description ? { description: p.description } : {}), properties, additionalProperties: true };
+};
+
+const wireTools = (tools?: ToolSpec[]) =>
+  tools?.length
+    ? { tools: tools.map(t => ({ type: 'function', function: { ...t, parameters: objectRoot(t.parameters) } })), tool_choice: 'auto' }
+    : {};
 
 /** Reasoning is not sent back: MiMo answers tool results correctly without it, and it saves tokens. */
 function toWire(message: ChatMessage | ResearchMessage): Record<string, unknown> {

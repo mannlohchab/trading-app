@@ -1,7 +1,7 @@
 // Fans live market data out to connected clients. One upstream subscription per topic, no matter
 // how many clients want it. Framework-free: the WebSocket layer only passes messages in and out.
 import { LIMITS, parseTopic, topicKey } from '../domain/rules';
-import type { Candle, Ticker, Topic } from '../domain/types';
+import type { Candle, Depth, Ticker, Topic, Trade } from '../domain/types';
 import type { CandleRepository, FeedEvent, FeedStatus, InstrumentRepository, LiveFeed } from './ports';
 
 export type ServerMessage =
@@ -9,6 +9,8 @@ export type ServerMessage =
   | { type: 'unsubscribed'; topics: string[] }
   | { type: 'ticker'; topic: string; data: Ticker }
   | { type: 'candle'; topic: string; data: Candle }
+  | { type: 'depth'; topic: string; data: Depth }
+  | { type: 'trade'; topic: string; data: Trade }
   | { type: 'status'; exchange: string; status: FeedStatus }
   | { type: 'error'; code: string; message: string }
   | { type: 'pong' };
@@ -151,9 +153,11 @@ export class LiveMarketHub {
     const key = topicKey(event.topic);
     const state = this.topics.get(key);
     if (!state) return;
-    const message: ServerMessage = event.type === 'ticker'
-      ? { type: 'ticker', topic: key, data: event.ticker }
-      : { type: 'candle', topic: key, data: event.candle };
+    const message: ServerMessage =
+      event.type === 'ticker' ? { type: 'ticker', topic: key, data: event.ticker }
+      : event.type === 'candle' ? { type: 'candle', topic: key, data: event.candle }
+      : event.type === 'depth' ? { type: 'depth', topic: key, data: event.depth }
+      : { type: 'trade', topic: key, data: event.trade };
     for (const id of state.clients) this.clients.get(id)?.send(message);
 
     if (event.type === 'candle' && event.candle.isClosed) {

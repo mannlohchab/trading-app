@@ -1,7 +1,17 @@
 import type { FeedEvent, FeedStatus, LiveFeed } from '../../application/ports';
 import { isTimeframe } from '../../domain/market-options';
 import type { Topic } from '../../domain/types';
-import { BINANCE, candleFromStream, tickerFromStream, type BinanceWsKline, type BinanceWsTicker } from './binance-mappers';
+import {
+  BINANCE,
+  candleFromStream,
+  depthFromStream,
+  tickerFromStream,
+  tradeFromStream,
+  type BinanceWsAggTrade,
+  type BinanceWsDepth,
+  type BinanceWsKline,
+  type BinanceWsTicker,
+} from './binance-mappers';
 
 /** The subset of the WebSocket API the feed uses (lets tests supply a fake). */
 export type FeedSocket = {
@@ -30,8 +40,18 @@ const OPEN = 1;
 const PARAMS_PER_MESSAGE = 200;
 const MAX_STREAMS = 1024; // Binance's per-connection limit
 
-export const streamName = (t: Topic) =>
-  t.kind === 'ticker' ? `${t.symbol.toLowerCase()}@ticker` : `${t.symbol.toLowerCase()}@kline_${t.timeframe}`;
+/** Partial-book stream: a full top-20 snapshot every second, so no REST seed or diff merging is needed. */
+export const DEPTH_STREAM_SUFFIX = '@depth20@1000ms';
+
+export const streamName = (t: Topic) => {
+  const s = t.symbol.toLowerCase();
+  switch (t.kind) {
+    case 'ticker': return `${s}@ticker`;
+    case 'candles': return `${s}@kline_${t.timeframe}`;
+    case 'depth': return `${s}${DEPTH_STREAM_SUFFIX}`;
+    case 'trades': return `${s}@aggTrade`;
+  }
+};
 
 /**
  * One combined-stream connection to Binance. Subscriptions change in place via SUBSCRIBE/UNSUBSCRIBE
@@ -130,6 +150,15 @@ export class BinanceLiveFeed implements LiveFeed {
       } else if (data.e === 'kline' && isTimeframe(data.k?.i)) {
         const k = data as BinanceWsKline;
         this.emit({ type: 'candle', topic: { kind: 'candles', exchange: BINANCE, symbol: k.s, timeframe: data.k.i }, candle: candleFromStream(k) });
+      } else if (data.e === 'aggTrade') {
+        const trade = tradeFromStream(data as BinanceWsAggTrade);
+        this.emit({ type: 'trade', topic: { kind: 'trades', exchange: BINANCE, symbol: trade.symbol }, trade });
+      } else if (
+        typeof body.stream === 'string' && body.stream.endsWith(DEPTH_STREAM_SUFFIX) &&
+        Array.isArray(data.bids) && Array.isArray(data.asks)
+      ) {
+        const symbol = body.stream.slice(0, -DEPTH_STREAM_SUFFIX.length).toUpperCase();
+        this.emit({ type: 'depth', topic: { kind: 'depth', exchange: BINANCE, symbol }, depth: depthFromStream(symbol, data as BinanceWsDepth, this.now()) });
       } else return;
     } catch {
       return; // malformed event: ignore rather than forward bad numbers

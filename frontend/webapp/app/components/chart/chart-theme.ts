@@ -41,6 +41,8 @@ function readTheme() {
     areaTop: withAlpha(accent, 0.28),
     areaBottom: withAlpha(accent, 0.02),
     drawing: accent,
+    /** The compared symbol's line. */
+    compare: token("star", "#f7a600"),
   } as const;
 }
 

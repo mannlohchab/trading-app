@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { searchMarkets, type ListedMarket } from "../lib/api/market";
+import { EXCHANGE, searchMarkets, type ListedMarket } from "../lib/api/market";
 import { formatCompact, formatPct, formatPrice } from "../lib/format";
 import { marketAssets } from "../lib/marketAssets";
 import { toggleFavoriteSymbol, useFavoriteSymbols, useRecentSymbols } from "../lib/symbol-prefs";
@@ -17,16 +17,28 @@ interface Section {
 const rowSymbol = (r: Row) => (r.kind === "market" ? r.market.market : r.symbol);
 
 /** Most active USDT pairs, starred and recent pairs; typing searches the backend's full catalog. */
-export function MarketPicker({ open, initialQuery = "", onClose }: { open: boolean; initialQuery?: string; onClose: () => void }) {
+export function MarketPicker({
+  open,
+  initialQuery = "",
+  onClose,
+  onPick,
+}: {
+  open: boolean;
+  initialQuery?: string;
+  onClose: () => void;
+  /** Called with the chosen pair instead of opening it on the chart (compare picker). */
+  onPick?: (symbol: string) => void;
+}) {
   return (
     <Modal open={open} onClose={onClose} label="Symbol search">
-      {open && <PickerBody initialQuery={initialQuery} onClose={onClose} />}
+      {open && <PickerBody initialQuery={initialQuery} onClose={onClose} onPick={onPick} />}
     </Modal>
   );
 }
 
-function PickerBody({ initialQuery, onClose }: { initialQuery: string; onClose: () => void }) {
-  const { markets, marketsStatus, reloadMarkets, symbol, setSymbol } = useTradingStore();
+function PickerBody({ initialQuery, onClose, onPick }: { initialQuery: string; onClose: () => void; onPick?: (symbol: string) => void }) {
+  const { markets, marketsStatus, reloadMarkets, symbol, setSymbol: setChartSymbol } = useTradingStore();
+  const setSymbol = onPick ?? setChartSymbol;
   const favorites = useFavoriteSymbols();
   const recents = useRecentSymbols();
   const [query, setQuery] = useState(initialQuery);
@@ -80,7 +92,13 @@ function PickerBody({ initialQuery, onClose }: { initialQuery: string; onClose: 
       const recent = recents.filter((s) => !favorites.includes(s)).slice(0, 5);
       if (recent.length) out.push({ title: "Recent", rows: recent.map(toRow) });
       const shown = new Set([...favorites, ...recent]);
-      out.push({ title: "Most active", rows: markets.filter((m) => !shown.has(m.market)).map((m) => ({ kind: "market", market: m })) });
+      const rows = (title: string, list: ListedMarket[]) => {
+        const left = list.filter((m) => !shown.has(m.market));
+        if (left.length) out.push({ title, rows: left.map((m) => ({ kind: "market", market: m })) });
+      };
+      rows("Most active", markets.filter((m) => m.exchange === EXCHANGE));
+      rows("Forex", markets.filter((m) => m.exchange === "FOREX"));
+      rows("Indian stocks", markets.filter((m) => m.exchange === "NSE"));
       return out;
     }
     const local = markets.filter((m) => m.market.includes(q) || m.name.toUpperCase().includes(q));

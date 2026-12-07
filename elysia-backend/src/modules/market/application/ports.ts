@@ -1,7 +1,7 @@
 // Ports for the market module. One provider (and optionally one live feed) per exchange.
 // Crypto exchanges, and later forex sources, are adapters behind these interfaces.
 import type { Timeframe } from '../domain/market-options';
-import type { Candle, Instrument, Ticker, Topic } from '../domain/types';
+import type { Candle, Depth, Instrument, Ticker, Topic, Trade } from '../domain/types';
 
 export interface MarketDataProvider {
   /** Exchange code this provider serves, e.g. "BINANCE". */
@@ -16,7 +16,9 @@ export interface MarketDataProvider {
 export type FeedStatus = 'idle' | 'connecting' | 'live' | 'reconnecting';
 export type FeedEvent =
   | { type: 'ticker'; topic: Topic & { kind: 'ticker' }; ticker: Ticker }
-  | { type: 'candle'; topic: Topic & { kind: 'candles' }; candle: Candle };
+  | { type: 'candle'; topic: Topic & { kind: 'candles' }; candle: Candle }
+  | { type: 'depth'; topic: Topic & { kind: 'depth' }; depth: Depth }
+  | { type: 'trade'; topic: Topic & { kind: 'trades' }; trade: Trade };
 
 /** Streams live data for a set of topics on one exchange. */
 export interface LiveFeed {

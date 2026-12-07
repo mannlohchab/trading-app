@@ -16,7 +16,7 @@ import {
   type TurnContext,
 } from "../../lib/api/ai";
 import { ApiError } from "../../lib/api/client";
-import { EXCHANGE } from "../../lib/api/market";
+import { exchangeOf } from "../../lib/api/market";
 import { useTradingStore } from "../../lib/trading-store";
 import type { Interval } from "../../lib/types";
 import { addDrawings, levelDrawings } from "../chart/drawing-store";
@@ -224,7 +224,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  const context = useMemo<TurnContext>(() => ({ mode: "analysis", symbol, exchange: EXCHANGE, from: "instrument" }), [symbol]);
+  const context = useMemo<TurnContext>(() => ({ mode: "analysis", symbol, exchange: exchangeOf(symbol), from: "instrument" }), [symbol]);
 
   const patchLast = (patch: (m: ChatMessage) => ChatMessage) =>
     setMessages((list) => {

@@ -1,6 +1,6 @@
 // Binance payload → domain types. Spot only for now.
 import { decimalPlaces, normalizeDecimal } from '../../domain/rules';
-import type { Candle, Instrument, Ticker } from '../../domain/types';
+import type { Candle, Depth, DepthLevel, Instrument, Ticker, Trade } from '../../domain/types';
 
 export const BINANCE = 'BINANCE';
 
@@ -88,6 +88,29 @@ export const candleFromRest = (r: BinanceKlineRow, now: number): Candle => ({
   open: dec(r[1]), high: dec(r[2]), low: dec(r[3]), close: dec(r[4]), volume: dec(r[5]),
   quoteVolume: optionalDec(r[7]), trades: typeof r[8] === 'number' ? r[8] : null,
   isClosed: r[6] < now,
+});
+
+/** WebSocket <symbol>@depth20@1000ms payload. It carries no event type or symbol: the stream name does. */
+export type BinanceWsDepth = { lastUpdateId: number; bids: [string, string][]; asks: [string, string][] };
+const levels = (rows: [string, string][]): DepthLevel[] => rows.map(([p, q]) => [dec(p), dec(q)]);
+export const depthFromStream = (symbol: string, d: BinanceWsDepth, time: number): Depth => ({
+  exchange: BINANCE,
+  symbol,
+  bids: levels(d.bids),
+  asks: levels(d.asks),
+  time,
+});
+
+/** WebSocket <symbol>@aggTrade event. */
+export type BinanceWsAggTrade = { e: 'aggTrade'; E: number; s: string; a: number; p: string; q: string; T: number; m: boolean };
+export const tradeFromStream = (t: BinanceWsAggTrade): Trade => ({
+  exchange: BINANCE,
+  symbol: t.s,
+  id: t.a,
+  price: dec(t.p),
+  quantity: dec(t.q),
+  isBuyerMaker: t.m,
+  time: t.T,
 });
 
 /** WebSocket <symbol>@kline_<interval> event. */

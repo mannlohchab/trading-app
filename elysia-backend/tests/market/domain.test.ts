@@ -7,7 +7,11 @@ test('topics parse, normalize and round-trip', () => {
   const c = parseTopic('candles:BINANCE:ETHUSDT:1M');
   expect(c).toEqual({ kind: 'candles', exchange: 'BINANCE', symbol: 'ETHUSDT', timeframe: '1M' });
   expect(topicKey(c!)).toBe('candles:BINANCE:ETHUSDT:1M');
-  for (const bad of ['ticker:BINANCE', 'ticker:BINANCE:BTCUSDT:1m', 'candles:BINANCE:BTCUSDT:2h', 'trades:BINANCE:BTCUSDT', 'ticker:BIN ANCE:BTC', 'x'.repeat(100)]) {
+  const depth = parseTopic('depth:binance:btcusdt');
+  expect(depth).toEqual({ kind: 'depth', exchange: 'BINANCE', symbol: 'BTCUSDT' });
+  expect(topicKey(depth!)).toBe('depth:BINANCE:BTCUSDT');
+  expect(parseTopic('trades:BINANCE:BTCUSDT')).toEqual({ kind: 'trades', exchange: 'BINANCE', symbol: 'BTCUSDT' });
+  for (const bad of ['ticker:BINANCE', 'ticker:BINANCE:BTCUSDT:1m', 'candles:BINANCE:BTCUSDT:2h', 'depth:BINANCE:BTCUSDT:1m', 'trades:BINANCE:BTCUSDT:1m', 'book:BINANCE:BTCUSDT', 'ticker:BIN ANCE:BTC', 'x'.repeat(100)]) {
     expect(parseTopic(bad)).toBeNull();
   }
 });

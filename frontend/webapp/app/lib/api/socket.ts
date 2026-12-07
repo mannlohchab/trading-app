@@ -1,7 +1,8 @@
 // Live market data over the backend's WebSocket (`/api/v1/market/stream`), browser-only port of
 // app/src/lib/socket.ts. The browser sends the session cookie on the upgrade request itself.
 // Events: connect / disconnect, quote ({ exchange, symbol, ticker }),
-// candle ({ exchange, symbol, timeframe, isClosed, candle }), market-status ({ exchange, status }).
+// candle ({ exchange, symbol, timeframe, isClosed, candle }), depth, trade,
+// market-status ({ exchange, status }).
 import type { Candle, Ticker } from "../types";
 import {
   candleFromBackend,
@@ -12,9 +13,29 @@ import {
 import { QuoteSubscriptions } from "./quoteSubscriptions";
 
 type Listener = (...args: any[]) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+interface BackendDepth {
+  exchange: string;
+  symbol: string;
+  bids: [string, string][];
+  asks: [string, string][];
+  time: number;
+}
+interface BackendTrade {
+  exchange: string;
+  symbol: string;
+  id: number;
+  price: string;
+  quantity: string;
+  isBuyerMaker: boolean;
+  time: number;
+}
+
 type ServerMessage =
   | { type: "ticker"; topic: string; data: BackendTicker }
   | { type: "candle"; topic: string; data: BackendCandle }
+  | { type: "depth"; topic: string; data: BackendDepth }
+  | { type: "trade"; topic: string; data: BackendTrade }
   | { type: "status"; exchange: string; status: string }
   | { type: "subscribed"; topics: string[]; rejected: { topic: string; reason: string }[] }
   | { type: "error"; code: string; message: string }
@@ -31,6 +52,24 @@ export interface CandleEvent {
   timeframe: string;
   isClosed: boolean;
   candle: Candle;
+}
+/** Top-20 order book snapshot; levels are [price, quantity], best first. */
+export interface DepthEvent {
+  exchange: string;
+  symbol: string;
+  bids: [number, number][];
+  asks: [number, number][];
+  time: number;
+}
+export interface TradeEvent {
+  exchange: string;
+  symbol: string;
+  id: number;
+  price: number;
+  quantity: number;
+  /** True when the buyer was the maker (the print hit the bid → a sell). */
+  isBuyerMaker: boolean;
+  time: number;
 }
 
 const PING_MS = 25_000;
@@ -60,7 +99,10 @@ export class MarketSocket {
 
   /** `subscribe`/`unsubscribe` take `EXCHANGE:SYMBOL`; the `-candles` variants `EXCHANGE:SYMBOL:TIMEFRAME`. */
   emit(event: string, keys: string[]) {
-    const kind = event.endsWith("-candles") ? "candles" : "ticker";
+    const kind = event.endsWith("-candles") ? "candles"
+      : event.endsWith("-depth") ? "depth"
+      : event.endsWith("-trades") ? "trades"
+      : "ticker";
     const topics = keys.map((key) => `${kind}:${key}`);
     if (event.startsWith("subscribe")) topics.forEach((t) => this.topics.add(t));
     else topics.forEach((t) => this.topics.delete(t));
@@ -117,6 +159,26 @@ export class MarketSocket {
           candle: candleFromBackend(message.data),
         };
         this.fire("candle", candle);
+      } else if (message.type === "depth") {
+        const depth: DepthEvent = {
+          exchange: message.data.exchange,
+          symbol: message.data.symbol,
+          bids: message.data.bids.map(([p, q]) => [Number(p), Number(q)] as [number, number]),
+          asks: message.data.asks.map(([p, q]) => [Number(p), Number(q)] as [number, number]),
+          time: message.data.time,
+        };
+        this.fire("depth", depth);
+      } else if (message.type === "trade") {
+        const trade: TradeEvent = {
+          exchange: message.data.exchange,
+          symbol: message.data.symbol,
+          id: message.data.id,
+          price: Number(message.data.price),
+          quantity: Number(message.data.quantity),
+          isBuyerMaker: message.data.isBuyerMaker,
+          time: message.data.time,
+        };
+        this.fire("trade", trade);
       } else if (message.type === "status") {
         this.fire("market-status", { exchange: message.exchange, status: message.status });
       } else if (message.type === "subscribed" && message.rejected.length) {
@@ -148,6 +210,8 @@ export class MarketSocket {
 let socket: MarketSocket | null = null;
 let quotes: QuoteSubscriptions | null = null;
 let candles: QuoteSubscriptions | null = null;
+let depths: QuoteSubscriptions | null = null;
+let trades: QuoteSubscriptions | null = null;
 
 function streamUrl() {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
@@ -174,10 +238,26 @@ export function subscribeCandles(keys: string[], onCandle: (event: CandleEvent) 
   return candles.subscribe(keys, onCandle);
 }
 
+/** Order-book snapshots (~1/s). `keys` are `EXCHANGE:SYMBOL`. Returns an unsubscribe function. */
+export function subscribeDepth(keys: string[], onDepth: (event: DepthEvent) => void) {
+  if (!keys.length) return () => {};
+  depths ??= new QuoteSubscriptions(getSocket(), "depth", 10);
+  return depths.subscribe(keys, onDepth);
+}
+
+/** Live trade prints. `keys` are `EXCHANGE:SYMBOL`. Returns an unsubscribe function. */
+export function subscribeTrades(keys: string[], onTrade: (event: TradeEvent) => void) {
+  if (!keys.length) return () => {};
+  trades ??= new QuoteSubscriptions(getSocket(), "trade", 10);
+  return trades.subscribe(keys, onTrade);
+}
+
 /** Drops the connection and its subscriptions; the next subscribe opens a fresh one. */
 export function closeMarketSocket() {
   socket?.stop();
   socket = null;
   quotes = null;
   candles = null;
+  depths = null;
+  trades = null;
 }

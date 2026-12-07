@@ -1,6 +1,8 @@
 # ZRS paper trading terminal (`frontend/webapp`)
 
-A desktop trading terminal for the TradingGurukul backend ([`../../elysia-backend`](../../elysia-backend)). It shows a live Binance chart, lets you place market, limit and stop **paper** orders, and lists your positions, open orders, fills and order history.
+A desktop trading terminal for the TradingGurukul backend ([`../../elysia-backend`](../../elysia-backend)). It shows a live Binance chart, lets you place market, limit and stop **paper** orders, and lists your positions, open orders, fills and order history. Beyond crypto, the symbol search also lists **forex pairs** and **NSE Indian stocks** (served by the backend's TradingView data gateway): symbols stay bare strings and `exchangeOf()` in `app/lib/api/market.ts` remembers each one's exchange for REST calls and stream topics. Those markets stream quotes and candles; they have no order book, trade tape or depth heatmap (crypto only).
+
+Beyond the chart and the order ticket, the right rail opens a **watchlist** (starred and recent pairs with live prices), a live **order book with time & sales**, **price alerts** (fired client-side from the stream; a toast plus the toolbar bell's notification list, which also collects order fills), a **flow radar** (large prints from the trade stream across the top pairs, with a size threshold and buy/sell pressure bar), an **objects & data window** (the bar and indicator values under the cursor, and the pair's drawings with per-object delete), a **trade journal** (every fill with a note box saved in the browser), and the backend's **community feed** (post, like, filter by the pair on screen). The chart adds **bar replay** (play/pause/step/speed over loaded history), **compare** (a second pair as a line on the percent scale), **go to date** (Alt+G, pages history back as needed), a **liquidity heatmap** that paints streamed order-book depth behind the price and projects the current book to the right edge, and a **volume profile** (volume by price over the visible bars, split by candle direction, with the point of control marked). While the volume indicator is on, the live trade stream also splits each new bar's volume into bought (green) and sold (red). The blotter has a **screener** tab: top USDT pairs, sortable by price, 24h change and volume. The toolbar's layout picker splits the screen into **multi-chart grids** (1, 2, 4, 6 or 8 charts), each cell with its own pair and timeframe; clicking a cell makes it the active chart (the one the toolbar, drawings and keyboard act on), and a grid plus its pairs can be saved as a **named layout** (`app/lib/chart-grid.ts`).
 
 The mobile app's web build (`app/`, `expo start --web`) is still the full-product web client: AI, backtests, news, community and calendar. This terminal covers trading only.
 
@@ -25,7 +27,7 @@ Chart style, indicators, scale mode, magnet and drawing visibility are saved in 
 - **Tokens:** one palette (`--color-ex-*`), type scale and z-index scale in `app/app.css`. The chart canvas reads the same tokens (`chart-theme.ts`), so don't hardcode colours in components.
 - **Primitives** in `app/components/ui/`: `IconButton` (with tooltip and shortcut), `Menu`, `Tabs`, `Modal`, `Toast`, `Skeleton`/`EmptyState`, `Splitter`, `Button`. `dismiss.ts` gives menus and dialogs Escape/click-outside handling as a stack, so Escape closes only the top one.
 - **Shortcuts** live in `app/lib/shortcuts.ts`; press `?` in the terminal for the list.
-- **Layout** (open panels, their sizes, blotter tab) is one `terminal.layout` object (`app/lib/layout.ts`). Below 1440 px one side panel shows at a time; below 1024 px panels slide over the chart.
+- **Layout** (open panels, their sizes, blotter tab) is one `terminal.layout` object (`app/lib/layout.ts`). Below 1440 px one side panel shows at a time; panels always dock beside the chart (no slide-over).
 
 ## How it talks to the backend
 
@@ -39,7 +41,7 @@ The Better Auth session cookie therefore needs no CORS setup or third-party cook
 | Area | Backend endpoints | Code |
 |---|---|---|
 | Auth: email/password, then phone OTP | `/api/v1/auth/*` (`sign-in/email`, `sign-up/email`, `get-session`, `phone-number/send-otp`, `phone-number/verify`, `sign-out`) | `app/lib/auth.tsx`, `app/lib/api/authClient.ts` |
-| Market data | `GET /api/v1/market/{tickers,symbols,candles}`, WS `/api/v1/market/stream` (`ticker:`/`candles:` topics) | `app/lib/api/market.ts`, `app/lib/api/socket.ts` |
+| Market data | `GET /api/v1/market/{tickers,symbols,candles}`, WS `/api/v1/market/stream` (`ticker:`, `candles:`, `depth:` and `trades:` topics) | `app/lib/api/market.ts`, `app/lib/api/socket.ts` |
 | Paper trading | `/api/v1/paper/accounts`, `…/portfolio`, `/orders`, `/orders/:id/cancel`, `/positions/:id/close` | `app/lib/api/paper.ts` |
 
 New accounts land on `/verify-phone` and can trade once the backend marks them `ACTIVE`. The first visit creates a paper account named "Main" with 100,000 USDT. Sells are reduce-only (spot style, no shorting), the same as in the mobile app.

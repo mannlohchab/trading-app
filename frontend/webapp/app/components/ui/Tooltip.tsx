@@ -99,7 +99,9 @@ function TooltipBubble({
     <div
       ref={ref}
       role="tooltip"
-      className="pointer-events-none fixed z-(--z-tooltip) flex items-center gap-2 whitespace-nowrap rounded border border-ex-border-strong bg-ex-panel-2 px-2 py-1 text-label text-ex-text shadow-lg shadow-black/60"
+      // h-fit beats the global `body > div { height: 100% }` rule, which would stretch this
+      // portaled bubble into a full-height sheet.
+      className="pointer-events-none fixed z-(--z-tooltip) flex h-fit w-fit items-center gap-2 whitespace-nowrap rounded border border-ex-border-strong bg-ex-panel-2 px-2 py-1 text-label text-ex-text shadow-lg shadow-black/60"
       style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}
     >
       {text}

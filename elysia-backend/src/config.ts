@@ -24,6 +24,12 @@ const mimoConfig = (() => {
     baseUrl: env.MIMO_BASE_URL?.trim() || 'https://token-plan-sgp.xiaomimimo.com/v1',
     /** For non-chat text (research sub-agent, Morning Decode script). */
     textModel: env.MIMO_TEXT_MODEL?.trim() || 'mimo-v2.6-pro-ultraspeed',
+    /**
+     * Chat model id sent to the endpoint. Unset = MiMo's own chat models. Setting it (with a
+     * matching MIMO_BASE_URL) points the whole assistant at any OpenAI-compatible API, e.g.
+     * MIMO_BASE_URL=https://api.openai.com/v1 and MIMO_CHAT_MODEL=gpt-4o-mini.
+     */
+    chatModel: env.MIMO_CHAT_MODEL?.trim() || undefined,
   };
 })();
 
@@ -89,7 +95,10 @@ export const config = {
       if (!apiKey) return undefined;
       return { apiKey, baseUrl: env.OPENROUTER_BASE_URL?.trim() || undefined };
     })(),
-    fallbackModels: mimoConfig ? MIMO_FALLBACK_MODELS : list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1'),
+    // A custom chat model is a single profile, so MiMo's own fallback ids don't apply.
+    fallbackModels: mimoConfig
+      ? (mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)
+      : list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1'),
     limits: {
       turnsPerDay: Number(env.AI_DAILY_TURN_LIMIT ?? 50),
       tokensPerDay: Number(env.AI_DAILY_TOKEN_LIMIT ?? 250_000),
@@ -180,6 +189,16 @@ export const config = {
   market: {
     /** Forex (NSE currency futures) is served only when a Dhan access token is configured. */
     dhan: dhanConfig,
+    /**
+     * TradingView data gateway for NSE equities and spot forex. The key is hardcoded at the
+     * owner's request (TRADINGVIEW_API_KEY in .env overrides it); set it to an empty string to
+     * turn the gateway off.
+     */
+    tradingView: (() => {
+      const apiKey = (env.TRADINGVIEW_API_KEY ?? '1PAV3HnH94E2YXCO0ow0E3eyp3szlZjFMWgnlGkVGXc').trim();
+      if (!apiKey) return undefined;
+      return { apiKey, baseUrl: env.TRADINGVIEW_BASE_URL?.trim() || undefined };
+    })(),
   },
   paperTrading: {
     /** Run the live paper engine (market subscriptions, fills, strategy scheduling) in this process. */

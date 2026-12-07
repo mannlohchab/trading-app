@@ -13,7 +13,7 @@ import {
 import { ApiError, humanizeApiError } from "./api/client";
 import {
   DEFAULT_SYMBOL,
-  EXCHANGE,
+  marketKey,
   emptyTicker,
   fetchInstrument,
   fetchMarkets,
@@ -175,7 +175,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
         });
     void seed();
 
-    const unsubscribe = subscribeQuotes([`${EXCHANGE}:${symbol}`], (quote) => {
+    const unsubscribe = subscribeQuotes([marketKey(symbol)], (quote) => {
       if (quote.symbol !== symbol) return;
       lastStreamed = Date.now();
       setLive(true);

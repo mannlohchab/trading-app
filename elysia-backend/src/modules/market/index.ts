@@ -15,6 +15,10 @@ import { DhanRestProvider } from './infrastructure/dhan/dhan-rest.provider';
 import { DrizzleCandleRepository } from './infrastructure/drizzle-candle.repository';
 import { DrizzleInstrumentRepository } from './infrastructure/drizzle-instrument.repository';
 import { MemoryCache } from './infrastructure/memory-cache';
+import { FOREX_EXCHANGE, FOREX_LISTINGS, NSE_EXCHANGE, NSE_LISTINGS } from './infrastructure/tradingview/tradingview-catalog';
+import { TradingViewHttp, type TradingViewCredentials } from './infrastructure/tradingview/tradingview-http';
+import { TradingViewLiveFeed } from './infrastructure/tradingview/tradingview-live-feed';
+import { TradingViewRestProvider } from './infrastructure/tradingview/tradingview-rest.provider';
 import { marketRoutes } from './http/market.routes';
 
 export type { LiveFeed, MarketDataProvider } from './application/ports';
@@ -47,6 +51,29 @@ export function dhanAdapters(credentials: DhanCredentials): ExchangeAdapters {
     log: dhanLog,
   });
   return { provider, feed };
+}
+
+/**
+ * Indian equities (NSE) and spot forex through the TradingView data gateway: a fixed catalog of
+ * top names, quotes and candles over REST, and live data by polling. `exchanges` narrows which of
+ * the two to register (so Dhan can keep FOREX when its token is set).
+ */
+export function tradingViewAdapters(
+  credentials: TradingViewCredentials,
+  exchanges: string[] = [NSE_EXCHANGE, FOREX_EXCHANGE],
+): ExchangeAdapters[] {
+  const http = new TradingViewHttp(credentials);
+  const tvLog = (message: string, error?: unknown) => console.warn(`[market:tradingview] ${message}`, error ?? '');
+  const catalogs = [
+    { exchange: NSE_EXCHANGE, listings: NSE_LISTINGS },
+    { exchange: FOREX_EXCHANGE, listings: FOREX_LISTINGS },
+  ];
+  return catalogs
+    .filter(c => exchanges.includes(c.exchange))
+    .map(({ exchange, listings }) => {
+      const provider = new TradingViewRestProvider({ http, exchange, listings, log: tvLog });
+      return { provider, feed: new TradingViewLiveFeed({ provider, exchange, log: tvLog }) };
+    });
 }
 
 const systemClock: Clock = { now: () => new Date() };

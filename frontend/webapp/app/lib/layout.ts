@@ -2,15 +2,20 @@
 // filter. Saved as one object in this browser so the workspace comes back as it was left.
 import { useCallback, useState } from "react";
 
-export type BlotterTab = "positions" | "open" | "stops" | "fills" | "history";
+export type BlotterTab = "positions" | "open" | "stops" | "fills" | "history" | "screener";
 export type SidePanel = "ai" | "order";
+/** Tools that share the dock panel next to the right rail (one at a time, like TradingView). */
+export type DockTool = "watchlist" | "book" | "alerts" | "flow" | "objects" | "journal" | "community";
 
 export interface TerminalLayout {
   aiOpen: boolean;
   orderOpen: boolean;
   blotterOpen: boolean;
+  /** Which dock tool is open in the shared tool panel, if any. */
+  dockTool: DockTool | null;
   aiWidth: number;
   orderWidth: number;
+  dockWidth: number;
   blotterHeight: number;
   blotterTab: BlotterTab;
   /** Show only rows for the pair on the chart. */
@@ -22,7 +27,8 @@ export const LAYOUT_KEY = "terminal.layout";
 /** [min, max] for each size, in px. The blotter is also held under 60% of the window. */
 export const LIMITS = {
   aiWidth: [300, 640],
-  orderWidth: [280, 480],
+  orderWidth: [300, 520],
+  dockWidth: [320, 600],
   blotterHeight: [120, 640],
 } as const satisfies Record<string, readonly [number, number]>;
 
@@ -30,8 +36,10 @@ export const DEFAULT_LAYOUT: TerminalLayout = {
   aiOpen: false,
   orderOpen: false,
   blotterOpen: false,
-  aiWidth: 380,
-  orderWidth: 320,
+  dockTool: null,
+  aiWidth: 400,
+  orderWidth: 340,
+  dockWidth: 380,
   blotterHeight: 224,
   blotterTab: "positions",
   blotterThisPair: false,
@@ -40,7 +48,8 @@ export const DEFAULT_LAYOUT: TerminalLayout = {
 /** Below this width only one side panel is open at a time; opening one closes the other. */
 export const BOTH_PANELS_MIN_WIDTH = 1440;
 
-const TABS: BlotterTab[] = ["positions", "open", "stops", "fills", "history"];
+const TABS: BlotterTab[] = ["positions", "open", "stops", "fills", "history", "screener"];
+const DOCK_TOOLS: DockTool[] = ["watchlist", "book", "alerts", "flow", "objects", "journal", "community"];
 
 export function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -59,18 +68,25 @@ export function parseLayout(raw: unknown, legacy: { aiOpen?: string | null; blot
   for (const key of ["aiOpen", "orderOpen", "blotterOpen", "blotterThisPair"] as const) {
     if (typeof r[key] === "boolean") out[key] = r[key];
   }
-  for (const key of ["aiWidth", "orderWidth", "blotterHeight"] as const) {
+  for (const key of ["aiWidth", "orderWidth", "dockWidth", "blotterHeight"] as const) {
     if (typeof r[key] === "number" && Number.isFinite(r[key])) out[key] = clamp(r[key], LIMITS[key]);
   }
   if (typeof r.blotterTab === "string" && TABS.includes(r.blotterTab as BlotterTab)) out.blotterTab = r.blotterTab as BlotterTab;
+  if (r.dockTool === null || DOCK_TOOLS.includes(r.dockTool as DockTool)) out.dockTool = (r.dockTool ?? null) as DockTool | null;
   return out;
 }
 
-/** Opens or closes a side panel. On narrow screens opening one closes the other. */
+/** Opens or closes a side panel. On narrow screens opening one closes the others. */
 export function toggleSidePanel(layout: TerminalLayout, panel: SidePanel, open: boolean, wide: boolean): TerminalLayout {
   const key = panel === "ai" ? "aiOpen" : "orderOpen";
   const other = panel === "ai" ? "orderOpen" : "aiOpen";
-  return { ...layout, [key]: open, ...(open && !wide ? { [other]: false } : {}) };
+  return { ...layout, [key]: open, ...(open && !wide ? { [other]: false, dockTool: null } : {}) };
+}
+
+/** Opens a dock tool (closing the previous one), or closes it when it's already open. */
+export function toggleDockTool(layout: TerminalLayout, tool: DockTool, wide: boolean): TerminalLayout {
+  const open = layout.dockTool === tool ? null : tool;
+  return { ...layout, dockTool: open, ...(open && !wide ? { aiOpen: false, orderOpen: false } : {}) };
 }
 
 function load(): TerminalLayout {

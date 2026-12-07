@@ -274,7 +274,7 @@ All endpoints require an ACTIVE user. `exchange` defaults to `BINANCE`. Prices a
 | GET | `/api/v1/market/candles?symbol=BTCUSDT&timeframe=1h&limit=300&endTime=` | OHLCV, oldest first; `source` is `exchange` or `store` |
 | WS | `/api/v1/market/stream` | Live tickers and candles |
 
-**WebSocket protocol.** Send `{"op":"subscribe","topics":["ticker:BINANCE:BTCUSDT","candles:BINANCE:BTCUSDT:1m"]}`, `{"op":"unsubscribe","topics":[…]}` or `{"op":"ping"}`. Receive `subscribed` (with per-topic `rejected` reasons), `ticker`, `candle` (with `isClosed`), `status` (`connecting`/`live`/`reconnecting`/`idle`), `error`, `pong`. Limits: 50 topics per connection, 30 messages per 10 s, 16 KB per message. Slow readers are disconnected.
+**WebSocket protocol.** Send `{"op":"subscribe","topics":["ticker:BINANCE:BTCUSDT","candles:BINANCE:BTCUSDT:1m","depth:BINANCE:BTCUSDT","trades:BINANCE:BTCUSDT"]}`, `{"op":"unsubscribe","topics":[…]}` or `{"op":"ping"}`. Receive `subscribed` (with per-topic `rejected` reasons), `ticker`, `candle` (with `isClosed`), `depth` (top-20 book snapshot about once a second, Binance only), `trade` (aggregated prints, Binance only), `status` (`connecting`/`live`/`reconnecting`/`idle`), `error`, `pong`. Limits: 50 topics per connection, 30 messages per 10 s, 16 KB per message. Slow readers are disconnected.
 
 **Postgres is the source of truth.**
 - **Catalog:** `trading_symbols` is synced on boot when older than 24 h and re-checked every 6 h (`bun run market:sync` forces it). Delisted symbols are deactivated, not deleted.

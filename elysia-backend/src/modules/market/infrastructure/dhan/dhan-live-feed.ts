@@ -236,9 +236,10 @@ export class DhanLiveFeed implements LiveFeed {
       if (topic.kind === 'ticker') {
         const ticker = makeTicker({ contract, ...q, time: now });
         if (ticker) this.emit({ type: 'ticker', topic, ticker });
-      } else {
+      } else if (topic.kind === 'candles') {
         this.updateBar(topic, contract, q, now);
       }
+      // Dhan has no depth or trade stream here; those topics are simply never emitted.
     }
   }
 

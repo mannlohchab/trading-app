@@ -8,6 +8,11 @@ type SocketLike = {
 };
 type Consumer = { keys: Set<string>; callback: (data: any) => void; onLimit?: (count: number) => void };
 
+/** What a subscription set carries: its client event and the timeframe-suffixed key for candles. */
+export type StreamKind = "quote" | "candle" | "depth" | "trade";
+
+const SUFFIX: Record<StreamKind, string> = { quote: "", candle: "-candles", depth: "-depth", trade: "-trades" };
+
 /** One subscription per key, regardless of how many components consume it. */
 export class QuoteSubscriptions {
   private consumers = new Set<Consumer>();
@@ -19,12 +24,14 @@ export class QuoteSubscriptions {
 
   constructor(
     private socket: SocketLike,
-    candle = false,
+    kind: StreamKind | boolean = "quote",
     private limit = 50,
   ) {
-    this.event = candle ? "candle" : "quote";
-    this.subscribeEvent = candle ? "subscribe-candles" : "subscribe";
-    this.unsubscribeEvent = candle ? "unsubscribe-candles" : "unsubscribe";
+    // Boolean kept for the original (candle = true/false) call sites.
+    const k: StreamKind = typeof kind === "boolean" ? (kind ? "candle" : "quote") : kind;
+    this.event = k;
+    this.subscribeEvent = `subscribe${SUFFIX[k]}`;
+    this.unsubscribeEvent = `unsubscribe${SUFFIX[k]}`;
   }
 
   private send(event: string, keys: string[]) {

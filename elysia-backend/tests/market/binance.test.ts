@@ -110,6 +110,8 @@ function feedHarness() {
 const btcTicker = { kind: 'ticker' as const, exchange: 'BINANCE', symbol: 'BTCUSDT' };
 const ethTicker = { kind: 'ticker' as const, exchange: 'BINANCE', symbol: 'ETHUSDT' };
 const btc1m = { kind: 'candles' as const, exchange: 'BINANCE', symbol: 'BTCUSDT', timeframe: '1m' as const };
+const btcDepth = { kind: 'depth' as const, exchange: 'BINANCE', symbol: 'BTCUSDT' };
+const btcTrades = { kind: 'trades' as const, exchange: 'BINANCE', symbol: 'BTCUSDT' };
 
 describe('live feed', () => {
   test('connects lazily, subscribes on open, and changes subscriptions without reconnecting', () => {
@@ -148,6 +150,19 @@ describe('live feed', () => {
     expect(h.events[0]).toMatchObject({ topic: btcTicker, ticker: { lastPrice: '100.1' } });
     expect(h.events[1]).toMatchObject({ topic: btc1m, candle: { close: '2', isClosed: true } });
     expect(h.statuses).toEqual(['connecting', 'live']);
+  });
+
+  test('maps depth snapshots and trade prints', () => {
+    const h = feedHarness();
+    h.feed.setTopics([btcDepth, btcTrades]);
+    h.advance(250);
+    h.sockets[0]!.open();
+    expect(h.sockets[0]!.sent[0]).toMatchObject({ method: 'SUBSCRIBE', params: ['btcusdt@depth20@1000ms', 'btcusdt@aggTrade'] });
+    h.sockets[0]!.push({ stream: 'btcusdt@depth20@1000ms', data: { lastUpdateId: 9, bids: [['100.10000000', '2.00000000']], asks: [['100.20000000', '1.50000000']] } });
+    h.sockets[0]!.push({ stream: 'btcusdt@aggTrade', data: { e: 'aggTrade', E: 8, s: 'BTCUSDT', a: 42, p: '100.15000000', q: '0.30000000', T: 1234, m: true } });
+    expect(h.events.map(e => e.type)).toEqual(['depth', 'trade']);
+    expect(h.events[0]).toMatchObject({ topic: btcDepth, depth: { bids: [['100.1', '2']], asks: [['100.2', '1.5']] } });
+    expect(h.events[1]).toMatchObject({ topic: btcTrades, trade: { id: 42, price: '100.15', quantity: '0.3', isBuyerMaker: true, time: 1234 } });
   });
 
   test('reconnects with backoff after a drop and re-subscribes everything', () => {

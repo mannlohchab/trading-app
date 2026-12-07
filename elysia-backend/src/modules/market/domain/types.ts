@@ -50,7 +50,35 @@ export type Candle = {
   isClosed: boolean;
 };
 
+/** One price level of the order book: [price, quantity]. */
+export type DepthLevel = [Decimal, Decimal];
+
+/** Top-of-book snapshot (best levels first). */
+export type Depth = {
+  exchange: string;
+  symbol: string;
+  bids: DepthLevel[];
+  asks: DepthLevel[];
+  /** Unix ms the snapshot was received. */
+  time: number;
+};
+
+/** A public trade print. */
+export type Trade = {
+  exchange: string;
+  symbol: string;
+  id: number;
+  price: Decimal;
+  quantity: Decimal;
+  /** True when the buyer was the maker (the trade hit the bid). */
+  isBuyerMaker: boolean;
+  /** Unix ms of the trade. */
+  time: number;
+};
+
 export type TickerTopic = { kind: 'ticker'; exchange: string; symbol: string };
 export type CandleTopic = { kind: 'candles'; exchange: string; symbol: string; timeframe: Timeframe };
+export type DepthTopic = { kind: 'depth'; exchange: string; symbol: string };
+export type TradesTopic = { kind: 'trades'; exchange: string; symbol: string };
 /** A live-data channel a client can subscribe to. */
-export type Topic = TickerTopic | CandleTopic;
+export type Topic = TickerTopic | CandleTopic | DepthTopic | TradesTopic;

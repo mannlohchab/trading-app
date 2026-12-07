@@ -24,20 +24,20 @@ export function normalizeExchange(value: string): string | null {
   return EXCHANGE.test(code) ? code : null;
 }
 
-/** "ticker:BINANCE:BTCUSDT" or "candles:BINANCE:BTCUSDT:1m". */
+/** "ticker:BINANCE:BTCUSDT", "candles:BINANCE:BTCUSDT:1m", "depth:BINANCE:BTCUSDT" or "trades:BINANCE:BTCUSDT". */
 export function parseTopic(value: string): Topic | null {
   if (typeof value !== 'string' || value.length > 80) return null;
   const [kind, rawExchange, rawSymbol, timeframe, ...rest] = value.split(':');
   const exchange = rawExchange && normalizeExchange(rawExchange);
   const symbol = rawSymbol && normalizeSymbol(rawSymbol);
   if (!exchange || !symbol || rest.length) return null;
-  if (kind === 'ticker' && timeframe === undefined) return { kind, exchange, symbol };
+  if ((kind === 'ticker' || kind === 'depth' || kind === 'trades') && timeframe === undefined) return { kind, exchange, symbol };
   if (kind === 'candles' && timeframe && isTimeframe(timeframe)) return { kind, exchange, symbol, timeframe };
   return null;
 }
 
 export const topicKey = (t: Topic) =>
-  t.kind === 'ticker' ? `ticker:${t.exchange}:${t.symbol}` : `candles:${t.exchange}:${t.symbol}:${t.timeframe}`;
+  t.kind === 'candles' ? `candles:${t.exchange}:${t.symbol}:${t.timeframe}` : `${t.kind}:${t.exchange}:${t.symbol}`;
 
 /** Strips insignificant zeros so live and stored values look the same ("73886.01000000" → "73886.01"). */
 export function normalizeDecimal(value: string): Decimal {

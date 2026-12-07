@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { DrawingHistory } from "../app/components/chart/drawing-history";
 import type { Drawing } from "../app/components/chart/drawings";
 import { parseIntervalInput } from "../app/lib/interval-input";
+import { GRID_CELLS, GRID_CLASS, GRID_IDS, MAX_CELLS, parseGridState, parseNamedLayouts } from "../app/lib/chart-grid";
 import { DEFAULT_LAYOUT, LIMITS, clamp, parseLayout, toggleSidePanel } from "../app/lib/layout";
 import { matchesCombo, type KeyLike } from "../app/lib/shortcuts";
 import { pushRecent } from "../app/lib/symbol-prefs";
@@ -85,7 +86,7 @@ describe("parseIntervalInput", () => {
 describe("layout", () => {
   test("clamps sizes into range", () => {
     expect(clamp(10, LIMITS.aiWidth)).toBe(300);
-    expect(clamp(9999, LIMITS.orderWidth)).toBe(480);
+    expect(clamp(9999, LIMITS.orderWidth)).toBe(520);
     expect(clamp(250.6, LIMITS.blotterHeight)).toBe(251);
   });
 
@@ -136,5 +137,51 @@ describe("pushRecent", () => {
   test("puts the newest first, without duplicates, capped", () => {
     expect(pushRecent(["A", "B", "C"], "B")).toEqual(["B", "A", "C"]);
     expect(pushRecent(["A", "B", "C"], "D", 3)).toEqual(["D", "A", "B"]);
+  });
+});
+
+describe("chart grid", () => {
+  test("bad input falls back to a single chart with default cells", () => {
+    const s = parseGridState("nonsense");
+    expect(s.grid).toBe("1");
+    expect(s.active).toBe(0);
+    expect(s.cells).toHaveLength(MAX_CELLS);
+    expect(s.cells[0].symbol).toBe("BTCUSDT");
+  });
+
+  test("keeps valid fields and seeds cell 0 with the pair on screen", () => {
+    const s = parseGridState({ grid: "4", active: 2, cells: [{ symbol: "SOLUSDT", interval: "5m" }] }, { symbol: "ETHUSDT", interval: "4h" });
+    expect(s.grid).toBe("4");
+    expect(s.active).toBe(2);
+    // A saved cell beats the seed; missing cells fall back to the defaults.
+    expect(s.cells[0]).toEqual({ symbol: "SOLUSDT", interval: "5m" });
+    expect(s.cells[1].interval).toBe("1h");
+  });
+
+  test("clamps the active cell to the grid and rejects unknown intervals", () => {
+    const s = parseGridState({ grid: "2h", active: 7, cells: [{ symbol: "X", interval: "3m" }] });
+    expect(s.active).toBe(GRID_CELLS["2h"] - 1);
+    expect(s.cells[0]).toEqual({ symbol: "X", interval: "1h" });
+  });
+
+  test("every grid preset has a cell count and css classes", () => {
+    for (const id of GRID_IDS) {
+      expect(GRID_CELLS[id]).toBeGreaterThan(0);
+      expect(GRID_CELLS[id]).toBeLessThanOrEqual(MAX_CELLS);
+      expect(GRID_CLASS[id]).toBeDefined();
+    }
+  });
+
+  test("named layouts keep only well-formed entries", () => {
+    const list = parseNamedLayouts([
+      { name: "day trading", grid: "4", cells: [{ symbol: "ETHUSDT", interval: "15m" }] },
+      { name: "", grid: "4" },
+      { name: "bad grid", grid: "9" },
+      "junk",
+    ]);
+    expect(list).toHaveLength(1);
+    expect(list[0].name).toBe("day trading");
+    expect(list[0].cells[0]).toEqual({ symbol: "ETHUSDT", interval: "15m" });
+    expect(list[0].cells).toHaveLength(MAX_CELLS);
   });
 });

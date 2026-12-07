@@ -6,23 +6,39 @@
 // in small child components that read the quote themselves, so this component doesn't re-render
 // with the price.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { EXCHANGE, fetchCandles, pairName } from "../../lib/api/market";
-import { subscribeCandles } from "../../lib/api/socket";
+import { fetchCandles, marketKey, pairName } from "../../lib/api/market";
+import { subscribeCandles, subscribeTrades } from "../../lib/api/socket";
+import { GRID_CELLS, GRID_CLASS, setActiveCell, updateActiveCell, useChartGrid } from "../../lib/chart-grid";
 import { formatCompact, formatPrice, formatQty, formatUsd } from "../../lib/format";
 import { useShortcuts, type Shortcut } from "../../lib/shortcuts";
 import { useQuote, useTradingStore } from "../../lib/trading-store";
-import type { Interval, Side } from "../../lib/types";
+import type { Candle, Interval, Side } from "../../lib/types";
+import { MarketPicker } from "../MarketPicker";
 import { Icon } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
+import { GoToDateDialog } from "./GoToDateDialog";
+import { LiquidityHeatmap } from "./LiquidityHeatmap";
+import { VolumeProfile } from "./VolumeProfile";
+import { ReplayBar, type ReplaySpeed } from "./ReplayBar";
 import {
   ChartController,
-  isChartType,
   type ChartType,
   type FillMarkerSpec,
   type PriceLineSpec,
   type ScaleMode,
 } from "./chart-controller";
 import { BarCountdown, ChartFooter, DrawingRail, DrawingToolbar, TOOL_SHORTCUTS, rangeSpanMs, type RangePreset } from "./ChartChrome";
+import {
+  CHART_TYPE_KEY,
+  INDICATOR_CONFIG_KEY,
+  INDICATORS_KEY,
+  readJson,
+  savedChartType,
+  savedIndicatorConfig,
+  savedIndicators,
+} from "./chart-prefs";
+import { registerChartController } from "./chart-registry";
+import { GridChart } from "./GridChart";
 import { CHART_THEME } from "./chart-theme";
 import { ChartLegend } from "./ChartLegend";
 import { ChartToolbar, intervalLabel } from "./ChartToolbar";
@@ -30,13 +46,7 @@ import { DrawingHistory } from "./drawing-history";
 import { loadDrawings, registerLiveChart, saveDrawings } from "./drawing-store";
 import { toolDef, type Drawing, type DrawingKind } from "./drawings";
 import { IndicatorSettingsDialog } from "./IndicatorSettings";
-import {
-  DEFAULT_INDICATORS,
-  isIndicatorId,
-  parseIndicatorConfig,
-  type IndicatorConfig,
-  type IndicatorId,
-} from "./indicators";
+import type { IndicatorConfig, IndicatorId } from "./indicators";
 import { IntervalPrompt } from "./IntervalPrompt";
 import { intervalMs } from "./period";
 
@@ -53,9 +63,6 @@ function barsForRange(range: RangePreset): number {
   return Math.min(MAX_PAGE, Math.max(PAGE_SIZE, Math.ceil(span / bar) + 10));
 }
 
-const CHART_TYPE_KEY = "terminal.chartType";
-const INDICATORS_KEY = "terminal.indicators";
-const INDICATOR_CONFIG_KEY = "terminal.indicatorConfig";
 const PREFS_KEY = "terminal.chartPrefs";
 
 interface ChartPrefs {
@@ -66,25 +73,6 @@ interface ChartPrefs {
 }
 
 const DEFAULT_PREFS: ChartPrefs = { scaleMode: "normal", autoScale: true, magnet: false, drawingsVisible: true };
-
-function readJson(key: string): unknown {
-  if (typeof window === "undefined") return null;
-  try {
-    return JSON.parse(window.localStorage.getItem(key) ?? "null");
-  } catch {
-    return null;
-  }
-}
-
-function savedChartType(): ChartType {
-  const saved = typeof window === "undefined" ? null : window.localStorage.getItem(CHART_TYPE_KEY);
-  return isChartType(saved) ? saved : "candles";
-}
-
-function savedIndicators(): IndicatorId[] {
-  const saved = readJson(INDICATORS_KEY);
-  return Array.isArray(saved) ? saved.filter(isIndicatorId) : DEFAULT_INDICATORS;
-}
 
 function savedPrefs(): ChartPrefs {
   const saved = readJson(PREFS_KEY) as Partial<ChartPrefs> | null;
@@ -115,7 +103,7 @@ export function TradingChart({
   /** Sell / Buy on the chart legend. The ticket side is set either way. */
   onTrade?: (side: Side) => void;
 }) {
-  const { interval, setInterval, setOrderSideFocus, symbol } = useTradingStore();
+  const { interval, setInterval, setOrderSideFocus, setSymbol, symbol } = useTradingStore();
   const { toast } = useToast();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -127,7 +115,7 @@ export function TradingChart({
   const [fullscreen, setFullscreen] = useState(false);
   const [chartType, setChartType] = useState<ChartType>(savedChartType);
   const [indicators, setIndicators] = useState<IndicatorId[]>(savedIndicators);
-  const [indicatorConfig, setIndicatorConfig] = useState<IndicatorConfig>(() => parseIndicatorConfig(readJson(INDICATOR_CONFIG_KEY)));
+  const [indicatorConfig, setIndicatorConfig] = useState<IndicatorConfig>(savedIndicatorConfig);
   const [settingsFor, setSettingsFor] = useState<IndicatorId | null>(null);
   const [seriesVisible, setSeriesVisible] = useState(true);
   /** Bumped when indicator series change, so the legend re-reads their values. */
@@ -143,9 +131,23 @@ export function TradingChart({
   const [picker, setPicker] = useState<string | null>(null);
   /** Interval typed on the chart: null when closed. */
   const [intervalDraft, setIntervalDraft] = useState<string | null>(null);
+  const [goToOpen, setGoToOpen] = useState(false);
+  const [heatmapOn, setHeatmapOn] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("terminal.heatmap") === "1");
+  const [profileOn, setProfileOn] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("terminal.volumeProfile") === "1");
+  /** Pair overlaid for comparison; the picker that chooses it. */
+  const [compareSymbol, setCompareSymbol] = useState<string | null>(null);
+  const [comparePicker, setComparePicker] = useState(false);
+  /** Bar replay: non-null while replaying. */
+  const [replay, setReplay] = useState<{ playing: boolean; speed: ReplaySpeed; position: number; total: number } | null>(null);
+  const replayRef = useRef(false);
+  const replayPosRef = useRef(0);
+  const replayStartRef = useRef(0);
+  const fullBarsRef = useRef<Candle[]>([]);
 
   const symbolRef = useRef(symbol);
   symbolRef.current = symbol;
+  const intervalRef = useRef(interval);
+  intervalRef.current = interval;
   /** A range preset waiting for its interval's history to load. */
   const pendingRangeRef = useRef<RangePreset | null>(null);
   const historyRef = useRef(new DrawingHistory());
@@ -161,14 +163,38 @@ export function TradingChart({
     });
   }, []);
 
-  // Create the chart once. Style and indicator changes are applied by the effects below.
+  // ---- Multi-chart grid -----------------------------------------------------------------------
+  // This full-featured pane is the grid's active cell; the other cells are GridCharts. The store's
+  // pair and timeframe always belong to the active cell, in both directions.
+  const gridState = useChartGrid();
+  const cellCount = GRID_CELLS[gridState.grid];
+  const multi = cellCount > 1;
+
+  // What's on screen is written into the active cell (no-op when unchanged)…
+  useEffect(() => {
+    updateActiveCell({ symbol, interval });
+  }, [symbol, interval]);
+
+  // …and activating a cell (click, loaded layout, smaller grid) opens its pair and timeframe.
+  useEffect(() => {
+    const cell = gridState.cells[gridState.active];
+    if (!cell) return;
+    if (cell.symbol !== symbolRef.current) setSymbol(cell.symbol);
+    if (cell.interval !== intervalRef.current) setInterval(cell.interval);
+  }, [gridState, setSymbol, setInterval]);
+
+  // Create the chart once. The pane is always the grid's first DOM child and moves cells with
+  // CSS order, so its element (and this controller) survives activating another cell. Style and
+  // indicator changes are applied by the effects below.
   const initialRef = useRef({ chartType, indicators, indicatorConfig });
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const chart = new ChartController(el, initialRef.current);
     setController(chart);
+    registerChartController(chart);
     return () => {
+      registerChartController(null);
       chart.destroy();
       setController(null);
     };
@@ -182,6 +208,10 @@ export function TradingChart({
     let disposed = false;
     let hasMore = true;
     let loadingOlder = false;
+
+    // A new pair or interval always leaves replay mode.
+    replayRef.current = false;
+    setReplay(null);
 
     controller.setInterval(interval);
     controller.setBars([]);
@@ -228,8 +258,8 @@ export function TradingChart({
         });
     });
 
-    const stopCandles = subscribeCandles([`${EXCHANGE}:${symbol}:${interval}`], (event) => {
-      if (event.symbol !== symbol || event.timeframe !== interval) return;
+    const stopCandles = subscribeCandles([`${marketKey(symbol)}:${interval}`], (event) => {
+      if (event.symbol !== symbol || event.timeframe !== interval || replayRef.current) return;
       controller.updateBar(event.candle);
     });
 
@@ -381,6 +411,141 @@ export function TradingChart({
     [controller, interval, setInterval],
   );
 
+  // ---- Bar replay ---------------------------------------------------------------------------
+
+  const enterReplay = useCallback(() => {
+    if (!controller || !controller.hasBars()) return;
+    const bars = controller.allBars();
+    if (bars.length < 2) return;
+    fullBarsRef.current = bars;
+    const from = controller.visibleFromIndex() ?? Math.max(0, bars.length - 100);
+    const start = Math.min(bars.length - 1, Math.max(1, from));
+    replayRef.current = true;
+    replayPosRef.current = start;
+    replayStartRef.current = start;
+    controller.setBars(bars.slice(0, start));
+    setReplay({ playing: true, speed: 1, position: start, total: bars.length });
+  }, [controller]);
+
+  const exitReplay = useCallback(() => {
+    replayRef.current = false;
+    setReplay(null);
+    // Refetch so the chart catches up with everything missed while paused.
+    setHistoryAttempt((n) => n + 1);
+  }, []);
+
+  const stepReplay = useCallback(() => {
+    if (!controller || !replayRef.current) return;
+    const bars = fullBarsRef.current;
+    const i = replayPosRef.current;
+    if (i >= bars.length) {
+      setReplay((r) => (r ? { ...r, playing: false } : r));
+      return;
+    }
+    controller.updateBar(bars[i]);
+    replayPosRef.current = i + 1;
+    setReplay((r) => (r ? { ...r, position: i + 1, playing: i + 1 >= bars.length ? false : r.playing } : r));
+  }, [controller]);
+
+  const restartReplay = useCallback(() => {
+    if (!controller || !replayRef.current) return;
+    const start = replayStartRef.current;
+    replayPosRef.current = start;
+    controller.setBars(fullBarsRef.current.slice(0, start));
+    setReplay((r) => (r ? { ...r, position: start } : r));
+  }, [controller]);
+
+  useEffect(() => {
+    if (!replay?.playing) return;
+    const id = window.setInterval(stepReplay, Math.round(1000 / replay.speed));
+    return () => window.clearInterval(id);
+  }, [replay?.playing, replay?.speed, stepReplay]);
+
+  // ---- Compare symbol -------------------------------------------------------------------------
+
+  // Opening the compared pair on the chart removes the comparison.
+  useEffect(() => {
+    if (compareSymbol === symbol) setCompareSymbol(null);
+  }, [compareSymbol, symbol]);
+
+  useEffect(() => {
+    if (!controller || !compareSymbol) return;
+    const abort = new AbortController();
+    fetchCandles(compareSymbol, interval, PAGE_SIZE, undefined, abort.signal)
+      .then(({ candles }) => {
+        if (!abort.signal.aborted) controller.setCompareBars(candles);
+      })
+      .catch((err) => {
+        if (abort.signal.aborted) return;
+        console.warn("compare fetch failed", err);
+        toast({ tone: "error", title: `Couldn't load ${compareSymbol}` });
+      });
+    const stop = subscribeCandles([`${marketKey(compareSymbol)}:${interval}`], (event) => {
+      if (event.symbol === compareSymbol && event.timeframe === interval && !replayRef.current) {
+        controller.updateCompareBar(event.candle);
+      }
+    });
+    return () => {
+      abort.abort();
+      stop();
+      controller.clearCompare();
+    };
+  }, [controller, compareSymbol, interval, toast]);
+
+  // Compared pairs only line up on the percent scale; the previous scale returns afterwards.
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const scaleBeforeCompareRef = useRef<ScaleMode | null>(null);
+  const compareActive = compareSymbol !== null;
+  useEffect(() => {
+    if (!compareActive) return;
+    scaleBeforeCompareRef.current = prefsRef.current.scaleMode;
+    updatePrefs({ scaleMode: "percent" });
+    return () => updatePrefs({ scaleMode: scaleBeforeCompareRef.current ?? "normal" });
+  }, [compareActive, updatePrefs]);
+
+  // ---- Go to date -----------------------------------------------------------------------------
+
+  const goingRef = useRef(false);
+  const goToDate = useCallback(
+    async (ms: number) => {
+      if (!controller || goingRef.current) return;
+      goingRef.current = true;
+      setOlderLoading(true);
+      try {
+        let oldest = controller.oldestTime();
+        let pages = 0;
+        while (oldest !== null && ms < oldest && pages < 10) {
+          const { candles } = await fetchCandles(symbolRef.current, interval, MAX_PAGE, oldest - 1);
+          if (!candles.length) break;
+          controller.prependBars(candles);
+          const next = controller.oldestTime();
+          if (next === oldest || candles.length < MAX_PAGE) {
+            oldest = next;
+            break;
+          }
+          oldest = next;
+          pages++;
+        }
+        if (oldest !== null && ms < oldest) {
+          toast({
+            tone: "info",
+            title: "Showing the oldest loaded bars",
+            description: "Pick a larger timeframe to go further back.",
+          });
+        }
+        controller.scrollToTime(ms);
+      } catch (err) {
+        console.warn("go to date failed", err);
+        toast({ tone: "error", title: "Couldn't load history for that date" });
+      } finally {
+        goingRef.current = false;
+        setOlderLoading(false);
+      }
+    },
+    [controller, interval, toast],
+  );
+
   // Full screen covers the whole terminal, so the toolbar, panels and blotter stay usable.
   useEffect(() => {
     const onFsChange = () => setFullscreen(document.fullscreenElement !== null);
@@ -444,6 +609,7 @@ export function TradingChart({
         run: (e) => setIntervalDraft(e.key),
       },
       { id: "chart.snapshot", keys: "Alt+S", description: "Take a snapshot", group: "Chart", run: () => snapshot() },
+      { id: "chart.goto", keys: "Alt+G", description: "Go to date", group: "Chart", run: () => setGoToOpen(true) },
       { id: "chart.fullscreen", keys: "Shift+F", description: "Full screen", group: "Chart", run: () => void toggleFullscreen() },
       { id: "chart.latest", keys: "Alt+R", description: "Scroll to the latest bar", group: "Chart", run: () => controller?.scrollToLatest() },
       { id: "draw.undo", keys: "Mod+Z", description: "Undo drawing change", group: "Drawing", run: () => undo() },
@@ -483,6 +649,25 @@ export function TradingChart({
         onToggleFullscreen={() => void toggleFullscreen()}
         picker={picker}
         onPickerChange={setPicker}
+        compareSymbol={compareSymbol}
+        onCompareOpen={() => setComparePicker(true)}
+        onCompareClear={() => setCompareSymbol(null)}
+        heatmapOn={heatmapOn}
+        onToggleHeatmap={() =>
+          setHeatmapOn((on) => {
+            window.localStorage.setItem("terminal.heatmap", on ? "0" : "1");
+            return !on;
+          })
+        }
+        replayActive={replay !== null}
+        onToggleReplay={() => (replay ? exitReplay() : enterReplay())}
+        profileOn={profileOn}
+        onToggleProfile={() =>
+          setProfileOn((on) => {
+            window.localStorage.setItem("terminal.volumeProfile", on ? "0" : "1");
+            return !on;
+          })
+        }
         end={toolbarEnd}
       />
       <div className="relative flex min-h-0 flex-1">
@@ -505,9 +690,28 @@ export function TradingChart({
               onUndo={undo}
               onRedo={redo}
             />
-            <div className="relative min-h-0 min-w-0 flex-1 bg-ex-panel">
-              <div ref={containerRef} className="absolute inset-0 bg-ex-panel" />
-              <ChartLiveFeed controller={controller} interval={interval} />
+            <div
+              className={`min-h-0 min-w-0 flex-1 ${
+                multi ? `grid gap-px bg-ex-border ${GRID_CLASS[gridState.grid]}` : "flex"
+              }`}
+            >
+              <div
+                className={`relative min-h-0 min-w-0 bg-ex-panel ${
+                  multi ? "z-[1] outline outline-1 -outline-offset-1 outline-ex-accent/60" : "flex-1"
+                }`}
+                style={multi ? { order: gridState.active } : undefined}
+              >
+                <div ref={containerRef} className="absolute inset-0 bg-ex-panel" />
+              <LiquidityHeatmap controller={controller} symbol={symbol} enabled={heatmapOn} />
+              <VolumeProfile controller={controller} enabled={profileOn} />
+              <ChartLiveFeed controller={controller} interval={interval} paused={replay !== null} />
+              <VolumeSplitFeed
+                controller={controller}
+                symbol={symbol}
+                interval={interval}
+                active={indicators.includes("VOL")}
+                paused={replay !== null}
+              />
               <ChartOverlays controller={controller} />
               <ChartLegend
                 controller={controller}
@@ -585,10 +789,37 @@ export function TradingChart({
               {intervalDraft !== null && (
                 <IntervalPrompt initial={intervalDraft} onApply={applyInterval} onClose={() => setIntervalDraft(null)} />
               )}
+              {replay && (
+                <ReplayBar
+                  playing={replay.playing}
+                  speed={replay.speed}
+                  position={replay.position}
+                  total={replay.total}
+                  onPlayPause={() => setReplay((r) => (r ? { ...r, playing: !r.playing } : r))}
+                  onStep={stepReplay}
+                  onSpeed={(speed) => setReplay((r) => (r ? { ...r, speed } : r))}
+                  onRestart={restartReplay}
+                  onExit={exitReplay}
+                />
+              )}
+              </div>
+              {multi &&
+                gridState.cells.slice(0, cellCount).map((cell, i) =>
+                  i === gridState.active ? null : (
+                    <GridChart
+                      key={`cell-${i}`}
+                      symbol={cell.symbol}
+                      interval={cell.interval}
+                      order={i}
+                      onActivate={() => setActiveCell(i)}
+                    />
+                  ),
+                )}
             </div>
           </div>
           <ChartFooter
             onRange={onRange}
+            onGoToDate={() => setGoToOpen(true)}
             scaleMode={prefs.scaleMode}
             onScaleModeChange={(scaleMode) => updatePrefs({ scaleMode })}
             autoScale={prefs.autoScale}
@@ -605,6 +836,12 @@ export function TradingChart({
         onSave={setIndicatorConfig}
         onClose={() => setSettingsFor(null)}
       />
+      <GoToDateDialog open={goToOpen} onClose={() => setGoToOpen(false)} onGo={(ms) => void goToDate(ms)} />
+      <MarketPicker
+        open={comparePicker}
+        onClose={() => setComparePicker(false)}
+        onPick={(picked) => setCompareSymbol(picked === symbol ? null : picked)}
+      />
     </div>
   );
 }
@@ -617,10 +854,11 @@ function Spinner() {
  * Between candle updates, moves the forming bar with the streamed last price, rolling over at each
  * period boundary. Volume comes from the candle stream; the ticker carries no size.
  */
-function ChartLiveFeed({ controller, interval }: { controller: ChartController | null; interval: Interval }) {
+function ChartLiveFeed({ controller, interval, paused = false }: { controller: ChartController | null; interval: Interval; paused?: boolean }) {
   const { symbol } = useTradingStore();
   const { ticker } = useQuote();
   useEffect(() => {
+    if (paused) return;
     const last = ticker.last;
     const current = controller?.lastBar();
     if (!controller || !current || !(last > 0) || ticker.symbol !== symbol) return;
@@ -632,6 +870,49 @@ function ChartLiveFeed({ controller, interval }: { controller: ChartController |
         : { ...current, close: last, high: Math.max(current.high, last), low: Math.min(current.low, last) },
     );
   }, [controller, ticker.last, ticker.symbol, symbol, interval]);
+  return null;
+}
+
+/**
+ * Splits each live volume bar into bought (green) and sold (red) from the trade stream: each
+ * print's quantity lands in its bar's bucket on the aggressor's side. Binance serves no past
+ * aggressor data, so the split starts with the bars formed while the chart is open.
+ */
+function VolumeSplitFeed({
+  controller,
+  symbol,
+  interval,
+  active,
+  paused = false,
+}: {
+  controller: ChartController | null;
+  symbol: string;
+  interval: Interval;
+  /** Only while the volume indicator is shown. */
+  active: boolean;
+  paused?: boolean;
+}) {
+  useEffect(() => {
+    if (!controller || !active || paused) return;
+    const span = intervalMs(interval);
+    if (span === null) return;
+    const totals = new Map<number, { buy: number; sell: number }>();
+    const unsubscribe = subscribeTrades([marketKey(symbol)], (trade) => {
+      if (trade.symbol !== symbol) return;
+      const bucket = Math.floor(trade.time / span) * span;
+      const entry = totals.get(bucket) ?? { buy: 0, sell: 0 };
+      // Buyer-maker means the print hit the bid: an aggressive sell.
+      if (trade.isBuyerMaker) entry.sell += trade.quantity;
+      else entry.buy += trade.quantity;
+      totals.set(bucket, entry);
+      if (totals.size > 500) totals.delete(totals.keys().next().value as number);
+      controller.setTradeVolume(bucket, entry.buy, entry.sell);
+    });
+    return () => {
+      unsubscribe();
+      controller.clearTradeVolume();
+    };
+  }, [controller, symbol, interval, active, paused]);
   return null;
 }
 

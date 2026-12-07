@@ -30,8 +30,19 @@ export function loadDrawings(symbol: string): Drawing[] {
     }));
 }
 
+const saveListeners = new Set<() => void>();
+
 export function saveDrawings(symbol: string, drawings: Drawing[]) {
   window.localStorage.setItem(drawingsKey(symbol), JSON.stringify(drawings));
+  saveListeners.forEach((l) => l());
+}
+
+/** Fires whenever any pair's drawings are saved (the objects panel re-reads its list). */
+export function onDrawingsSaved(listener: () => void) {
+  saveListeners.add(listener);
+  return () => {
+    saveListeners.delete(listener);
+  };
 }
 
 export const newDrawingId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

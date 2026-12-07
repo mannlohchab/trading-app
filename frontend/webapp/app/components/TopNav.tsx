@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { displayName, useAuth } from "../lib/auth";
 import { formatUsd } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
+import { NotificationsBell } from "./NotificationsBell";
 import { useDismiss } from "./ui/dismiss";
 import { Kbd } from "./ui/Icon";
 import { Menu, MenuItem, MenuSeparator } from "./ui/Menu";
@@ -38,6 +39,7 @@ export function ToolbarSession({
         {account ? formatUsd(account.available, 2) : accountStatus === "loading" ? <Skeleton className="h-3 w-20" /> : "—"}
         <span className="font-sans text-micro">USDT</span>
       </span>
+      <NotificationsBell />
       <button
         type="button"
         aria-pressed={orderOpen}
