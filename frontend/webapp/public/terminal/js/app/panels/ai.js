@@ -23,18 +23,17 @@ export default {
   mount(el, app) {
     el.classList.add('ai-root');
     const head = h('div', { class: 'ai-head' });
-    let last = null;   // last run {keys,label}, re-run when the symbol or chart changes
-    const q = h('input', { class: 'input ai-q', placeholder: 'Ask about this chart: "support levels", "RSI divergence?"', onkeydown: (e) => { if (e.key === 'Enter') ask(); } });
-    const out = h('div', { class: 'ai-out' });
-    const chips = h('div', { class: 'ai-chips' }, Object.entries(ANALYZERS).map(([k, a]) => h('button', { class: 'chip ai-chip', text: a.label, onclick: () => runKeys([k], a.label) })));
-    el.append(
-      head,
-      h('div', { class: 'row ai-ask' }, q, h('button', { class: 'btn primary sm', text: 'Ask', onclick: () => ask() })),
-      h('div', { class: 'ai-sec', text: 'Quick analysis' }),
-      chips,
-      h('div', { class: 'ai-note', title: 'No AI language model is called. Answers are fixed-rule calculations on the bars loaded on the active chart. Nothing here is investment advice and nothing is guaranteed.' }, h('span', { text: 'Rule-based maths on the loaded bars, not an AI model and not advice.' })),
-      out,
-    );
+    const out = h('div', { class: 'ai-thread' });
+    let busy = false;
+    const grow = () => { q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight, 120) + 'px'; };
+    const q = h('textarea', { class: 'ai-q', rows: 1, placeholder: 'Ask about this chart…', oninput: grow, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } } });
+    const sendBtn = h('button', { class: 'ai-send', title: 'Send (Enter)', html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>', onclick: () => ask() });
+    const chips = h('div', { class: 'ai-chips' }, Object.entries(ANALYZERS).map(([k, a]) => h('button', { class: 'ai-chip', text: a.label, onclick: () => runKeys([k], a.label) })));
+    const composer = h('div', { class: 'ai-composer' }, chips,
+      h('div', { class: 'ai-box' }, q, sendBtn),
+      h('div', { class: 'ai-foot', title: 'No AI language model is called. Answers are fixed-rule calculations on the bars loaded on the active chart. Nothing here is investment advice and nothing is guaranteed.', text: 'Rule-based maths on the loaded bars. Not an AI model, not advice.' }));
+    el.append(head, out, composer);
+    const scroll = () => requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
 
     const cell = () => app.active();
     const barsOf = (c) => (c?.feed?.bars?.time?.length ? toF64Bars(c.feed.bars) : null);
@@ -43,7 +42,7 @@ export default {
     function renderHead() {
       const c = cell();
       const n = c?.feed?.bars?.time?.length || 0;
-      head.replaceChildren(...(c ? [h('b', { class: 'ai-sym', text: c.ins?.display || c.ins?.symbol || '' }), h('span', { class: 'ai-pill', text: c.tf }), h('span', { class: 'muted', text: `${n} bars` }), h('span', { style: 'flex:1' }), h('button', { class: 'ai-mini', title: 'Re-run on the latest bars', text: 'Refresh', onclick: () => last && runKeys(last.keys, last.label) })] : [h('span', { class: 'muted', text: 'No active chart' })]));
+      head.replaceChildren(...(c ? [h('b', { class: 'ai-sym', text: c.ins?.display || c.ins?.symbol || '' }), h('span', { class: 'ai-pill', text: c.tf }), h('span', { class: 'muted', text: `${n} bars` }), h('span', { style: 'flex:1' }), h('button', { class: 'ai-mini', title: 'Start a new chat', text: 'New chat', onclick: () => newChat() })] : [h('span', { class: 'muted', text: 'No active chart' })]));
     }
 
     const biasCls = (b) => /bull|up/i.test(b) ? 'up' : /bear|down/i.test(b) ? 'down' : 'flat';
@@ -60,19 +59,38 @@ export default {
 
     function ask() {
       const text = q.value.trim();
-      if (!text) return;
+      if (!text || busy) return;
+      q.value = ''; grow();
       runKeys(routeQuestion(text), text);
     }
 
+    const userMsg = (t) => h('div', { class: 'ai-msg user' }, h('div', { class: 'ai-bubble', text: t }));
+    function welcome() {
+      const c = cell();
+      out.append(h('div', { class: 'ai-msg bot' },
+        h('div', { class: 'ai-bubble bot-text' }, h('b', { text: 'Chart assistant' }), h('div', { text: `I run objective calculations on the ${c ? (c.ins?.display || '') + ' ' + c.tf : 'active'} chart: trend, levels, divergence, breakouts, patterns and more. Pick a topic below or just ask.` })),
+        h('div', { class: 'ai-suggest' }, ['What is the trend?', 'Support and resistance levels', 'Any RSI divergence?', 'Market structure'].map((t) => h('button', { class: 'ai-sg', text: t, onclick: () => { q.value = t; ask(); } })))));
+    }
+    function newChat() { last = null; out.replaceChildren(); welcome(); renderHead(); }
+
     async function runKeys(keys, label) {
+      if (busy) return;
+      busy = true; sendBtn.disabled = true;
       renderHead();
       last = { keys, label };
-      const c = cell(), b = barsOf(c);
-      put(out, h('div', { class: 'ai-asked' }, h('span', { class: 'ai-q-text', text: label }), h('button', { class: 'ai-mini', text: 'Clear', onclick: () => { last = null; out.replaceChildren(); showEmpty(); } })));
-      if (!b) { out.append(na('Chart data', 'no bars are loaded on the active chart.')); return; }
-      for (const k of keys) {
-        try { out.append(await analyzers[k](c, b, label)); } catch (e) { out.append(na(ANALYZERS[k]?.label || k, e.message || String(e))); }
-      }
+      out.querySelector('.ai-suggest')?.remove();
+      out.append(userMsg(label));
+      const bot = h('div', { class: 'ai-msg bot' }, h('div', { class: 'ai-typing' }, h('i'), h('i'), h('i')));
+      out.append(bot); scroll();
+      try {
+        const c = cell(), b = barsOf(c);
+        if (!b) { bot.replaceChildren(na('Chart data', 'no bars are loaded on the active chart.')); return; }
+        const nodes = [h('div', { class: 'ai-lead', text: `${c.ins?.display || ''} · ${c.tf} — ${keys.map((k) => ANALYZERS[k]?.label || k).join(', ')}` })];
+        for (const k of keys) {
+          try { nodes.push(await analyzers[k](c, b, label)); } catch (e) { nodes.push(na(ANALYZERS[k]?.label || k, e.message || String(e))); }
+        }
+        bot.replaceChildren(...nodes);
+      } finally { busy = false; sendBtn.disabled = false; scroll(); }
     }
 
     // ---------------------------------------------------------------- analyzers -> DOM
@@ -195,12 +213,11 @@ export default {
       app.toast(`${lines.length} trendline(s) drawn`, 'ok');
     }
 
-    function showEmpty() { if (!out.childElementCount) out.append(h('div', { class: 'ai-empty muted', text: 'Pick a quick analysis above or type a question. Results appear here.' })); }
-    const refresh = () => { renderHead(); if (last && barsOf(cell())) runKeys(last.keys, last.label); };
-    const offs = [app.on?.('symbol', refresh), app.on?.('active', refresh)].filter(Boolean);
+    const onSwitch = () => { renderHead(); const c = cell(); if (c && out.childElementCount) out.append(h('div', { class: 'ai-divider', text: `Now viewing ${c.ins?.display || ''} · ${c.tf}` })); scroll(); };
+    const offs = [app.on?.('symbol', onSwitch), app.on?.('active', onSwitch)].filter(Boolean);
     renderHead();
     return {
-      show() { renderHead(); if (!out.childElementCount && barsOf(cell())) runKeys(['trend', 'sr'], 'Overview'); else showEmpty(); },
+      show() { renderHead(); if (!out.childElementCount) welcome(); scroll(); q.focus(); },
       hide() {},
       destroy() { offs.forEach((f) => f()); },
     };
