@@ -14,7 +14,7 @@ import { ConsoleSmsSender, createIdentityModule, type SmsSender } from './module
 import { binanceAdapters, createMarketModule, dhanAdapters, fastForexAdapters, tradingViewAdapters, trueDataAdapters } from './modules/market';
 import { createCommunityModule, marketInstrumentResolver } from './modules/community';
 import { createCalendarModule } from './modules/calendar';
-import { betterAuthAccount, createMwsCompatModule } from './modules/mws-compat';
+import { betterAuthAccount, createTerminalModule } from './modules/terminal';
 import { createNewsModule, newsSourcesFromConfig } from './modules/news';
 import { createPaperTradingModule } from './modules/paper-trading';
 import { createPortfolioModule, marketPriceSource } from './modules/portfolio';
@@ -146,13 +146,13 @@ export function composeModules() {
     instruments: marketInstrumentResolver(market.service),
     publicBaseUrl: config.auth.baseUrl,
   });
-  const mwsCompat = createMwsCompatModule({
+  const terminal = createTerminalModule({
     db,
     requireActiveUser: identity.requireActiveUser,
     market: { service: market.service, hub: market.hub },
     account: betterAuthAccount(identity.auth),
   });
-  return { identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, mwsCompat };
+  return { identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal };
 }
 
 /** Starts the job runner after proving the sandbox isolates. Returns a stop function. */

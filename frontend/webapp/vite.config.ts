@@ -6,27 +6,33 @@ import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from "vite";
 // same-origin and the Better Auth session cookie just works. Run `bun run dev` in
 // ../../elysia-backend (port 4001), then `bun run dev` here.
 // Point at another backend with API_PROXY_TARGET, e.g. the staging server.
-// The vendored MWS Charts app (public/mws) calls /api/v1/mws/… and streams over /api/v1/mws/ws;
+// The terminal (public/terminal) calls /api/v1/terminal/… and streams over /api/v1/terminal/ws;
 // both are covered by the "/api" prefix below (Vite matches proxy contexts by prefix and the
 // shared `ws: true` applies to upgrades), so they reach the backend unchanged.
-// Its own files need no proxy: Vite serves public/mws/*, and `mwsStaticIndex` below turns the
-// directory URL /mws/ into /mws/index.html (nginx does the same in production).
+// Its own files live in public/terminal but are served from the site root; `terminalAtRoot`
+// below does that in dev and nginx does the same in production.
 
-/** Serves the vendored MWS Charts app at /mws/ in dev: Vite only matches public files by
- * exact path, so the bare directory URL would otherwise fall through to the SPA's 404. */
-const mwsStaticIndex: Plugin = {
-  name: "mws-static-index",
+/** Top-level folders of the terminal (public/terminal). Keep in sync with nginx/default.conf.template. */
+const TERMINAL_DIRS = /^\/(css|js|img|data)\//;
+
+/** Dev: serves public/terminal from the site root, as nginx does in production. `/` is the terminal's
+ * index.html; /css, /js, /img and /data map into public/terminal; /terminal/* itself is not a URL. */
+const terminalAtRoot: Plugin = {
+  name: "terminal-at-root",
   apply: "serve",
   configureServer(server) {
     server.middlewares.use((req, res, next) => {
-      const [pathname, query = ""] = (req.url ?? "").split("?");
-      if (pathname === "/mws") {
-        res.statusCode = 301;
-        res.setHeader("Location", `/mws/${query ? `?${query}` : ""}`);
-        res.end();
+      const url = req.url ?? "/";
+      const q = url.indexOf("?");
+      const pathname = q === -1 ? url : url.slice(0, q);
+      const search = q === -1 ? "" : url.slice(q);
+      if (pathname === "/terminal" || pathname.startsWith("/terminal/")) {
+        res.statusCode = 404;
+        res.end("Not found");
         return;
       }
-      if (pathname === "/mws/") req.url = `/mws/index.html${query ? `?${query}` : ""}`;
+      if (pathname === "/") req.url = `/terminal/index.html${search}`;
+      else if (TERMINAL_DIRS.test(pathname)) req.url = `/terminal${url}`;
       next();
     });
   },
@@ -58,7 +64,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [mwsStaticIndex, tailwindcss(), reactRouter()],
+    plugins: [terminalAtRoot, tailwindcss(), reactRouter()],
     resolve: {
       tsconfigPaths: true,
     },

@@ -1,4 +1,4 @@
-// Better Auth session state for the terminal. Account lifecycle on the backend:
+// Better Auth session state for the sign-in pages. Account lifecycle on the backend:
 // sign-up → phone OTP → ACTIVE (see elysia-backend identity module). Logic from app/src/store/auth.ts.
 import {
   createContext,
@@ -11,8 +11,6 @@ import {
 } from "react";
 import { authClient } from "./api/authClient";
 import { ApiError, setAuthProblemHandler } from "./api/client";
-import { resetPaperAccount } from "./api/paper";
-import { closeMarketSocket } from "./api/socket";
 
 export { humanizeApiError } from "./api/client";
 
@@ -63,10 +61,6 @@ function unwrap<T>(result: { data: T | null; error: { status: number; message?: 
     throw new ApiError(result.error.status, result.error.message || "Request failed", result.error.code);
   }
   return result.data as T;
-}
-
-export function displayName(user: Pick<AuthUser, "name" | "email">) {
-  return user.name || user.email.split("@")[0];
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -128,8 +122,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authClient.signOut();
     } finally {
-      closeMarketSocket();
-      resetPaperAccount();
       setUser(null);
     }
   }, []);

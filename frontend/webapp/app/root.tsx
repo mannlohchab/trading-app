@@ -58,7 +58,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-ex-bg px-4">
       <div className="w-full max-w-lg rounded-md border border-ex-border bg-ex-panel p-6 shadow-xl shadow-black/60">
-        <p className="text-micro font-semibold uppercase tracking-wide text-ex-muted">ZRS terminal</p>
+        <p className="text-micro font-semibold uppercase tracking-wide text-ex-muted">TradingGurukul</p>
         <h1 className="mt-1 text-price font-semibold text-ex-text">{message}</h1>
         <p className="mt-2 text-body text-ex-muted">{details}</p>
         <div className="mt-5 flex gap-2">

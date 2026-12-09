@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import type { Route } from "./+types/verify-phone";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit } from "../components/AuthShell";
+import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal } from "../components/AuthShell";
 import { humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: "Verify phone — ZRS Exchange" }];
+  return [{ title: "Verify phone — TradingGurukul" }];
 }
 
 /** E.164 without spaces, e.g. +919876543210. */
@@ -21,7 +21,7 @@ export default function VerifyPhonePage() {
 
   if (!ready) return <AuthLoading />;
   if (!user) return <Navigate to="/login" replace />;
-  if (user.status !== "PENDING_PHONE_VERIFICATION") return <Navigate to="/" replace />;
+  if (user.status !== "PENDING_PHONE_VERIFICATION") return <EnterTerminal />;
 
   const onSend = async () => {
     const number = normalizePhone(phone);

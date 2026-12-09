@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router";
 import type { Route } from "./+types/login";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit } from "../components/AuthShell";
+import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal } from "../components/AuthShell";
 import { authRedirect, humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
   return [
-    { title: "Log In — ZRS Exchange" },
-    { name: "description", content: "Log in to the ZRS paper trading terminal" },
+    { title: "Log In — TradingGurukul" },
+    { name: "description", content: "Log in to TradingGurukul" },
   ];
 }
 
@@ -20,7 +20,8 @@ export default function LoginPage() {
 
   if (!ready) return <AuthLoading />;
   if (user && (user.status === "ACTIVE" || user.status === "PENDING_PHONE_VERIFICATION")) {
-    return <Navigate to={authRedirect(user) ?? "/"} replace />;
+    const to = authRedirect(user);
+    return to ? <Navigate to={to} replace /> : <EnterTerminal />;
   }
 
   const onSubmit = async (e: FormEvent) => {
@@ -42,7 +43,7 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      subtitle="Log in to the paper trading terminal"
+      subtitle="Log in to TradingGurukul"
       footer={
         <>
           No account?{" "}

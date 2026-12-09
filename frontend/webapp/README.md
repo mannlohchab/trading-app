@@ -1,50 +1,44 @@
-# ZRS paper trading terminal (`frontend/webapp`)
+# TradingGurukul web app (`frontend/webapp`)
 
-A desktop trading terminal for the TradingGurukul backend ([`../../elysia-backend`](../../elysia-backend)). It shows a live Binance chart, lets you place market, limit and stop **paper** orders, and lists your positions, open orders, fills and order history. Beyond crypto, the symbol search also lists **forex pairs** and **NSE Indian stocks** (served by the backend's TradingView data gateway): symbols stay bare strings and `exchangeOf()` in `app/lib/api/market.ts` remembers each one's exchange for REST calls and stream topics. Those markets stream quotes and candles; they have no order book, trade tape or depth heatmap (crypto only).
+The web client for the TradingGurukul backend ([`../../elysia-backend`](../../elysia-backend)). It has two parts that share one origin and one login:
 
-Beyond the chart and the order ticket, the right rail opens a **watchlist** (starred and recent pairs with live prices), a live **order book with time & sales**, **price alerts** (fired client-side from the stream; a toast plus the toolbar bell's notification list, which also collects order fills), a **flow radar** (large prints from the trade stream across the top pairs, with a size threshold and buy/sell pressure bar), an **objects & data window** (the bar and indicator values under the cursor, and the pair's drawings with per-object delete), a **trade journal** (every fill with a note box saved in the browser), and the backend's **community feed** (post, like, filter by the pair on screen). The chart adds **bar replay** (play/pause/step/speed over loaded history), **compare** (a second pair as a line on the percent scale), **go to date** (Alt+G, pages history back as needed), a **liquidity heatmap** that paints streamed order-book depth behind the price and projects the current book to the right edge, and a **volume profile** (volume by price over the visible bars, split by candle direction, with the point of control marked). While the volume indicator is on, the live trade stream also splits each new bar's volume into bought (green) and sold (red). The blotter has a **screener** tab: top USDT pairs, sortable by price, 24h change and volume. The toolbar's layout picker splits the screen into **multi-chart grids** (1, 2, 4, 6 or 8 charts), each cell with its own pair and timeframe; clicking a cell makes it the active chart (the one the toolbar, drawings and keyboard act on), and a grid plus its pairs can be saved as a **named layout** (`app/lib/chart-grid.ts`).
+| Part | What it is | Where it lives |
+|---|---|---|
+| **Terminal** | The charting and trading terminal. Plain JavaScript (native ES modules, no build step), served as static files at the site root. | `public/terminal/` |
+| **Sign-in pages** | `/login`, `/signup` and `/verify-phone` (phone OTP). A small React Router 8 app in SPA mode (`ssr: false`) with Tailwind 4 and Better Auth's React client. | `app/` |
 
-The mobile app's web build (`app/`, `expo start --web`) is still the full-product web client: AI, backtests, news, community and calendar. This terminal covers trading only.
+The mobile app (`../../app`) is a separate client of the same backend.
 
-**Stack:** React Router 8 in SPA mode (`ssr: false`), Tailwind 4, [TradingView Lightweight Charts](https://tradingview.github.io/lightweight-charts/) 5 and Better Auth's React client.
+## URLs
 
-## Chart
-
-Lightweight Charts only draws series. The terminal adds the rest in `app/components/chart/`:
-
-| File | What it does |
+| URL | Served from |
 |---|---|
-| `TradingChart.tsx` | Loads 500 bars from `/market/candles` and pages further back as you scroll left (by `endTime`). Live bars come from the WebSocket's `candles:` topic; between candle updates, the streamed last price moves the forming bar. Shows loading and error states (with Retry), registers the chart's keyboard shortcuts, and keeps undo history for drawings. The parts that change on every tick (`ChartLiveFeed`, `ChartOverlays` with live P&L on position lines, the legend) are child components, so the chart itself doesn't re-render with the price. |
-| `chart-controller.ts` | Everything imperative about the chart: the price series in the chosen style (candles, hollow, bars, line, area), indicator series and their panes, price lines, markers, snapshots and local-time axis labels. |
-| `indicators.ts`, `IndicatorSettings.tsx` | Volume, MA, EMA, Bollinger Bands, RSI and MACD computed in the browser; periods and colours are editable and saved. |
-| `drawings.ts`, `drawing-store.ts`, `drawing-history.ts` | 17 drawing tools painted as a series primitive, saved per pair, with undo/redo. |
-| `ChartToolbar.tsx`, `ChartChrome.tsx`, `ChartLegend.tsx` | Toolbar (symbol, intervals, style, indicators, snapshot, full screen), the drawing rail, the footer (ranges, clock, scale) and the OHLC legend with bid/ask buttons. |
+| `/` | `public/terminal/index.html` |
+| `/css/*`, `/js/*`, `/img/*`, `/data/*` | the same paths under `public/terminal/` (404 if missing) |
+| `/terminal`, `/terminal/*` | 404: the storage folder is not a URL |
+| `/login`, `/signup`, `/verify-phone` and any other path | the React shell (`build/client/index.html`), which routes client-side; unknown paths show its "page not found" |
+| `/assets/*` | hashed React build assets |
+| `/api/*`, `/health` | proxied to the backend (including WebSockets) |
 
-Chart style, indicators, scale mode, magnet and drawing visibility are saved in `localStorage`. Lightweight Charts' Apache 2.0 licence requires crediting TradingView, which the TradingView logo in the chart's corner does (`layout.attributionLogo`, on by default), so leave it on.
+The terminal's folder list (`css`, `js`, `img`, `data`) is defined twice and must stay in sync: `TERMINAL_DIRS` in [`vite.config.ts`](vite.config.ts) (development) and the `location` rules in [`nginx/default.conf.template`](nginx/default.conf.template) (production). A new top-level terminal folder has to be added to both.
 
-## UI building blocks
+The build copies `public/` into `build/client/`, so the production image contains `build/client/terminal/…` and nginx serves it from the root with the same rewrite as Vite.
 
-- **Tokens:** one palette (`--color-ex-*`), type scale and z-index scale in `app/app.css`. The chart canvas reads the same tokens (`chart-theme.ts`), so don't hardcode colours in components.
-- **Primitives** in `app/components/ui/`: `IconButton` (with tooltip and shortcut), `Menu`, `Tabs`, `Modal`, `Toast`, `Skeleton`/`EmptyState`, `Splitter`, `Button`. `dismiss.ts` gives menus and dialogs Escape/click-outside handling as a stack, so Escape closes only the top one.
-- **Shortcuts** live in `app/lib/shortcuts.ts`; press `?` in the terminal for the list.
-- **Layout** (open panels, their sizes, blotter tab) is one `terminal.layout` object (`app/lib/layout.ts`). Below 1440 px one side panel shows at a time; panels always dock beside the chart (no slide-over).
+## Sign-in hand-off
+
+The terminal and the sign-in pages use the same Better Auth session cookie (same origin, no CORS).
+
+- A signed-out visitor to `/` is sent to `/login` (`public/terminal/js/app/main.js`, `boot()`). Anyone whose account is not `ACTIVE` also counts as signed out for the terminal, so a user who still has to verify their phone ends up at `/verify-phone` via `/login`.
+- After signing in, signing up or verifying, the React pages call `EnterTerminal` (`app/components/AuthShell.tsx`), which does a full page load to `/` because the terminal is outside the router. It stops after 3 hops in 10 seconds and shows a message instead of looping.
+- Signing out from the terminal's menu ends the shared session.
 
 ## How it talks to the backend
 
-Every request is **same-origin**. The browser calls relative `/api/v1/...` paths and opens `ws(s)://<host>/api/v1/market/stream`.
+Every request is **same-origin**: the browser calls relative `/api/v1/...` paths.
 
-- **In development**, the Vite dev server proxies `/api` (including the WebSocket) and `/health` to the backend.
-- **In production**, nginx in this image does the same.
-
-The Better Auth session cookie therefore needs no CORS setup or third-party cookies.
-
-| Area | Backend endpoints | Code |
-|---|---|---|
-| Auth: email/password, then phone OTP | `/api/v1/auth/*` (`sign-in/email`, `sign-up/email`, `get-session`, `phone-number/send-otp`, `phone-number/verify`, `sign-out`) | `app/lib/auth.tsx`, `app/lib/api/authClient.ts` |
-| Market data | `GET /api/v1/market/{tickers,symbols,candles}`, WS `/api/v1/market/stream` (`ticker:`, `candles:`, `depth:` and `trades:` topics) | `app/lib/api/market.ts`, `app/lib/api/socket.ts` |
-| Paper trading | `/api/v1/paper/accounts`, `…/portfolio`, `/orders`, `/orders/:id/cancel`, `/positions/:id/close` | `app/lib/api/paper.ts` |
-
-New accounts land on `/verify-phone` and can trade once the backend marks them `ACTIVE`. The first visit creates a paper account named "Main" with 100,000 USDT. Sells are reduce-only (spot style, no shorting), the same as in the mobile app.
+- The terminal uses `/api/v1/terminal/*` and the WebSocket `/api/v1/terminal/ws` (backend module `elysia-backend/src/modules/terminal`).
+- The sign-in pages use `/api/v1/auth/*` (`sign-in/email`, `sign-up/email`, `get-session`, `phone-number/send-otp`, `phone-number/verify`, `sign-out`).
+- In development, the Vite dev server proxies `/api` (including the WebSocket) and `/health` to the backend. In production, nginx in this image does the same.
 
 ## Development
 
@@ -71,21 +65,26 @@ Other scripts:
 
 ```bash
 bun run typecheck
-bun test tests       # unit tests for layout, shortcuts, undo history
-bun run build        # → build/client (static SPA)
+bun run build        # → build/client (static files: React shell + terminal)
 ```
 
 > Run `build` with `bun run`, which uses Node. React Router's SPA prerender fails under Bun's own runtime (`bun --bun`). The CLI may warn that the Node version is older than it wants; on Node 22.14 the build still works.
 
+Terminal panels follow the contract in [`docs/panel-contract.md`](docs/panel-contract.md).
+
 ## Production (Docker)
 
-The image builds the SPA and serves it with nginx. nginx also reverse-proxies `/api` (with WebSocket upgrades) and `/health` to `BACKEND_URL`.
+The image builds the app and serves it with nginx. nginx also reverse-proxies `/api` (with WebSocket upgrades) and `/health` to `BACKEND_URL`.
 
 ```bash
-docker build -t zrs-webapp .
-docker run -p 8080:80 -e BACKEND_URL=http://backend:4001 zrs-webapp
+docker build -t tradinggurukul-webapp .
+docker run -p 8080:80 -e BACKEND_URL=http://backend:4001 tradinggurukul-webapp
 ```
 
 - `BACKEND_URL` is the backend's address **without a path**. Prefer its internal Docker-network address over its public domain: going back out through the public proxy would make every user appear to come from this server's IP.
 - Add this site's public origin, e.g. `https://trade.example.com`, to the backend's `AUTH_TRUSTED_ORIGINS`.
 - nginx forwards exactly one `X-Forwarded-For` entry: the client IP it resolved, trusting private-network proxies such as Traefik. Set `TRUSTED_PROXY_IP_HEADER=x-forwarded-for` on the backend so its per-IP rate limits see real clients.
+
+## Third-party code
+
+The terminal began as a vendored third-party application; its original licence and provenance are recorded in [`../../docs/third-party/terminal-frontend/`](../../docs/third-party/terminal-frontend/), outside the published site.

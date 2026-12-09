@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router";
 import type { Route } from "./+types/signup";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit } from "../components/AuthShell";
+import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal } from "../components/AuthShell";
 import { authRedirect, humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
   return [
-    { title: "Sign Up — ZRS Exchange" },
-    { name: "description", content: "Create a ZRS paper trading account" },
+    { title: "Sign Up — TradingGurukul" },
+    { name: "description", content: "Create a TradingGurukul account" },
   ];
 }
 
@@ -21,7 +21,10 @@ export default function SignupPage() {
 
   if (!ready) return <AuthLoading />;
   // Sign-up signs the user in; new accounts go on to verify a phone number.
-  if (user) return <Navigate to={authRedirect(user) ?? "/"} replace />;
+  if (user) {
+    const to = authRedirect(user);
+    return to ? <Navigate to={to} replace /> : <EnterTerminal />;
+  }
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
