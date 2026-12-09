@@ -6,7 +6,7 @@ import { DHAN_SEGMENT, DHAN_SEGMENT_CODE, FOREX, type DhanContract, type DhanCon
 import { FEED_REQUEST, feedRequests, parseFeedMessage, type DhanPacket } from './dhan-feed-parser';
 import { tokenExpiry, type DhanCredentials } from './dhan-http';
 import { makeTicker, price } from './dhan-rest.provider';
-import { bucketStart, nextBucketStart } from './dhan-time';
+import { bucketStart, nextBucketStart } from '../ist-time';
 
 /** The subset of the WebSocket API the feed uses (lets tests supply a fake). */
 export type DhanSocket = {

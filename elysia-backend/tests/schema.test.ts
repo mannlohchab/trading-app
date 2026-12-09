@@ -14,9 +14,9 @@ async function violation(promise: Promise<unknown>) {
 }
 
 describe('migrations', () => {
-  test('seed the Binance and forex exchanges', async () => {
+  test('seed the Binance, forex and NSE exchanges', async () => {
     const rows = await t.db.select().from(exchanges);
-    expect(rows.map(r => [r.code, r.exchangeType]).sort()).toEqual([['BINANCE', 'CRYPTO'], ['FOREX', 'FOREX']]);
+    expect(rows.map(r => [r.code, r.exchangeType]).sort()).toEqual([['BINANCE', 'CRYPTO'], ['FOREX', 'FOREX'], ['NSE', 'STOCKS']]);
   });
 });
 

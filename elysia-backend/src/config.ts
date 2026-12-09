@@ -46,6 +46,17 @@ const dhanConfig = (() => {
   return { clientId, accessToken };
 })();
 
+/** TrueData market data for NSE: the login TrueData issues covers both the live feed and history. */
+const trueDataConfig = (() => {
+  const user = env.TRUEDATA_USER?.trim();
+  const password = env.TRUEDATA_PASSWORD?.trim();
+  if (!user && !password) return undefined;
+  if (!user || !password) throw new Error('TRUEDATA_USER and TRUEDATA_PASSWORD must both be set (or both left empty)');
+  const port = Number(env.TRUEDATA_PORT?.trim() || 8082);
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error('TRUEDATA_PORT must be a port number');
+  return { user, password, port, url: env.TRUEDATA_FEED_URL?.trim() || undefined };
+})();
+
 const port = Number(env.PORT ?? 4001);
 const authSecret = required('BETTER_AUTH_SECRET', 'dev-only-better-auth-secret-change-me-0123456789');
 if (isProduction && authSecret.length < 32) throw new Error('BETTER_AUTH_SECRET must be at least 32 characters');
@@ -189,8 +200,10 @@ export const config = {
   market: {
     /** Forex (NSE currency futures) is served only when a Dhan access token is configured. */
     dhan: dhanConfig,
+    /** NSE equities and indices come from TrueData when its login is configured (the gateway otherwise). */
+    trueData: trueDataConfig,
     /**
-     * TradingView data gateway for NSE equities and spot forex. The key is hardcoded at the
+     * TradingView data gateway for NSE equities (without TrueData) and spot forex (without Dhan). The key is hardcoded at the
      * owner's request (TRADINGVIEW_API_KEY in .env overrides it); set it to an empty string to
      * turn the gateway off.
      */

@@ -1,5 +1,6 @@
 // Market module: instrument catalog, tickers, candles and live data. Crypto from Binance, forex
-// (NSE currency futures) from Dhan. Other sources are added by registering more adapters.
+// (NSE currency futures) from Dhan, NSE equities and indices from TrueData (or the TradingView
+// gateway without TrueData credentials). Other sources are added by registering more adapters.
 import type { AppDatabase } from '../../db/types';
 import type { UserGuard } from '../identity';
 import { InstrumentCatalogService } from './application/instrument-catalog.service';
@@ -19,6 +20,9 @@ import { FOREX_EXCHANGE, FOREX_LISTINGS, NSE_EXCHANGE, NSE_LISTINGS } from './in
 import { TradingViewHttp, type TradingViewCredentials } from './infrastructure/tradingview/tradingview-http';
 import { TradingViewLiveFeed } from './infrastructure/tradingview/tradingview-live-feed';
 import { TradingViewRestProvider } from './infrastructure/tradingview/tradingview-rest.provider';
+import { TrueDataHttp } from './infrastructure/truedata/truedata-http';
+import { TrueDataLiveFeed, type TrueDataFeedCredentials } from './infrastructure/truedata/truedata-live-feed';
+import { TrueDataRestProvider } from './infrastructure/truedata/truedata-rest.provider';
 import { marketRoutes } from './http/market.routes';
 
 export type { LiveFeed, MarketDataProvider } from './application/ports';
@@ -54,9 +58,25 @@ export function dhanAdapters(credentials: DhanCredentials): ExchangeAdapters {
 }
 
 /**
+ * NSE equities and indices through TrueData: candles from the historical REST API, quotes and live
+ * candles from the real-time feed. The provider's tickers read the feed's quote cache.
+ */
+export function trueDataAdapters(credentials: TrueDataFeedCredentials): ExchangeAdapters {
+  const tdLog = (message: string, error?: unknown) => console.warn(`[market:truedata] ${message}`, error ?? '');
+  let provider: TrueDataRestProvider | undefined;
+  const feed = new TrueDataLiveFeed({
+    ...credentials,
+    seed: (symbol, timeframe) => provider!.fetchCandles(symbol, timeframe, { limit: 1 }).then(c => c.at(-1) ?? null),
+    log: tdLog,
+  });
+  provider = new TrueDataRestProvider({ http: new TrueDataHttp({ user: credentials.user, password: credentials.password }), quotes: feed });
+  return { provider, feed };
+}
+
+/**
  * Indian equities (NSE) and spot forex through the TradingView data gateway: a fixed catalog of
  * top names, quotes and candles over REST, and live data by polling. `exchanges` narrows which of
- * the two to register (so Dhan can keep FOREX when its token is set).
+ * the two to register (so Dhan can keep FOREX, and TrueData NSE, when they are configured).
  */
 export function tradingViewAdapters(
   credentials: TradingViewCredentials,

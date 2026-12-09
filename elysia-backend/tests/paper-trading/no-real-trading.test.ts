@@ -29,9 +29,18 @@ test('the paper-trading module makes no network calls of its own', () => {
   expect(hits).toEqual([]);
 });
 
-test('market data only uses Binance\'s public market-data hosts and Dhan\'s Data API hosts', () => {
+test('market data only uses known market-data hosts (Binance public data, Dhan Data APIs, the TradingView gateway, TrueData)', () => {
   const hosts = new Set(market.flatMap(f => [...readFileSync(f, 'utf8').matchAll(/(?:https|wss):\/\/([a-z0-9.-]+)/gi)].map(m => m[1]!.toLowerCase())));
-  expect([...hosts].sort()).toEqual(['api-feed.dhan.co', 'api.dhan.co', 'data-api.binance.vision', 'data-stream.binance.vision']);
+  expect([...hosts].sort()).toEqual([
+    'api-feed.dhan.co', 'api.dhan.co', 'api.tradingviewapi.com', 'auth.truedata.in', 'data-api.binance.vision', 'data-stream.binance.vision',
+    'history.truedata.in', 'push.truedata.in',
+  ]);
+});
+
+test('TrueData is only called for historical bars (plus its login and live feed)', () => {
+  const trueData = market.filter(f => f.includes('/truedata/'));
+  const paths = new Set(trueData.flatMap(f => [...readFileSync(f, 'utf8').matchAll(/`\/([a-z]+)\?/gi)].map(m => m[1]!)));
+  expect([...paths].sort()).toEqual(['getbars']);
 });
 
 test('Dhan is only called on its market data endpoints', () => {

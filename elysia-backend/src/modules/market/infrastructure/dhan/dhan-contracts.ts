@@ -3,7 +3,7 @@
 import { ProviderUnavailableError } from '../../application/errors';
 import { decimalPlaces, normalizeDecimal } from '../../domain/rules';
 import type { Instrument } from '../../domain/types';
-import { istDate } from './dhan-time';
+import { istDate } from '../ist-time';
 
 export const FOREX = 'FOREX';
 export const DHAN_SEGMENT = 'NSE_CURRENCY';

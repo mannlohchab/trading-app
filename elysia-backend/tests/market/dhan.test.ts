@@ -6,7 +6,7 @@ import { feedRequests, parseFeedMessage } from '../../src/modules/market/infrast
 import { clientIdFromToken, DhanHttp } from '../../src/modules/market/infrastructure/dhan/dhan-http';
 import { DhanLiveFeed, type DhanSocket } from '../../src/modules/market/infrastructure/dhan/dhan-live-feed';
 import { aggregate, DhanRestProvider } from '../../src/modules/market/infrastructure/dhan/dhan-rest.provider';
-import { bucketStart, istDate, istDateTime, nextBucketStart } from '../../src/modules/market/infrastructure/dhan/dhan-time';
+import { bucketStart, istDate, istDateTime, nextBucketStart } from '../../src/modules/market/infrastructure/ist-time';
 
 const HEADER = 'EXCH_ID,SEGMENT,SECURITY_ID,ISIN,INSTRUMENT,UNDERLYING_SECURITY_ID,UNDERLYING_SYMBOL,SYMBOL_NAME,DISPLAY_NAME,INSTRUMENT_TYPE,SERIES,LOT_SIZE,SM_EXPIRY_DATE,STRIKE_PRICE,OPTION_TYPE,TICK_SIZE,EXPIRY_FLAG,BRACKET_FLAG';
 // Rows in the shape of Dhan's NSE_CURRENCY scrip master.

@@ -11,7 +11,7 @@ import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testi
 import { createBacktestingModule } from './modules/backtesting';
 import { verifySandboxIsolation } from './modules/backtesting/workers/backtest.worker-manager';
 import { ConsoleSmsSender, createIdentityModule, type SmsSender } from './modules/identity';
-import { binanceAdapters, createMarketModule, dhanAdapters, tradingViewAdapters } from './modules/market';
+import { binanceAdapters, createMarketModule, dhanAdapters, tradingViewAdapters, trueDataAdapters } from './modules/market';
 import { createCommunityModule, marketInstrumentResolver } from './modules/community';
 import { createCalendarModule } from './modules/calendar';
 import { createNewsModule, newsSourcesFromConfig } from './modules/news';
@@ -41,9 +41,13 @@ export function composeModules() {
     exchanges: [
       binanceAdapters(),
       ...(config.market.dhan ? [dhanAdapters(config.market.dhan)] : []),
-      // NSE always; forex from the gateway only while Dhan (the richer source) has no token.
+      ...(config.market.trueData ? [trueDataAdapters(config.market.trueData)] : []),
+      // The gateway serves only what the richer sources don't: NSE without TrueData, forex without Dhan.
       ...(config.market.tradingView
-        ? tradingViewAdapters(config.market.tradingView, config.market.dhan ? ['NSE'] : ['NSE', 'FOREX'])
+        ? tradingViewAdapters(config.market.tradingView, [
+          ...(config.market.trueData ? [] : ['NSE']),
+          ...(config.market.dhan ? [] : ['FOREX']),
+        ])
         : []),
     ],
   });

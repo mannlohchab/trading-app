@@ -263,6 +263,12 @@ Crypto: Binance spot via its free public API (`data-api.binance.vision` for REST
 - **Tokens:** Dhan access tokens last 24 hours. The client id is read from the token when `DHAN_CLIENT_ID` is empty. A rejected or expired token makes REST calls fail fast for 60 s and the feed retry every 5 min, and the log names the problem.
 - **Read-only:** only the Data API paths above are called. `tests/paper-trading/no-real-trading.test.ts` checks this, because Dhan's order APIs share the `api.dhan.co` host. Paper trading stays on Binance USDT pairs.
 
+**NSE equities and indices (`exchange=NSE`) come from TrueData** (`infrastructure/truedata/`) when `TRUEDATA_USER` and `TRUEDATA_PASSWORD` are set; otherwise from the TradingView gateway (`infrastructure/tradingview/`), which polls. The catalog is the same in both: `NIFTY`, `BANKNIFTY` and 24 large caps (`RELIANCE`, `TCS`, `HDFCBANK`, …). On TrueData the indices are `NIFTY 50` and `NIFTY BANK`; the TrueData name is in the instrument's `metadata.tdSymbol`.
+- **Candles:** `history.truedata.in/getbars` with a Bearer token from `auth.truedata.in/token` (renewed before it expires, and again if a request is refused). 1/5/15/30/60-minute and daily bars come straight from TrueData; 4h, 1w and 1M are built from 60-minute and daily bars. Intraday bars line up with the 09:15 IST open, so 1h bars are 09:15–10:15 and 4h bars 09:15–13:15 and 13:15–15:30. Requests are paced 200 ms apart.
+- **Live and tickers:** one connection to `wss://push.truedata.in:<TRUEDATA_PORT>` (JSON). It subscribes (`addsymbol`/`removesymbol`) to the symbols of the wanted `NSE` topics plus the symbols the market list asked for in the last 10 minutes, so REST tickers are read from the feed's touchline and ticks rather than polled. Live candles are built from trade ticks; the first bar after subscribing starts from the latest REST candle. No heartbeat for 45 s means a reconnect.
+- **One connection per login:** TrueData allows one live connection per login, so the feed connects only while something is wanted and closes when nothing is. Run one API process with TrueData credentials (the jobs worker never subscribes to NSE). If TrueData refuses the connection (wrong login, plan expired, the login already connected elsewhere), the feed retries every 5 minutes and logs the reason; a refused REST login fails fast for 60 s. The password is never logged.
+- **Read-only:** TrueData sells market data only; the code calls nothing but `getbars`, which `tests/paper-trading/no-real-trading.test.ts` checks.
+
 All endpoints require an ACTIVE user. `exchange` defaults to `BINANCE`. Prices and sizes are exact decimal strings; times are Unix ms.
 
 | Method | Endpoint | Purpose |
@@ -764,6 +770,9 @@ RESEARCH_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 | `DATABASE_URL` | local Docker DB | **Required** when `NODE_ENV=production`. |
 | `DATABASE_POOL_MAX` | `10` | Max pooled connections. |
 | `DATABASE_SSL` | `disable` (`require` in production) | Use `require` for managed Postgres. |
+| `TRUEDATA_USER` / `TRUEDATA_PASSWORD` | unset | TrueData login. Both set: NSE comes from TrueData instead of the TradingView gateway. Secret: never logged. |
+| `TRUEDATA_PORT` | `8082` | Real-time feed port on your TrueData plan (TrueData assigns it with the subscription). |
+| `TRUEDATA_FEED_URL` | `wss://push.truedata.in` | Override for the live feed host, e.g. TrueData's replay server for testing. |
 | `PAPER_ENGINE_ENABLED` | `true` | Run the paper-trading engine (live fills, strategy scheduling) in this process. Enable it in exactly one process. Evaluation jobs run wherever the job runner runs. |
 | `NEWS_RSS_ENABLED` / `NEWS_RSS_INTERVAL_MINUTES` | `true` / `10` | Publisher RSS feeds. |
 | `NEWS_CRYPTOCURRENCY_CV_ENABLED` / `NEWS_CRYPTOCURRENCY_CV_INTERVAL_MINUTES` | `true` / `10` | Free Crypto News API (120 req/h free). |

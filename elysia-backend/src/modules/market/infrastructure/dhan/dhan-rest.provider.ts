@@ -5,7 +5,7 @@ import { normalizeDecimal } from '../../domain/rules';
 import type { Candle, Ticker } from '../../domain/types';
 import { contractToInstrument, DHAN_SEGMENT, FOREX, type DhanContract, type DhanContractBook } from './dhan-contracts';
 import type { DhanHttp } from './dhan-http';
-import { bucketStart, istDate, istDateTime, nextBucketStart } from './dhan-time';
+import { aggregate, bucketStart, istDate, istDateTime, nextBucketStart } from '../ist-time';
 
 const DAY = 86_400_000;
 const INSTRUMENT = 'FUTCUR';
@@ -67,24 +67,7 @@ export function makeTicker(input: {
   };
 }
 
-/** Groups bars into the IST-aligned buckets of `timeframe`. Input oldest first, valid OHLC. */
-export function aggregate(bars: Candle[], timeframe: Timeframe, now: number): Candle[] {
-  const out: Candle[] = [];
-  for (const bar of bars) {
-    const openTime = bucketStart(bar.openTime, timeframe);
-    const last = out.at(-1);
-    if (last && last.openTime === openTime) {
-      if (Number(bar.high) > Number(last.high)) last.high = bar.high;
-      if (Number(bar.low) < Number(last.low)) last.low = bar.low;
-      last.close = bar.close;
-      last.volume = normalizeDecimal(String(Number(last.volume) + Number(bar.volume)));
-    } else {
-      const closeTime = nextBucketStart(bar.openTime, timeframe) - 1;
-      out.push({ ...bar, openTime, closeTime, isClosed: closeTime < now });
-    }
-  }
-  return out;
-}
+export { aggregate };
 
 /** Dhan REST market data for the front-month NSE currency futures, served as the FOREX exchange. */
 export class DhanRestProvider implements MarketDataProvider {
