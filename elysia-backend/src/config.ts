@@ -57,6 +57,19 @@ const trueDataConfig = (() => {
   return { user, password, port, url: env.TRUEDATA_FEED_URL?.trim() || undefined };
 })();
 
+/** FastForex spot forex. Candles need the Premium plan; streaming is an add-on. */
+const fastForexConfig = (() => {
+  const apiKey = env.FASTFOREX_API_KEY?.trim();
+  if (!apiKey) return undefined;
+  const streaming = (env.FASTFOREX_STREAMING?.trim() || 'false').toLowerCase();
+  if (streaming !== 'true' && streaming !== 'false') throw new Error('FASTFOREX_STREAMING must be "true" or "false"');
+  const maxStreamPairs = Number(env.FASTFOREX_STREAM_MAX_PAIRS?.trim() || 5);
+  if (!Number.isInteger(maxStreamPairs) || maxStreamPairs < 1 || maxStreamPairs > 100) throw new Error('FASTFOREX_STREAM_MAX_PAIRS must be a whole number from 1 to 100');
+  const pollSeconds = Number(env.FASTFOREX_POLL_SECONDS?.trim() || 60);
+  if (!Number.isFinite(pollSeconds) || pollSeconds < 5) throw new Error('FASTFOREX_POLL_SECONDS must be at least 5');
+  return { apiKey, streaming: streaming === 'true', maxStreamPairs, pollSeconds, baseUrl: env.FASTFOREX_BASE_URL?.trim() || undefined };
+})();
+
 const port = Number(env.PORT ?? 4001);
 const authSecret = required('BETTER_AUTH_SECRET', 'dev-only-better-auth-secret-change-me-0123456789');
 if (isProduction && authSecret.length < 32) throw new Error('BETTER_AUTH_SECRET must be at least 32 characters');
@@ -198,7 +211,9 @@ export const config = {
     },
   },
   market: {
-    /** Forex (NSE currency futures) is served only when a Dhan access token is configured. */
+    /** Spot forex from FastForex; when set it serves FOREX instead of Dhan and the gateway. */
+    fastForex: fastForexConfig,
+    /** Forex as NSE currency futures from Dhan, when its token is set and FastForex is not. */
     dhan: dhanConfig,
     /** NSE equities and indices come from TrueData when its login is configured (the gateway otherwise). */
     trueData: trueDataConfig,

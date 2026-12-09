@@ -6,9 +6,9 @@
 import { ProviderUnavailableError } from '../../application/errors';
 import type { FeedEvent, FeedStatus, LiveFeed } from '../../application/ports';
 import type { Timeframe } from '../../domain/market-options';
-import { normalizeDecimal } from '../../domain/rules';
 import type { Candle, Topic } from '../../domain/types';
 import { bucketStart, nextBucketStart, parseIstDateTime } from '../ist-time';
+import { LiveCandleBuilder } from '../live-candles';
 import { NSE_EXCHANGE, NSE_SESSION_ANCHOR_MINUTES, TRUEDATA_NSE_LISTINGS, type TrueDataListing } from './truedata-catalog';
 import { makeTicker, price, type TrueDataQuote, type TrueDataQuoteSource } from './truedata-rest.provider';
 
@@ -52,7 +52,6 @@ const WELCOME = 'TrueData Real Time Data Service';
 /** Symbols per addsymbol/removesymbol message (TrueData's clients use the same, to stay under 65,000 characters). */
 const CHUNK = 1500;
 
-type BarState = { candle: Candle; lastVolume: number | null; partial: boolean };
 type Waiter = { symbols: string[]; resolve: () => void };
 
 const num = (v: unknown) => {
@@ -106,8 +105,7 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
   private idToSymbol = new Map<string, string>();
   private active = new Set<string>(); // TrueData symbols subscribed on this connection
   private quoteBook = new Map<string, TrueDataQuote>();
-  private bars = new Map<string, BarState>();
-  private seeds = new Map<string, Candle | null>(); // null: requested, not answered yet
+  private readonly candles: LiveCandleBuilder;
   private waiters: Waiter[] = [];
   private socket: TrueDataSocket | null = null;
   private ready = false;
@@ -128,6 +126,14 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
     const listings = options.listings ?? TRUEDATA_NSE_LISTINGS;
     this.bySymbol = new Map(listings.map(l => [l.symbol, l]));
     this.byTdSymbol = new Map(listings.map(l => [l.tdSymbol, l]));
+    const anchor = NSE_SESSION_ANCHOR_MINUTES;
+    this.candles = new LiveCandleBuilder({
+      bucketStart: (ms, tf) => bucketStart(ms, tf, anchor),
+      nextBucketStart: (ms, tf) => nextBucketStart(ms, tf, anchor),
+      seed: options.seed,
+      emit: (topic, candle) => this.emit({ type: 'candle', topic, candle }),
+      log: options.log,
+    });
   }
 
   get status() { return this.currentStatus; }
@@ -136,9 +142,7 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
 
   setTopics(topics: Topic[]) {
     this.topics = topics.filter(t => t.exchange === NSE_EXCHANGE && this.bySymbol.has(t.symbol) && (t.kind === 'ticker' || t.kind === 'candles'));
-    const wantedBars = new Set(this.topics.flatMap(t => (t.kind === 'candles' ? [`${t.symbol}:${t.timeframe}`] : [])));
-    for (const key of this.bars.keys()) if (!wantedBars.has(key)) this.bars.delete(key);
-    for (const key of this.seeds.keys()) if (!wantedBars.has(key)) this.seeds.delete(key);
+    this.candles.want(this.topics);
     this.clear(this.syncTimer);
     this.syncTimer = this.timer(() => this.sync(), this.options.debounceMs ?? 250);
   }
@@ -203,7 +207,6 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
       this.releaseWaiters();
       return this.setStatus('idle');
     }
-    this.seedNewBars();
     if (this.fatalReason) return; // waits for the scheduled retry
     if (!this.socket) return this.connect();
     if (!this.ready || this.socket.readyState !== OPEN) return; // the welcome message syncs
@@ -221,32 +224,6 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
       if (symbol) this.quoteBook.delete(symbol);
     });
     add.forEach(s => this.active.add(s));
-  }
-
-  private seedNewBars() {
-    const seed = this.options.seed;
-    if (!seed) return;
-    for (const t of this.topics) {
-      if (t.kind !== 'candles') continue;
-      const key = `${t.symbol}:${t.timeframe}`;
-      if (this.seeds.has(key) || this.bars.get(key)?.partial === false) continue;
-      this.seeds.set(key, null);
-      seed(t.symbol, t.timeframe).then(candle => {
-        if (!candle || !this.seeds.has(key)) return;
-        this.seeds.set(key, candle);
-        const bar = this.bars.get(key);
-        if (bar?.partial && bar.candle.openTime === candle.openTime) {
-          const c = bar.candle;
-          bar.candle = {
-            ...c, open: candle.open,
-            high: Number(candle.high) > Number(c.high) ? candle.high : c.high,
-            low: Number(candle.low) < Number(c.low) ? candle.low : c.low,
-            volume: Number(candle.volume) > Number(c.volume) ? candle.volume : c.volume,
-          };
-          bar.partial = false;
-        }
-      }).catch(error => this.options.log?.(`Seeding the live ${key} candle failed`, error));
-    }
   }
 
   private connect() {
@@ -354,44 +331,9 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
         const ticker = makeTicker(symbol, q, now);
         if (ticker) this.emit({ type: 'ticker', topic, ticker });
       } else if (topic.kind === 'candles') {
-        this.updateBar(topic, q, tickTime);
+        this.candles.update(topic, price(q.ltp), tickTime, q.volume);
       }
     }
-  }
-
-  private updateBar(topic: Topic & { kind: 'candles' }, q: TrueDataQuote, at: number) {
-    const key = `${topic.symbol}:${topic.timeframe}`;
-    const anchor = NSE_SESSION_ANCHOR_MINUTES;
-    const openTime = bucketStart(at, topic.timeframe, anchor);
-    const p = price(q.ltp);
-    let bar = this.bars.get(key);
-    if (bar && bar.candle.openTime > openTime) return; // a late tick for a bar already passed
-    if (!bar || bar.candle.openTime !== openTime) {
-      if (bar && !bar.partial) this.emit({ type: 'candle', topic, candle: { ...bar.candle, isClosed: true } });
-      const seed = this.seeds.get(key);
-      const seeded = seed && seed.openTime === openTime ? seed : null;
-      bar = {
-        candle: seeded
-          ? { ...seeded, isClosed: false }
-          : { openTime, closeTime: nextBucketStart(at, topic.timeframe, anchor) - 1, open: p, high: p, low: p, close: p, volume: '0', quoteVolume: null, trades: null, isClosed: false },
-        // The tick that opens the bar traded since the previous tick, so its volume belongs here.
-        lastVolume: seeded ? null : bar?.lastVolume ?? null,
-        // A bar we did not see from its start (first one after subscribing) is never stored as closed.
-        partial: !seeded && !bar,
-      };
-      this.bars.set(key, bar);
-    }
-    const c = bar.candle;
-    if (Number(p) > Number(c.high)) c.high = p;
-    if (Number(p) < Number(c.low)) c.low = p;
-    c.close = p;
-    if (q.volume !== undefined) {
-      // Volume in ticks is the day's total; it resets each session.
-      const delta = bar.lastVolume === null ? 0 : q.volume >= bar.lastVolume ? q.volume - bar.lastVolume : q.volume;
-      c.volume = normalizeDecimal(String(Number(c.volume) + delta));
-      bar.lastVolume = q.volume;
-    }
-    this.emit({ type: 'candle', topic, candle: { ...c } });
   }
 
   private onFatal(reason: string) {

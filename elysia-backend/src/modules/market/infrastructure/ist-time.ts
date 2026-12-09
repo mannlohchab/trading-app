@@ -1,10 +1,11 @@
-// Indian Standard Time helpers shared by the Indian sources (Dhan, TrueData). NSE sessions, request
-// dates and candle boundaries are all IST.
+// Candle-time helpers. IST by default, as the Indian sources (Dhan, TrueData) need: NSE sessions,
+// request dates and candle boundaries are all IST. Pass `UTC_OFFSET_MS` for UTC-day markets (spot forex).
 import type { Timeframe } from '../domain/market-options';
 import { normalizeDecimal } from '../domain/rules';
 import type { Candle } from '../domain/types';
 
 export const IST_OFFSET_MS = 330 * 60_000;
+export const UTC_OFFSET_MS = 0;
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
@@ -32,36 +33,36 @@ const MINUTES: Partial<Record<Timeframe, number>> = { '1m': 1, '5m': 5, '15m': 1
  * after IST midnight) that intraday buckets line up with: NSE equities open at 09:15 (555), so their
  * 30m, 1h and 4h bars run 09:15–09:45, 09:15–10:15 and 09:15–13:15. Daily and longer bars ignore it.
  */
-export function bucketStart(ms: number, timeframe: Timeframe, anchorMinutes = 0): number {
+export function bucketStart(ms: number, timeframe: Timeframe, anchorMinutes = 0, offsetMs = IST_OFFSET_MS): number {
   const minutes = MINUTES[timeframe];
-  const local = ms + IST_OFFSET_MS;
+  const local = ms + offsetMs;
   if (minutes) {
     const anchor = anchorMinutes * MINUTE;
-    return Math.floor((local - anchor) / (minutes * MINUTE)) * minutes * MINUTE + anchor - IST_OFFSET_MS;
+    return Math.floor((local - anchor) / (minutes * MINUTE)) * minutes * MINUTE + anchor - offsetMs;
   }
   const day = Math.floor(local / DAY) * DAY;
-  if (timeframe === '1d') return day - IST_OFFSET_MS;
+  if (timeframe === '1d') return day - offsetMs;
   const d = new Date(day);
-  if (timeframe === '1w') return day - ((d.getUTCDay() + 6) % 7) * DAY - IST_OFFSET_MS; // Monday
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - IST_OFFSET_MS; // 1M
+  if (timeframe === '1w') return day - ((d.getUTCDay() + 6) % 7) * DAY - offsetMs; // Monday
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - offsetMs; // 1M
 }
 
 /** Start of the candle after the one containing `ms`. */
-export function nextBucketStart(ms: number, timeframe: Timeframe, anchorMinutes = 0): number {
-  const start = bucketStart(ms, timeframe, anchorMinutes);
+export function nextBucketStart(ms: number, timeframe: Timeframe, anchorMinutes = 0, offsetMs = IST_OFFSET_MS): number {
+  const start = bucketStart(ms, timeframe, anchorMinutes, offsetMs);
   const minutes = MINUTES[timeframe];
   if (minutes) return start + minutes * MINUTE;
   if (timeframe === '1d') return start + DAY;
   if (timeframe === '1w') return start + 7 * DAY;
-  const d = new Date(start + IST_OFFSET_MS);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - IST_OFFSET_MS;
+  const d = new Date(start + offsetMs);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - offsetMs;
 }
 
 /** Groups bars into the IST-aligned buckets of `timeframe`. Input oldest first, valid OHLC. */
-export function aggregate(bars: Candle[], timeframe: Timeframe, now: number, anchorMinutes = 0): Candle[] {
+export function aggregate(bars: Candle[], timeframe: Timeframe, now: number, anchorMinutes = 0, offsetMs = IST_OFFSET_MS): Candle[] {
   const out: Candle[] = [];
   for (const bar of bars) {
-    const openTime = bucketStart(bar.openTime, timeframe, anchorMinutes);
+    const openTime = bucketStart(bar.openTime, timeframe, anchorMinutes, offsetMs);
     const last = out.at(-1);
     if (last && last.openTime === openTime) {
       if (Number(bar.high) > Number(last.high)) last.high = bar.high;
@@ -69,7 +70,7 @@ export function aggregate(bars: Candle[], timeframe: Timeframe, now: number, anc
       last.close = bar.close;
       last.volume = normalizeDecimal(String(Number(last.volume) + Number(bar.volume)));
     } else {
-      const closeTime = nextBucketStart(bar.openTime, timeframe, anchorMinutes) - 1;
+      const closeTime = nextBucketStart(bar.openTime, timeframe, anchorMinutes, offsetMs) - 1;
       out.push({ ...bar, openTime, closeTime, isClosed: closeTime < now });
     }
   }

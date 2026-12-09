@@ -1,6 +1,7 @@
-// Market module: instrument catalog, tickers, candles and live data. Crypto from Binance, forex
-// (NSE currency futures) from Dhan, NSE equities and indices from TrueData (or the TradingView
-// gateway without TrueData credentials). Other sources are added by registering more adapters.
+// Market module: instrument catalog, tickers, candles and live data. Crypto from Binance; forex
+// from FastForex (spot), Dhan (NSE currency futures) or the TradingView gateway, in that order of
+// preference; NSE equities and indices from TrueData or the gateway. Other sources are added by
+// registering more adapters.
 import type { AppDatabase } from '../../db/types';
 import type { UserGuard } from '../identity';
 import { InstrumentCatalogService } from './application/instrument-catalog.service';
@@ -14,6 +15,9 @@ import { DhanHttp, type DhanCredentials } from './infrastructure/dhan/dhan-http'
 import { DhanLiveFeed } from './infrastructure/dhan/dhan-live-feed';
 import { DhanRestProvider } from './infrastructure/dhan/dhan-rest.provider';
 import { DrizzleCandleRepository } from './infrastructure/drizzle-candle.repository';
+import { FastForexHttp } from './infrastructure/fastforex/fastforex-http';
+import { FastForexLiveFeed } from './infrastructure/fastforex/fastforex-live-feed';
+import { FastForexRestProvider } from './infrastructure/fastforex/fastforex-rest.provider';
 import { DrizzleInstrumentRepository } from './infrastructure/drizzle-instrument.repository';
 import { MemoryCache } from './infrastructure/memory-cache';
 import { FOREX_EXCHANGE, FOREX_LISTINGS, NSE_EXCHANGE, NSE_LISTINGS } from './infrastructure/tradingview/tradingview-catalog';
@@ -54,6 +58,34 @@ export function dhanAdapters(credentials: DhanCredentials): ExchangeAdapters {
     seed: (symbol, timeframe) => provider.fetchCandles(symbol, timeframe, { limit: 1 }).then(c => c.at(-1) ?? null),
     log: dhanLog,
   });
+  return { provider, feed };
+}
+
+export type FastForexSettings = { apiKey: string; streaming: boolean; maxStreamPairs: number; pollSeconds: number; baseUrl?: string };
+
+/**
+ * Spot forex as the FOREX exchange through FastForex: candles from its OHLC history (Premium plan),
+ * live prices from its WebSocket stream (streaming add-on) or, for pairs it does not stream, from
+ * slow quote polling that protects the monthly call quota.
+ */
+export function fastForexAdapters(settings: FastForexSettings): ExchangeAdapters {
+  const ffLog = (message: string, error?: unknown) => console.warn(`[market:fastforex] ${message}`, error ?? '');
+  const ffInfo = (message: string) => console.info(`[market:fastforex] ${message}`);
+  const http = new FastForexHttp({ apiKey: settings.apiKey, baseUrl: settings.baseUrl });
+  const provider = new FastForexRestProvider({ http, log: ffLog });
+  const feed = new FastForexLiveFeed({
+    apiKey: settings.apiKey,
+    http,
+    streaming: settings.streaming,
+    maxStreamPairs: settings.maxStreamPairs,
+    pollMs: settings.pollSeconds * 1000,
+    stats: { cached: s => provider.cachedStats(s), refresh: s => provider.refreshStats(s) },
+    seed: (symbol, timeframe) => provider.fetchCandles(symbol, timeframe, { limit: 1 }).then(c => c.at(-1) ?? null),
+    log: ffLog,
+    info: ffInfo,
+  });
+  provider.priceSource = feed;
+  ffInfo(`FOREX is served from FastForex (${settings.streaming ? `streaming up to ${settings.maxStreamPairs} pairs, polling the rest` : 'polling'} every ${settings.pollSeconds} s); the live feed starts when forex data is first requested`);
   return { provider, feed };
 }
 

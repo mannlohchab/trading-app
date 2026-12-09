@@ -2,13 +2,14 @@
 import { closeDatabase, db } from '../db/client';
 import { InstrumentCatalogService } from '../modules/market/application/instrument-catalog.service';
 import { config } from '../config';
-import { binanceAdapters, dhanAdapters, trueDataAdapters } from '../modules/market';
+import { binanceAdapters, dhanAdapters, fastForexAdapters, trueDataAdapters } from '../modules/market';
 import { DrizzleInstrumentRepository } from '../modules/market/infrastructure/drizzle-instrument.repository';
 
 const catalog = new InstrumentCatalogService({
   providers: [
     binanceAdapters().provider,
-    ...(config.market.dhan ? [dhanAdapters(config.market.dhan).provider] : []),
+    ...(config.market.fastForex ? [fastForexAdapters(config.market.fastForex).provider] : []),
+    ...(config.market.dhan && !config.market.fastForex ? [dhanAdapters(config.market.dhan).provider] : []),
     ...(config.market.trueData ? [trueDataAdapters(config.market.trueData).provider] : []),
   ],
   instruments: new DrizzleInstrumentRepository(db),
