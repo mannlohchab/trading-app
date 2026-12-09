@@ -59,6 +59,8 @@ export class TrueDataHttp {
     timeoutMs?: number;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
+    /** Normal events (a successful login). */
+    info?: (message: string) => void;
   }) {}
 
   /** Bars for `tdSymbol` between `from` and `to` (Unix ms). `interval` is "1min", "5min", …, "60min" or "eod". */
@@ -128,6 +130,7 @@ export class TrueDataHttp {
     }
     const lifetimeMs = Math.max(60_000, (Number(json.expires_in) || 3_600) * 1000);
     this.token = { value: json.access_token, expiresAt: this.now() + lifetimeMs - TOKEN_MARGIN_MS };
+    this.options.info?.(`Historical API login succeeded (token valid for ${Math.round(lifetimeMs / 60_000)} min)`);
     return json.access_token;
   }
 

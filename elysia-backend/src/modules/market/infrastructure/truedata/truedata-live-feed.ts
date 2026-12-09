@@ -40,7 +40,10 @@ type Options = TrueDataFeedCredentials & {
   quoteWaitMs?: number;
   /** Reconnect when nothing (not even a heartbeat) arrives for this long. */
   silenceMs?: number;
+  /** Problems (refusals, drops, silence). */
   log?: (message: string, error?: unknown) => void;
+  /** Normal events: connected, subscriptions, disconnected when idle. */
+  info?: (message: string) => void;
 };
 
 const OPEN = 1;
@@ -195,6 +198,7 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
     const wanted = this.wantedSymbols();
     if (!wanted.length) {
       this.clear(this.reconnectTimer);
+      if (this.socket) this.options.info?.('Live feed disconnected: no NSE symbols are wanted');
       this.closeSocket();
       this.releaseWaiters();
       return this.setStatus('idle');
@@ -208,6 +212,9 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
     const remove = [...this.active].filter(s => !next.has(s));
     for (const m of symbolRequests('removesymbol', remove)) this.socket.send(m);
     for (const m of symbolRequests('addsymbol', add)) this.socket.send(m);
+    if (add.length || remove.length) {
+      this.options.info?.(`Live feed subscriptions: ${next.size} symbol(s)${add.length ? `, added ${add.join(', ')}` : ''}${remove.length ? `, removed ${remove.join(', ')}` : ''}`);
+    }
     remove.forEach(s => {
       this.active.delete(s);
       const symbol = this.byTdSymbol.get(s)?.symbol;
@@ -291,6 +298,13 @@ export class TrueDataLiveFeed implements LiveFeed, TrueDataQuoteSource {
         this.ready = true;
         const max = Number(msg.maxsymbols);
         if (Number.isFinite(max) && max > 0) this.maxSymbols = max;
+        const plan = [
+          msg.subscription && `subscription ${msg.subscription}`,
+          Number.isFinite(max) && max > 0 && `up to ${max} symbols`,
+          msg.segments && `segments ${Array.isArray(msg.segments) ? msg.segments.join('/') : String(msg.segments)}`,
+          msg.validity && `valid until ${msg.validity}`,
+        ].filter(Boolean).join(', ');
+        this.options.info?.(`Live feed connected on port ${this.options.port}${plan ? ` (${plan})` : ''}`);
         this.markLive();
         this.sync();
         return;

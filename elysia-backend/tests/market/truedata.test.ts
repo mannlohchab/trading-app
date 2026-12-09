@@ -240,6 +240,7 @@ function liveFeed(options: { seed?: (symbol: string, tf: any) => Promise<Candle 
   const events: FeedEvent[] = [];
   const statuses: FeedStatus[] = [];
   const logs: string[] = [];
+  const infos: string[] = [];
   const feed = new TrueDataLiveFeed({
     user: 'td user', password: 'p&ss', port: 8084,
     seed: options.seed,
@@ -248,6 +249,7 @@ function liveFeed(options: { seed?: (symbol: string, tf: any) => Promise<Candle 
     setTimer: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimer: t => { const i = timers.indexOf(t as never); if (i >= 0) timers.splice(i, 1); },
     log: message => logs.push(message),
+    info: message => infos.push(message),
   });
   feed.onEvent(e => events.push(e));
   feed.onStatus(s => statuses.push(s));
@@ -264,14 +266,14 @@ function liveFeed(options: { seed?: (symbol: string, tf: any) => Promise<Candle 
     now = target;
     await Bun.sleep(0);
   };
-  return { feed, sockets, events, statuses, logs, advance };
+  return { feed, sockets, events, statuses, logs, infos, advance };
 }
 
 const candlesOf = (events: FeedEvent[]) => events.filter(e => e.type === 'candle').map(e => (e as Extract<FeedEvent, { type: 'candle' }>).candle);
 
 describe('live feed', () => {
   test('subscribes after the welcome and streams tickers from the touchline and ticks', async () => {
-    const { feed, sockets, events, statuses, advance } = liveFeed();
+    const { feed, sockets, events, statuses, infos, advance } = liveFeed();
     feed.setTopics([
       { kind: 'ticker', exchange: 'NSE', symbol: 'RELIANCE' },
       { kind: 'ticker', exchange: 'NSE', symbol: 'NIFTY' },
@@ -285,6 +287,10 @@ describe('live feed', () => {
     sockets[0]!.receive(welcome());
     expect(sockets[0]!.sent).toEqual([{ method: 'addsymbol', symbols: ['RELIANCE', 'NIFTY 50'] }]);
     expect(statuses).toEqual(['connecting', 'live']);
+    expect(infos).toEqual([
+      'Live feed connected on port 8084 (subscription tick, up to 50 symbols, segments ["NSEEQ"], valid until 2027-01-01T00:00:00)',
+      'Live feed subscriptions: 2 symbol(s), added RELIANCE, NIFTY 50',
+    ]);
 
     sockets[0]!.receive({ success: true, message: 'symbols added', symbolsadded: 2, totalsymbolsubscribed: 2, symbollist: [touchline('RELIANCE', '1001', 1300), null] });
     expect(events).toHaveLength(1);
@@ -301,6 +307,7 @@ describe('live feed', () => {
     await advance(250);
     expect(sockets[0]!.closed).toBe(true);
     expect(feed.status).toBe('idle');
+    expect(infos.slice(-2)).toEqual(['Live feed subscriptions: 1 symbol(s), removed NIFTY 50', 'Live feed disconnected: no NSE symbols are wanted']);
   });
 
   test('builds 09:15-anchored candles from ticks and closes a bar only if it was seen from its start', async () => {

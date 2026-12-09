@@ -63,13 +63,16 @@ export function dhanAdapters(credentials: DhanCredentials): ExchangeAdapters {
  */
 export function trueDataAdapters(credentials: TrueDataFeedCredentials): ExchangeAdapters {
   const tdLog = (message: string, error?: unknown) => console.warn(`[market:truedata] ${message}`, error ?? '');
+  const tdInfo = (message: string) => console.info(`[market:truedata] ${message}`);
   let provider: TrueDataRestProvider | undefined;
   const feed = new TrueDataLiveFeed({
     ...credentials,
     seed: (symbol, timeframe) => provider!.fetchCandles(symbol, timeframe, { limit: 1 }).then(c => c.at(-1) ?? null),
     log: tdLog,
+    info: tdInfo,
   });
-  provider = new TrueDataRestProvider({ http: new TrueDataHttp({ user: credentials.user, password: credentials.password }), quotes: feed });
+  provider = new TrueDataRestProvider({ http: new TrueDataHttp({ user: credentials.user, password: credentials.password, info: tdInfo }), quotes: feed });
+  tdInfo(`NSE equities and indices are served from TrueData (user ${credentials.user}, live feed port ${credentials.port}); the live feed connects when NSE data is first requested`);
   return { provider, feed };
 }
 
