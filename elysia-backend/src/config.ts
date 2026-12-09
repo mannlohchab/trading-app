@@ -61,7 +61,7 @@ const trueDataConfig = (() => {
 const fastForexConfig = (() => {
   const apiKey = env.FASTFOREX_API_KEY?.trim();
   if (!apiKey) return undefined;
-  const streaming = (env.FASTFOREX_STREAMING?.trim() || 'false').toLowerCase();
+  const streaming = (env.FASTFOREX_STREAMING?.trim() || 'true').toLowerCase();
   if (streaming !== 'true' && streaming !== 'false') throw new Error('FASTFOREX_STREAMING must be "true" or "false"');
   const maxStreamPairs = Number(env.FASTFOREX_STREAM_MAX_PAIRS?.trim() || 5);
   if (!Number.isInteger(maxStreamPairs) || maxStreamPairs < 1 || maxStreamPairs > 100) throw new Error('FASTFOREX_STREAM_MAX_PAIRS must be a whole number from 1 to 100');

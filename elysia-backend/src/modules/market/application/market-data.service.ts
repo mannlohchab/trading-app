@@ -107,6 +107,7 @@ export class MarketDataService {
     } catch (error) {
       if (!(error instanceof ProviderUnavailableError)) throw error;
       const stored = await this.deps.candles.latest(instrument.id, input.timeframe, { limit, endTime: input.endTime });
+      this.deps.log?.(`${provider.exchange} ${instrument.symbol} ${input.timeframe} candles failed (${error.message}); serving ${stored.length} stored candle(s)`);
       if (!stored.length) throw new MarketError('PROVIDER_UNAVAILABLE', `${provider.exchange} market data is temporarily unavailable.`);
       return { ...result, source: 'store', candles: stored };
     }
