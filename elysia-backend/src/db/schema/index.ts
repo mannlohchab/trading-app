@@ -12,3 +12,4 @@ export * from './news';
 export * from './community';
 export * from './portfolio';
 export * from './system';
+export * from './mws';

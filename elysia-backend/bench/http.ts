@@ -28,7 +28,7 @@ const marketService = {
   tickerList: async () => tickers,
   tickersFor: async () => tickers,
 };
-const moduleNames = ['identity', 'profiles', 'strategies', 'ai', 'backtesting', 'paperTrading', 'news', 'community', 'portfolio', 'calendar'];
+const moduleNames = ['identity', 'profiles', 'strategies', 'ai', 'backtesting', 'paperTrading', 'news', 'community', 'portfolio', 'calendar', 'mwsCompat'];
 
 async function serve(framework: Framework) {
   // Hono's existing logger still executes, but terminal I/O must not dominate this comparison.

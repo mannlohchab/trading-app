@@ -40,6 +40,15 @@ export function ToolbarSession({
         <span className="font-sans text-micro">USDT</span>
       </span>
       <NotificationsBell />
+      <a
+        href="/mws/"
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Open the MWS Charts terminal in a new tab"
+        className="inline-flex h-7 items-center rounded-full bg-ex-panel-2 px-3.5 text-body font-semibold text-ex-text hover:bg-ex-hover"
+      >
+        MWS Charts
+      </a>
       <button
         type="button"
         aria-pressed={orderOpen}

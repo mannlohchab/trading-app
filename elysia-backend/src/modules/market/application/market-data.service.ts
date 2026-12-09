@@ -1,6 +1,6 @@
 import type { Timeframe } from '../domain/market-options';
 import { clampCandleLimit, isValidCandle, LIMITS, normalizeExchange, normalizeSymbol } from '../domain/rules';
-import type { Candle, Ticker } from '../domain/types';
+import type { Candle, Instrument, Ticker } from '../domain/types';
 import { MarketError, ProviderUnavailableError } from './errors';
 import type { Cache, CandleRepository, Clock, InstrumentRepository, MarketDataProvider, StoredInstrument } from './ports';
 
@@ -24,6 +24,16 @@ export class MarketDataService {
     const code = normalizeExchange(exchange), sym = normalizeSymbol(symbol);
     if (!code || !sym || !this.providers.has(code)) return false;
     return (await this.deps.instruments.findActive(code, [sym])).has(sym);
+  }
+
+  /** One active instrument, or null when the exchange or symbol is unknown or inactive. */
+  async findInstrument(exchange: string, symbol: string): Promise<Instrument | null> {
+    const code = normalizeExchange(exchange), sym = normalizeSymbol(symbol);
+    if (!code || !sym || !this.providers.has(code)) return null;
+    const found = (await this.deps.instruments.findActive(code, [sym])).get(sym);
+    if (!found) return null;
+    const { id: _id, ...instrument } = found;
+    return instrument;
   }
 
   async listExchanges() {

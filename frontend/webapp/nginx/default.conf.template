@@ -51,6 +51,18 @@ server {
     proxy_ssl_server_name on;
   }
 
+  # Vendored MWS Charts (public/mws → build/client/mws), served at /mws/. Its API calls go to
+  # /api/v1/mws/… and its market feed to /api/v1/mws/ws — both matched by location /api/ above, which
+  # already forwards the WebSocket upgrade headers.
+  location = /mws {
+    return 301 /mws/;
+  }
+
+  location /mws/ {
+    add_header Cache-Control "no-cache";
+    try_files $uri $uri/index.html /mws/index.html;
+  }
+
   # Hashed build assets never change.
   location /assets/ {
     expires 1y;

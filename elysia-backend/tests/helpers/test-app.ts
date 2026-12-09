@@ -12,6 +12,7 @@ import { silentLogger } from '../../src/logger';
 import { createMarketModule } from '../../src/modules/market';
 import { createCommunityModule, marketInstrumentResolver } from '../../src/modules/community';
 import { createCalendarModule, type CalendarRequest } from '../../src/modules/calendar';
+import { betterAuthAccount, createMwsCompatModule } from '../../src/modules/mws-compat';
 import { createNewsModule, type NewsSource } from '../../src/modules/news';
 import { createPaperTradingModule } from '../../src/modules/paper-trading';
 import { createPortfolioModule, marketPriceSource } from '../../src/modules/portfolio';
@@ -112,11 +113,12 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   const community = createCommunityModule({
     db: database.appDb, requireActiveUser: identity.requireActiveUser, instruments: marketInstrumentResolver(market.service), publicBaseUrl: TEST_ORIGIN, clock,
   });
-  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar });
+  const mwsCompat = createMwsCompatModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub }, account: betterAuthAccount(identity.auth), clock });
+  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, mwsCompat });
   const app = Object.assign(nativeApp, {
     request: (path: string, init?: RequestInit) => nativeApp.handle(new Request(new URL(path, TEST_ORIGIN).href, init)),
   });
-  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, history, model, provider, feed, sms, clock, ...database };
+  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, mwsCompat, history, model, provider, feed, sms, clock, ...database };
 }
 
 let clientCount = 0;

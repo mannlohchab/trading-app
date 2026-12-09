@@ -8,6 +8,7 @@ import type { CommunityModule } from './modules/community';
 import type { CalendarModule } from './modules/calendar';
 import type { IdentityModule } from './modules/identity';
 import type { MarketModule } from './modules/market';
+import type { MwsCompatModule } from './modules/mws-compat';
 import type { NewsModule } from './modules/news';
 import type { PaperTradingModule } from './modules/paper-trading';
 import type { PortfolioModule } from './modules/portfolio';
@@ -29,6 +30,8 @@ export type AppDeps = {
   community: CommunityModule;
   portfolio: PortfolioModule;
   calendar: CalendarModule;
+  /** API for the vendored MWS Charts terminal. */
+  mwsCompat: MwsCompatModule;
   /** Optional Prometheus HTTP metrics (count and latency per route pattern). */
   metrics?: { recordHttp: (method: string, route: string, status: number, seconds: number) => void };
 };
@@ -48,7 +51,7 @@ const securityHeaders = {
 };
 
 /** Native Elysia routes, compiled once and served through Bun's router in production. */
-export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, metrics }: AppDeps) {
+export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, mwsCompat, metrics }: AppDeps) {
   const app = new Elysia({
     name: 'trading-api',
     websocket: { maxPayloadLength: WS_LIMITS.maxMessageBytes, backpressureLimit: WS_LIMITS.maxBufferedBytes, closeOnBackpressureLimit: true },
@@ -96,6 +99,7 @@ export function createApp({ clientOrigin, pingDatabase, identity, profiles, mark
     .use(community.routes)
     .use(portfolio.routes)
     .use(calendar.routes)
+    .use(mwsCompat.routes)
     .onError(handleApiError));
 
   app.onError(handleApiError);
