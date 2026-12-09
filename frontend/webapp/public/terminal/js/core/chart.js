@@ -8,11 +8,11 @@ export const THEMES = {
   dark: { bg: '#0f0f0f', grid: 'rgba(242,242,242,0.06)', text: '#b2b5be', textStrong: '#dbdbdb', axisBg: '#0f0f0f', border: '#2a2e39',
     up: '#089981', down: '#f23645', wickUp: '#089981', wickDown: '#f23645', borderUp: '#089981', borderDown: '#f23645',
     volUp: 'rgba(8,153,129,0.35)', volDown: 'rgba(242,54,69,0.35)', cross: '#9598a1', crossLabel: '#363a45',
-    accent: '#2962ff', line: '#2962ff', watermark: 'rgba(178,181,190,0.06)', session: 'rgba(41,98,255,0.3)', bid: '#2962ff', ask: '#ff9800' },
+    accent: '#2962ff', line: '#2962ff', watermark: 'rgba(178,181,190,0.06)', session: 'rgba(41,98,255,0.3)', bid: '#2962ff', ask: '#ff9800', mark: '#ffffff', markText: '#000000' },
   light: { bg: '#ffffff', grid: 'rgba(42,46,57,0.06)', text: '#131722', textStrong: '#131722', axisBg: '#ffffff', border: '#e0e3eb',
     up: '#089981', down: '#f23645', wickUp: '#089981', wickDown: '#f23645', borderUp: '#089981', borderDown: '#f23645',
     volUp: 'rgba(8,153,129,0.3)', volDown: 'rgba(242,54,69,0.3)', cross: '#9598a1', crossLabel: '#131722',
-    accent: '#2962ff', line: '#2962ff', watermark: 'rgba(19,23,34,0.05)', session: 'rgba(41,98,255,0.3)', bid: '#2962ff', ask: '#ff9800' },
+    accent: '#2962ff', line: '#2962ff', watermark: 'rgba(19,23,34,0.05)', session: 'rgba(41,98,255,0.3)', bid: '#2962ff', ask: '#ff9800', mark: '#000000', markText: '#ffffff' },
 };
 export const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
 
@@ -482,8 +482,8 @@ export class Chart extends Emitter {
     if (p.id === 'main' && this.n) {
       const i = this.n - 1, cl = this.disp.close[i], op = this.disp.open[i];
       if (this.settings.priceLine) labels.push({ v: cl, color: cl >= op ? th.up : th.down, text: this.fmtAxis(p, cl), sub: this._countdown() });
-      if (this.settings.bidAsk && this.live?.bid && this.replayCut == null) { labels.push({ v: this.live.bid, color: th.bid, text: this.fmtAxis(p, this.live.bid) }); labels.push({ v: this.live.ask, color: th.ask, text: this.fmtAxis(p, this.live.ask) }); }
-      if (this.settings.alertLines && this.replayCut == null) for (const a of this._symbolAlerts()) labels.push({ v: a.price, color: '#ff9800', text: this.fmtAxis(p, a.price) });
+      if (this.settings.bidAsk && this.live?.bid && this.replayCut == null) { labels.push({ v: this.live.bid, color: th.bid, text: this.fmtAxis(p, this.live.bid) }); labels.push({ v: this.live.ask, color: th.mark, fg: th.markText, text: this.fmtAxis(p, this.live.ask) }); }
+      if (this.settings.alertLines && this.replayCut == null) for (const a of this._symbolAlerts()) labels.push({ v: a.price, color: th.mark, fg: th.markText, text: this.fmtAxis(p, a.price) });
       for (const cmp of this.compares) { const al = alignCompare(this.disp.time, cmp.bars); const base = firstFinite(al, Math.max(0, this.visibleRange().from)); const lv = lastFinite(al); if (base && lv) labels.push({ v: lv / base * this._base, color: cmp.color, text: this.fmtAxis(p, lv / base * this._base) }); }
     }
     if (!this.hiddenIndicators) for (const id of p.ind) {
@@ -498,7 +498,7 @@ export class Chart extends Emitter {
       const y = this.yOf(p, L.v); if (y < p.top || y > p.top + p.height) continue;
       const h = L.sub ? 30 : 17;
       c.fillStyle = L.color; roundRect(c, x + 1, y - 8.5, AXIS_W - 2, h, 2); c.fill();
-      c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(L.text, x + 6, y);
+      c.fillStyle = L.fg || '#fff'; c.textAlign = 'left'; c.fillText(L.text, x + 6, y);
       if (L.sub) { c.font = '10px ' + FONT; c.fillText(L.sub, x + 6, y + 13); c.font = '12px ' + FONT; }
     }
     if (p.id === 'main' && this.drawings && !this.hiddenDrawings) this.drawings.renderAxisLabels(c, p, x);
@@ -521,7 +521,7 @@ export class Chart extends Emitter {
       const y = Math.round(this.yOf(p, cl)) + 0.5; c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke();
     }
     if (this.settings.bidAsk && this.live?.bid && this.replayCut == null) {
-      for (const [v, col] of [[this.live.bid, th.bid], [this.live.ask, th.ask]]) { c.strokeStyle = hexA(col, 0.7); const y = Math.round(this.yOf(p, v)) + 0.5; c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); }
+      for (const [v, col] of [[this.live.bid, th.bid], [this.live.ask, th.mark]]) { c.strokeStyle = hexA(col, 0.7); const y = Math.round(this.yOf(p, v)) + 0.5; c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); }
     }
     this._alertHit = [];
     if (this.settings.alertLines && this._symbolAlerts().length && this.replayCut == null) {
@@ -529,13 +529,13 @@ export class Chart extends Emitter {
       for (const a of this._symbolAlerts()) {
         const y = Math.round(this.yOf(p, a.price)) + 0.5; if (!isFinite(y) || y < p.top || y > p.top + p.height) continue;
         const drag = this._drag?.kind === 'alert' && this._drag.a === a;
-        c.setLineDash([4, 3]); c.strokeStyle = drag ? '#ff9800' : 'rgba(255,152,0,0.85)'; c.lineWidth = drag ? 1.5 : 1;
+        c.setLineDash([4, 3]); c.strokeStyle = drag ? th.mark : hexA(th.mark, 0.85); c.lineWidth = drag ? 1.5 : 1;
         c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); c.setLineDash([]); c.lineWidth = 1;
         c.font = '11px ' + FONT; const txt = a.text || 'Alert', tw = c.measureText(txt).width, lw = tw + 44, lx = x0 + w - lw - 8, ly = y - 10;
-        c.fillStyle = '#ff9800'; roundRect(c, lx, ly, lw, 20, 3); c.fill();
-        alarmIcon(c, lx + 10, y, '#fff');
-        c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(txt, lx + 20, y + 0.5);
-        const xx = lx + lw - 12; c.strokeStyle = '#fff'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(xx - 3.5, y - 3.5); c.lineTo(xx + 3.5, y + 3.5); c.moveTo(xx + 3.5, y - 3.5); c.lineTo(xx - 3.5, y + 3.5); c.stroke(); c.lineWidth = 1;
+        c.fillStyle = th.mark; roundRect(c, lx, ly, lw, 20, 3); c.fill();
+        alarmIcon(c, lx + 10, y, th.markText);
+        c.fillStyle = th.markText; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(txt, lx + 20, y + 0.5);
+        const xx = lx + lw - 12; c.strokeStyle = th.markText; c.lineWidth = 1.4; c.beginPath(); c.moveTo(xx - 3.5, y - 3.5); c.lineTo(xx + 3.5, y + 3.5); c.moveTo(xx + 3.5, y - 3.5); c.lineTo(xx - 3.5, y + 3.5); c.stroke(); c.lineWidth = 1;
         this._alertHit.push({ a, y, label: [lx, ly, lw - 22, 20], x: [lx + lw - 22, ly, 22, 20] });
       }
     }
@@ -565,7 +565,7 @@ export class Chart extends Emitter {
     for (let i = a; i <= b; i++) {
       const v = d.volume[i]; if (!v) continue;
       const h = v / mx * hh, x = this.xOf(i);
-      c.fillStyle = d.close[i] >= d.open[i] ? th.volUp : th.volDown;
+      c.fillStyle = hexA(d.close[i] >= d.open[i] ? th.up : th.down, 0.5);
       c.fillRect(Math.round(x - bw / 2), base - h, Math.max(1, Math.round(bw)), h);
     }
   }

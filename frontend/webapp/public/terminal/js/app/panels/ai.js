@@ -22,15 +22,17 @@ export default {
   icon: QI.ai,
   mount(el, app) {
     el.classList.add('ai-root');
-    const head = h('div', { class: 'ai-head muted' });
-    const q = h('input', { class: 'input ai-q', placeholder: 'Ask about this chart, e.g. "support levels", "any RSI divergence?"', onkeydown: (e) => { if (e.key === 'Enter') ask(); } });
+    const head = h('div', { class: 'ai-head' });
+    let last = null;   // last run {keys,label}, re-run when the symbol or chart changes
+    const q = h('input', { class: 'input ai-q', placeholder: 'Ask about this chart: "support levels", "RSI divergence?"', onkeydown: (e) => { if (e.key === 'Enter') ask(); } });
     const out = h('div', { class: 'ai-out' });
     const chips = h('div', { class: 'ai-chips' }, Object.entries(ANALYZERS).map(([k, a]) => h('button', { class: 'chip ai-chip', text: a.label, onclick: () => runKeys([k], a.label) })));
     el.append(
       head,
       h('div', { class: 'row ai-ask' }, q, h('button', { class: 'btn primary sm', text: 'Ask', onclick: () => ask() })),
+      h('div', { class: 'ai-sec', text: 'Quick analysis' }),
       chips,
-      h('div', { class: 'ai-note muted', text: 'No AI language model is called. Answers are fixed-rule calculations on the bars loaded on the active chart. Nothing here is investment advice and nothing is guaranteed.' }),
+      h('div', { class: 'ai-note', title: 'No AI language model is called. Answers are fixed-rule calculations on the bars loaded on the active chart. Nothing here is investment advice and nothing is guaranteed.' }, h('span', { text: 'Rule-based maths on the loaded bars, not an AI model and not advice.' })),
       out,
     );
 
@@ -41,15 +43,16 @@ export default {
     function renderHead() {
       const c = cell();
       const n = c?.feed?.bars?.time?.length || 0;
-      head.textContent = c ? `${c.ins?.display || c.ins?.symbol || ''} · ${c.tf} · ${n} bars` : 'No active chart';
+      head.replaceChildren(...(c ? [h('b', { class: 'ai-sym', text: c.ins?.display || c.ins?.symbol || '' }), h('span', { class: 'ai-pill', text: c.tf }), h('span', { class: 'muted', text: `${n} bars` }), h('span', { style: 'flex:1' }), h('button', { class: 'ai-mini', title: 'Re-run on the latest bars', text: 'Refresh', onclick: () => last && runKeys(last.keys, last.label) })] : [h('span', { class: 'muted', text: 'No active chart' })]));
     }
 
-    function section(title, calculated, interpretation, extra) {
+    const biasCls = (b) => /bull|up/i.test(b) ? 'up' : /bear|down/i.test(b) ? 'down' : 'flat';
+    function section(title, calculated, interpretation, extra, badge) {
       return h('div', { class: 'card ai-card' },
-        h('div', { class: 'ai-title', text: title }),
+        h('div', { class: 'ai-title' }, h('span', { text: title }), badge ? h('span', { class: 'ai-badge ' + biasCls(badge), text: badge }) : null),
         h('div', { class: 'ai-sub', text: 'Calculated' }),
         h('ul', { class: 'ai-list' }, calculated.map((x) => h('li', {}, x))),
-        interpretation ? [h('div', { class: 'ai-sub', text: 'Interpretation (probabilistic, not advice)' }), h('div', { class: 'ai-interp', text: interpretation })] : null,
+        interpretation ? [h('div', { class: 'ai-sub', text: 'Reading (probabilistic)' }), h('div', { class: 'ai-interp', text: interpretation })] : null,
         extra || null);
     }
     const na = (title, why) => h('div', { class: 'card ai-card' }, h('div', { class: 'ai-title', text: title }), h('div', { class: 'muted', text: `Not available: ${why}` }));
@@ -63,8 +66,9 @@ export default {
 
     async function runKeys(keys, label) {
       renderHead();
+      last = { keys, label };
       const c = cell(), b = barsOf(c);
-      put(out, h('div', { class: 'ai-asked muted', text: `Q: ${label} -> ${keys.map((k) => ANALYZERS[k]?.label || k).join(', ')}` }));
+      put(out, h('div', { class: 'ai-asked' }, h('span', { class: 'ai-q-text', text: label }), h('button', { class: 'ai-mini', text: 'Clear', onclick: () => { last = null; out.replaceChildren(); showEmpty(); } })));
       if (!b) { out.append(na('Chart data', 'no bars are loaded on the active chart.')); return; }
       for (const k of keys) {
         try { out.append(await analyzers[k](c, b, label)); } catch (e) { out.append(na(ANALYZERS[k]?.label || k, e.message || String(e))); }
@@ -81,7 +85,7 @@ export default {
           `EMA alignment: ${t.alignment}`,
           `ADX(14) ${fmt.num(t.adx, 1)} (${t.strength}); +DI ${fmt.num(t.plusDI, 1)}, -DI ${fmt.num(t.minusDI, 1)}`,
           `Confirmed swings (5/5): ${t.swingHighs}, ${t.swingLows}`,
-        ], `Rule-based bias: ${t.bias} (score ${t.score} from EMA alignment, swing sequence and DI). Trends can reverse at any bar; this describes the past ${t.bars} bars only.`);
+        ], `Rule-based bias: ${t.bias} (score ${t.score} from EMA alignment, swing sequence and DI). Trends can reverse at any bar; this describes the past ${t.bars} bars only.`, null, t.bias);
       },
       sr(c, b) {
         const r = supportResistance(b);
@@ -111,7 +115,7 @@ export default {
           m.lastSwingHigh ? `Last confirmed swing high ${fmt.px(m.lastSwingHigh.price)}${m.lastSwingHigh.broken ? ' (broken)' : ''}` : 'No confirmed swing high',
           m.lastSwingLow ? `Last confirmed swing low ${fmt.px(m.lastSwingLow.price)}${m.lastSwingLow.broken ? ' (broken)' : ''}` : 'No confirmed swing low',
           ...ev.map((e) => h('span', {}, `${e.kind} ${e.dir} through ${fmt.px(e.level)} at `, timeLink(e.time))),
-        ], 'BOS = close through the last confirmed swing in the direction of the current structure; CHoCH = first close through it against the structure. Swings need 5 bars on each side, so events lag.');
+        ], 'BOS = close through the last confirmed swing in the direction of the current structure; CHoCH = first close through it against the structure. Swings need 5 bars on each side, so events lag.', null, m.bias);
       },
       async mtf(c) {
         const tfs = [...new Set(['1D', '1H', c.tf])].filter((t) => !/s$/.test(t));
@@ -191,10 +195,12 @@ export default {
       app.toast(`${lines.length} trendline(s) drawn`, 'ok');
     }
 
-    const offs = [app.on?.('symbol', () => renderHead()), app.on?.('active', () => renderHead())].filter(Boolean);
+    function showEmpty() { if (!out.childElementCount) out.append(h('div', { class: 'ai-empty muted', text: 'Pick a quick analysis above or type a question. Results appear here.' })); }
+    const refresh = () => { renderHead(); if (last && barsOf(cell())) runKeys(last.keys, last.label); };
+    const offs = [app.on?.('symbol', refresh), app.on?.('active', refresh)].filter(Boolean);
     renderHead();
     return {
-      show() { renderHead(); if (!out.childElementCount && barsOf(cell())) runKeys(['trend', 'sr'], 'Overview'); },
+      show() { renderHead(); if (!out.childElementCount && barsOf(cell())) runKeys(['trend', 'sr'], 'Overview'); else showEmpty(); },
       hide() {},
       destroy() { offs.forEach((f) => f()); },
     };
