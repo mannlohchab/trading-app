@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { ProviderUnavailableError } from '../../src/modules/market/application/errors';
 import type { FeedEvent, FeedStatus } from '../../src/modules/market/application/ports';
 import { FASTFOREX_LISTINGS } from '../../src/modules/market/infrastructure/fastforex/fastforex-catalog';
-import { FastForexHttp, type FastForexBar, type FastForexQuote } from '../../src/modules/market/infrastructure/fastforex/fastforex-http';
+import { FastForexHistoryLimitError, FastForexHttp, type FastForexBar, type FastForexQuote } from '../../src/modules/market/infrastructure/fastforex/fastforex-http';
 import { FastForexLiveFeed, type FastForexSocket } from '../../src/modules/market/infrastructure/fastforex/fastforex-live-feed';
 import { FastForexRestProvider } from '../../src/modules/market/infrastructure/fastforex/fastforex-rest.provider';
 import { bucketStart, UTC_OFFSET_MS } from '../../src/modules/market/infrastructure/ist-time';
@@ -88,6 +88,11 @@ describe('HTTP client', () => {
     status = 403;
     const plan = await http.ohlc('EURUSD', 'PT1M', now).catch(e => e);
     expect(plan.message).toContain('Premium');
+    expect(plan).not.toBeInstanceOf(FastForexHistoryLimitError);
+
+    const trial = fakeFetch(() => Response.json({ error: 'Historical data limited during trial' }, { status: 403 }));
+    const old = await client(trial.fetch, () => now).ohlc('EURUSD', 'PT1H', now - 30 * 86_400_000).catch(e => e);
+    expect(old).toBeInstanceOf(FastForexHistoryLimitError);
   });
 });
 
@@ -141,6 +146,25 @@ describe('REST provider', () => {
     await new FastForexRestProvider({ http: short.http, now: () => NOW }).fetchCandles('GBPUSD', '1h', { limit: 300 });
     expect(short.ohlcCalls).toHaveLength(1);
     expect(await p.fetchCandles('NOPE', '1h', { limit: 10 })).toEqual([]);
+  });
+
+  test('a trial key\'s history window ends the history instead of failing the load', async () => {
+    const hours = Array.from({ length: 1000 }, (_, i) => bar(NOW - (1000 - i) * HOUR, 1, 1.01, 0.99, 1));
+    const { http } = fakeHttp(hours);
+    const windowStart = NOW - 150 * HOUR; // pages ending before this are refused, like FastForex trials
+    const ohlc = http.ohlc.bind(http);
+    http.ohlc = async (pair, interval, end, limit) => {
+      if (end < windowStart) throw new FastForexHistoryLimitError('Historical data limited during trial');
+      return ohlc(pair, interval, end, limit);
+    };
+    const p = new FastForexRestProvider({ http, now: () => NOW });
+    const latest = await p.fetchCandles('EURUSD', '1h', { limit: 500 });
+    expect(latest).toHaveLength(200); // the two pages inside the window
+    expect(await p.fetchCandles('EURUSD', '1h', { limit: 500, endTime: latest[0]!.openTime - 1 })).toEqual([]);
+
+    // Any other refusal still fails, so the stored history is served instead.
+    http.ohlc = async () => { throw new ProviderUnavailableError('FastForex plan does not include /fx/ohlc/time-series'); };
+    await expect(p.fetchCandles('EURUSD', '1h', { limit: 10 })).rejects.toBeInstanceOf(ProviderUnavailableError);
   });
 
   test('tickers use the live bid and the day bars, refreshed at most every 15 minutes', async () => {

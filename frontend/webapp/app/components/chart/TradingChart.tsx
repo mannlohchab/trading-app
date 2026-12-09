@@ -103,7 +103,7 @@ export function TradingChart({
   /** Sell / Buy on the chart legend. The ticket side is set either way. */
   onTrade?: (side: Side) => void;
 }) {
-  const { interval, setInterval, setOrderSideFocus, setSymbol, symbol } = useTradingStore();
+  const { interval, setInterval, setOrderSideFocus, setSymbol, symbol, pricePrecision } = useTradingStore();
   const { toast } = useToast();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -111,6 +111,8 @@ export function TradingChart({
 
   const [history, setHistory] = useState<"loading" | "ready" | "error">("loading");
   const [historyAttempt, setHistoryAttempt] = useState(0);
+  /** Decimals the loaded history uses, for pairs whose instrument (tick size) isn't known yet. */
+  const [historyDecimals, setHistoryDecimals] = useState(2);
   const [olderLoading, setOlderLoading] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [chartType, setChartType] = useState<ChartType>(savedChartType);
@@ -215,6 +217,7 @@ export function TradingChart({
 
     controller.setInterval(interval);
     controller.setBars([]);
+    setHistoryDecimals(2);
     setHistory("loading");
     setOlderLoading(false);
 
@@ -223,8 +226,9 @@ export function TradingChart({
     const limit = pending ? barsForRange(pending) : PAGE_SIZE;
 
     fetchCandles(symbol, interval, limit, undefined, abort.signal)
-      .then(({ candles }) => {
+      .then(({ candles, pricePrecision: decimals }) => {
         if (disposed) return;
+        setHistoryDecimals(decimals);
         controller.setBars(candles);
         if (pending) controller.showSpan(rangeSpanMs(pending));
         hasMore = candles.length >= limit;
@@ -270,6 +274,11 @@ export function TradingChart({
       stopCandles();
     };
   }, [controller, symbol, interval, historyAttempt, toast]);
+
+  // The price axis steps by the pair's tick: two decimals would flatten forex (1.0863) to 1.09.
+  useEffect(() => {
+    controller?.setPrecision(Math.max(pricePrecision, historyDecimals));
+  }, [controller, pricePrecision, historyDecimals]);
 
   useEffect(() => {
     if (!controller) return;

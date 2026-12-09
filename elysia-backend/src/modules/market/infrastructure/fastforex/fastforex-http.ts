@@ -107,6 +107,10 @@ export class FastForexHttp {
       this.block(60_000, 'FastForex refused the API key');
       throw new ProviderUnavailableError(`FastForex refused the API key (${reason}). Check FASTFOREX_API_KEY.`, 60_000);
     }
+    if (response.status === 403 && /historical data limited/i.test(reason)) {
+      // Trial keys only reach back a week or two; newer history still loads.
+      throw new FastForexHistoryLimitError(`FastForex history does not reach that far back on this plan (${reason})`);
+    }
     if (response.status === 403) {
       // The endpoint is not on this plan (OHLC history needs Premium; quotes need Extra or Premium).
       throw new ProviderUnavailableError(`FastForex plan does not include ${path} (${reason}). Candles need the Premium plan.`, 60_000);
@@ -127,4 +131,12 @@ export class FastForexHttp {
   }
 
   private now() { return (this.options.now ?? Date.now)(); }
+}
+
+/** The plan's history window ends before the requested time (FastForex trials keep about a week). */
+export class FastForexHistoryLimitError extends ProviderUnavailableError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FastForexHistoryLimitError';
+  }
 }

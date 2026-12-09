@@ -8,7 +8,7 @@ import { normalizeDecimal } from '../../domain/rules';
 import type { Candle, Instrument, Ticker } from '../../domain/types';
 import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { FASTFOREX_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type FastForexListing } from './fastforex-catalog';
-import { OHLC_PAGE_LIMIT, type FastForexBar, type FastForexHttp, type FastForexInterval, type FastForexQuote } from './fastforex-http';
+import { FastForexHistoryLimitError, OHLC_PAGE_LIMIT, type FastForexBar, type FastForexHttp, type FastForexInterval, type FastForexQuote } from './fastforex-http';
 
 /** Most OHLC requests per candle load: 1,000 base bars. Each request counts against the monthly quota. */
 const MAX_REQUESTS = 10;
@@ -145,7 +145,14 @@ export class FastForexRestProvider implements MarketDataProvider {
     let cursor = end;
     for (let requests = 0; requests < MAX_REQUESTS && bars.length < needed; requests++) {
       const want = Math.min(OHLC_PAGE_LIMIT, needed - bars.length);
-      const page = await this.options.http.ohlc(symbol, source.interval, cursor, want);
+      let page: FastForexBar[];
+      try {
+        page = await this.options.http.ohlc(symbol, source.interval, cursor, want);
+      } catch (error) {
+        // Older than the plan keeps: serve what was fetched; no bars means no older history.
+        if (error instanceof FastForexHistoryLimitError) break;
+        throw error;
+      }
       bars = [...page, ...bars];
       if (page.length < want) break; // no older history
       cursor = page[0]!.time - 1;
