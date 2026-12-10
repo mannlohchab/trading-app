@@ -32,7 +32,7 @@ export class Chart extends Emitter {
     this.settings = Object.assign({
       theme: 'dark', type: 'candles', typeParams: {}, grid: true, gridV: true, crosshair: 'cross', showVolume: true,
       priceLine: true, countdown: true, hiLo: true, prevClose: false, sessionBreaks: true, watermark: false,
-      bidAsk: true, leftAxis: false, rightOffset: 10, autoScroll: true, magnet: false, magnetStrong: false,
+      bidAsk: false, leftAxis: false, rightOffset: 10, autoScroll: true, magnet: false, magnetStrong: false,
       colors: {}, candleWidth: 0.72, volumeHeight: 0.18, logScale: false, scaleMode: 'normal', inverted: false,
       lockScale: false, showLegend: true, legendValues: true, precision: 'default', marginTop: 8, marginBottom: 8, colorByPrev: false,
       lgTitle: true, lgOHLC: true, lgChange: true, lgVolume: true, lgIndTitles: true, lgIndInputs: true, lgIndValues: true, buySell: true,
@@ -41,6 +41,7 @@ export class Chart extends Emitter {
       wmContent: 'symbol', wmText: '', wmColor: null, wmOpacity: 0.08,   // symbol watermark (Chart settings > Status line)
     }, opts.settings || {});
     if (!(opts.settings && 'wmContent' in opts.settings)) this.settings.watermark = true;   // charts saved before the watermark options: symbol watermark on
+    if (!(opts.settings && 'bidAskV' in opts.settings)) { this.settings.bidAsk = false; this.settings.bidAskV = 1; }   // charts saved while bid/ask lines were on by default: turn them off once
     this.raw = emptyBars(); this.bars = emptyBars(); this.disp = null;
     this.meta = { tf: '1D', tfSec: 86400, instrument: null, intraday: false };
     this.panes = [{ id: 'main', h: 1, auto: true, min: 0, max: 1, ind: [] }];
