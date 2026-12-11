@@ -230,7 +230,7 @@ body {
 }
 /* Soft warm glow: layered radial gradients, heavily blurred, like a lit frosted panel. */
 .auth-glow {
-  background: #f6e9e4;
+  background: #e7edfb;
   isolation: isolate;
 }
 .auth-glow::before {
@@ -239,10 +239,10 @@ body {
   inset: -20%;
   z-index: -1;
   background:
-    radial-gradient(42% 38% at 46% 62%, #ef7a42 0%, rgba(239, 122, 66, 0) 100%),
-    radial-gradient(38% 34% at 22% 84%, #f29a62 0%, rgba(242, 154, 98, 0) 100%),
-    radial-gradient(40% 42% at 92% 78%, #fbe3c4 0%, rgba(251, 227, 196, 0) 100%),
-    radial-gradient(55% 45% at 70% 18%, #f3dfe0 0%, rgba(243, 223, 224, 0) 100%),
-    radial-gradient(50% 40% at 10% 20%, #ead9dc 0%, rgba(234, 217, 220, 0) 100%);
+    radial-gradient(42% 38% at 46% 62%, #2962ff 0%, rgba(41, 98, 255, 0) 100%),
+    radial-gradient(38% 34% at 22% 84%, #5b8cff 0%, rgba(91, 140, 255, 0) 100%),
+    radial-gradient(40% 42% at 92% 78%, #cfe0ff 0%, rgba(207, 224, 255, 0) 100%),
+    radial-gradient(55% 45% at 70% 18%, #e3e9f7 0%, rgba(227, 233, 247, 0) 100%),
+    radial-gradient(50% 40% at 10% 20%, #dde4f3 0%, rgba(221, 228, 243, 0) 100%);
   filter: blur(34px);
 }

@@ -11,16 +11,13 @@ export function AuthShell({ title, subtitle, children, footer }: { title?: strin
         <aside className="auth-glow relative hidden min-h-[540px] flex-col justify-between overflow-hidden rounded-[16px] p-7 md:flex">
           <Brand />
           <div className="relative">
-            <p className="text-body text-[#3d2a22]/80">Trade with a clear head</p>
-            <p className="mt-3 max-w-[300px] text-[27px] leading-[1.22] font-medium tracking-tight text-[#1c1210]">
+            <p className="text-body text-[#1d2a4a]/80">Trade with a clear head</p>
+            <p className="mt-3 max-w-[300px] text-[27px] leading-[1.22] font-medium tracking-tight text-[#0c1530]">
               Practise, backtest and analyse every trade in one place.
             </p>
           </div>
         </aside>
         <main className="flex flex-col justify-center px-6 py-10 sm:px-12 md:px-14">
-          <div className="mb-8 md:hidden">
-            <Brand />
-          </div>
           <Spark />
           {title && <h1 className="mt-4 text-[30px] leading-[1.15] font-semibold tracking-tight text-[#0d0d12]">{title}</h1>}
           <p className="mt-2 max-w-[340px] text-body text-[#8a8a94]">{subtitle}</p>
@@ -34,24 +31,20 @@ export function AuthShell({ title, subtitle, children, footer }: { title?: strin
 
 function Brand() {
   return (
-    <div className="relative flex items-center gap-2 text-control font-semibold tracking-tight text-[#14100e]">
+    <div className="relative flex items-center gap-2 text-control font-semibold tracking-tight text-[#0c1530]">
       <img src="/img/icon.png" alt="" width={24} height={24} className="rounded-md" />
       TradingGurukul
     </div>
   );
 }
 
-/** The orange asterisk above the heading. */
+/** The TradingGurukul logo above the heading. */
 function Spark() {
-  return (
-    <svg aria-hidden width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="#f0743e" strokeWidth="3.2" strokeLinecap="round">
-      <path d="M15 3v24M4.6 9l20.8 12M4.6 21 25.4 9" />
-    </svg>
-  );
+  return <img src="/img/icon.png" alt="TradingGurukul" width={40} height={40} className="rounded-[10px]" />;
 }
 
 /** Footer link in the accent colour (e.g. "Sign up"). */
-export const authLinkClass = "font-medium text-[#e8662f] hover:text-[#c9521f]";
+export const authLinkClass = "font-medium text-[#2962ff] hover:text-[#1e53e5]";
 
 export function AuthField({ label, type, ...input }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
   const [shown, setShown] = useState(false);
@@ -63,7 +56,7 @@ export function AuthField({ label, type, ...input }: { label: string } & InputHT
         <input
           {...input}
           type={isPassword && shown ? "text" : type}
-          className="h-11 w-full rounded-lg border border-[#e6e6ea] bg-white px-3.5 text-control text-[#14141a] outline-none transition-colors placeholder:text-[#b4b4bc] focus:border-[#f0743e] focus:ring-3 focus:ring-[#f0743e]/15 focus-visible:outline-none"
+          className="h-11 w-full rounded-lg border border-[#e6e6ea] bg-white px-3.5 text-control text-[#14141a] outline-none transition-colors placeholder:text-[#b4b4bc] focus:border-[#2962ff] focus:ring-3 focus:ring-[#2962ff]/15 focus-visible:outline-none"
           style={isPassword ? { paddingRight: 44 } : undefined}
         />
         {isPassword && (
@@ -109,7 +102,7 @@ export function AuthSubmit({ pending, label, pendingLabel }: { pending: boolean;
 export function AuthLoading() {
   return (
     <div role="status" className="auth-page flex min-h-dvh items-center justify-center gap-2 text-control text-[#8a8a94]">
-      <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-[#e6e6ea] border-t-[#f0743e]" />
+      <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-[#e6e6ea] border-t-[#2962ff]" />
       Loading…
     </div>
   );
