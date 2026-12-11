@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import type { Route } from "./+types/backtest-detail";
+import { AnalyticsView } from "../components/backtests/AnalyticsView";
+import { Journal } from "../components/backtests/Journal";
 import { EquityChart } from "../components/charts/EquityChart";
 import { ApiError } from "../lib/api/client";
 import { humanizeApiError } from "../lib/auth";
 import { getSession, listSessionTrades, openInTerminal } from "../lib/backtests/api";
+import { exportCsvUrl, getAnalytics, listPlaybooks, shareSession, shareUrl, unshareSession, type Analytics, type AnalyticsFilter, type Playbook } from "../lib/backtests/insights";
 import { computeStats, equityCurve, liveTrades, money, pct, rFmt, shortDate, symbolName, type ReplaySession, type ReplayTrade, type SessionStats } from "../lib/backtests/stats";
 import { toneOf } from "./backtests";
 
@@ -15,7 +18,13 @@ export function meta({}: Route.MetaArgs) {
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
 
-type Tab = "overview" | "trades";
+type Tab = "overview" | "trades" | "journal" | "analytics";
+const TABS: [Tab, string][] = [
+  ["overview", "Overview"],
+  ["trades", "Trades"],
+  ["journal", "Journal"],
+  ["analytics", "Analytics"],
+];
 
 export default function BacktestDetailPage() {
   const { id = "" } = useParams();
@@ -23,6 +32,11 @@ export default function BacktestDetailPage() {
   const [trades, setTrades] = useState<ReplayTrade[] | null>(null);
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
+  const reloadPlaybooks = () => listPlaybooks().then(setPlaybooks).catch(() => {});
+  useEffect(() => {
+    reloadPlaybooks();
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -73,20 +87,38 @@ export default function BacktestDetailPage() {
                 {session.mode === "prop" ? "Prop" : "Practice"} · {session.status.toLowerCase()}
               </span>
             </div>
-            <a href={openInTerminal(session.id)} className="flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover">
-              Open in terminal
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <ShareButton sessionId={session.id} initialToken={session.share_token ?? null} />
+              <a href={exportCsvUrl(session.id)} download className="flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2">
+                Export CSV
+              </a>
+              <a href={openInTerminal(session.id)} className="flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover">
+                Open in terminal
+              </a>
+            </div>
           </div>
 
           <div className="mt-4 inline-flex rounded-full border border-ex-border bg-ex-panel p-1 shadow-card" role="tablist">
-            {(["overview", "trades"] as const).map((t) => (
+            {TABS.map(([t, name]) => (
               <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`h-8 rounded-full px-4 text-body ${tab === t ? "bg-ex-panel-2 font-medium text-ex-text" : "text-ex-muted hover:text-ex-text"}`}>
-                {t === "overview" ? "Overview" : `Trades · ${stats.trades}`}
+                {t === "trades" ? `Trades · ${stats.trades}` : name}
               </button>
             ))}
           </div>
 
-          {tab === "overview" ? <Overview session={session} stats={stats} curve={curve} rows={rows} onAllTrades={() => setTab("trades")} /> : <TradeTable session={session} rows={rows} />}
+          {tab === "overview" && <Overview session={session} stats={stats} curve={curve} rows={rows} onAllTrades={() => setTab("trades")} />}
+          {tab === "trades" && <TradeTable session={session} rows={rows} />}
+          {tab === "journal" && (
+            <Journal
+              sessionId={session.id}
+              currency={session.currency}
+              trades={rows}
+              playbooks={playbooks}
+              onTradeSaved={(t) => setTrades((all) => all && all.map((x) => (x.id === t.id ? { ...x, ...t } : x)))}
+              onPlaybooksChanged={reloadPlaybooks}
+            />
+          )}
+          {tab === "analytics" && <AnalyticsTab session={session} rows={rows} playbooks={playbooks} />}
         </>
       )}
     </div>
@@ -291,6 +323,121 @@ function TradeTable({ session, rows }: { session: ReplaySession; rows: ReplayTra
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Analytics with filters; the server computes everything so the share page and CSV agree with it. */
+function AnalyticsTab({ session, rows, playbooks }: { session: ReplaySession; rows: ReplayTrade[]; playbooks: Playbook[] }) {
+  const [filter, setFilter] = useState<AnalyticsFilter>({});
+  const [data, setData] = useState<Analytics | null>(null);
+  const [error, setError] = useState("");
+  const tags = useMemo(() => [...new Set(rows.flatMap((t) => t.tags ?? []))].sort(), [rows]);
+  const symbols = session.symbols;
+  const names = useMemo(() => Object.fromEntries(playbooks.map((p) => [p.id, p.name])), [playbooks]);
+
+  useEffect(() => {
+    let alive = true;
+    setError("");
+    getAnalytics(session.id, filter)
+      .then((a) => alive && setData(a))
+      .catch((e) => alive && setError(humanizeApiError(e)));
+    return () => {
+      alive = false;
+    };
+  }, [session.id, filter]);
+
+  const select = "h-9 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text";
+  const set = (patch: AnalyticsFilter) => setFilter((f) => ({ ...f, ...patch }));
+  return (
+    <>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <select aria-label="Symbol" value={filter.symbol ?? ""} onChange={(e) => set({ symbol: e.target.value || undefined })} className={select}>
+          <option value="">All symbols</option>
+          {symbols.map((k) => <option key={k} value={k}>{symbolName(k)}</option>)}
+        </select>
+        <select aria-label="Side" value={filter.side ?? ""} onChange={(e) => set({ side: (e.target.value || undefined) as AnalyticsFilter["side"] })} className={select}>
+          <option value="">Long and short</option>
+          <option value="LONG">Long</option>
+          <option value="SHORT">Short</option>
+        </select>
+        <select aria-label="Tag" value={filter.tag ?? ""} onChange={(e) => set({ tag: e.target.value || undefined })} className={select}>
+          <option value="">All tags</option>
+          {tags.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <select aria-label="Playbook" value={filter.playbook ?? ""} onChange={(e) => set({ playbook: e.target.value || undefined })} className={select}>
+          <option value="">All playbooks</option>
+          {playbooks.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        {Object.values(filter).some(Boolean) && (
+          <button type="button" onClick={() => setFilter({})} className="h-9 rounded-full px-3 text-body text-ex-muted hover:text-ex-text">Clear</button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-4 text-body text-ex-down">{error}</p>}
+      {data ? <AnalyticsView analytics={data} currency={session.currency} startingBalance={session.starting_balance} playbookNames={names} /> : !error && <p className="mt-4 text-body text-ex-muted">Loading…</p>}
+    </>
+  );
+}
+
+/** Creates or revokes the public read-only link (analytics only; notes are never shared). */
+function ShareButton({ sessionId, initialToken }: { sessionId: string; initialToken: string | null }) {
+  const [token, setToken] = useState(initialToken);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+
+  const toggleOpen = async () => {
+    if (open) return setOpen(false);
+    setOpen(true);
+    if (token) return;
+    setBusy(true);
+    try {
+      setToken((await shareSession(sessionId)).share_token);
+    } catch (e) {
+      setError(humanizeApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = async () => {
+    setBusy(true);
+    try {
+      await unshareSession(sessionId);
+      setToken(null);
+      setOpen(false);
+    } catch (e) {
+      setError(humanizeApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const url = token ? shareUrl(token) : "";
+  return (
+    <div className="relative">
+      <button type="button" onClick={toggleOpen} aria-expanded={open} className="flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2">
+        {token ? "Shared" : "Share"}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-2 w-80 rounded-2xl border border-ex-border bg-ex-panel p-4 shadow-card">
+          <p className="text-body text-ex-text">Anyone with this link can see the analytics for this session. Trade notes and tags stay private.</p>
+          {busy && <p className="mt-2 text-label text-ex-muted">Working…</p>}
+          {error && <p role="alert" className="mt-2 text-label text-ex-down">{error}</p>}
+          {token && (
+            <>
+              <input readOnly value={url} aria-label="Share link" onFocus={(e) => e.currentTarget.select()} className="mt-3 w-full rounded-xl border border-ex-border bg-ex-panel-2 px-3 py-2 text-label text-ex-text" />
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true))} className="h-8 rounded-full bg-ex-accent px-4 text-label font-medium text-white hover:bg-ex-accent-hover">
+                  {copied ? "Copied" : "Copy link"}
+                </button>
+                <button type="button" onClick={stop} disabled={busy} className="h-8 rounded-full border border-ex-border px-4 text-label text-ex-down hover:bg-ex-panel-2">
+                  Stop sharing
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

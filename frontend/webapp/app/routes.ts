@@ -4,6 +4,8 @@ export default [
   route("login", "routes/login.tsx"),
   route("signup", "routes/signup.tsx"),
   route("verify-phone", "routes/verify-phone.tsx"),
+  // Public, read-only share link for a backtest session.
+  route("shared/:token", "routes/shared-backtest.tsx"),
   // Signed-in pages share the sidebar.
   layout("routes/app-layout.tsx", [
     index("routes/home.tsx"),

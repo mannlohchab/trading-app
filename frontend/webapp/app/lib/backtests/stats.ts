@@ -15,6 +15,9 @@ export interface ReplayTrade {
   r_multiple: number | null;
   exit_reason: string | null;
   notes?: string | null;
+  tags?: string[];
+  playbook_id?: string | null;
+  checklist?: Record<string, boolean> | null;
   voided_at?: number | null;
 }
 
@@ -114,6 +117,7 @@ export interface ReplaySession {
   range_end: number;
   symbols: string[];
   clock_time: number;
+  share_token?: string | null;
   prop_rules?: { profitTargetPct: number; maxDailyLossPct: number; maxTotalLossPct: number } | null;
   created_at: number;
   updated_at: number;

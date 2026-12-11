@@ -4,21 +4,26 @@
 import type { AppDatabase } from '../../db/types';
 import type { EconomicEventsReader } from '../calendar';
 import type { UserGuard } from '../identity';
+import { ReplayAnalyticsService } from './application/replay-analytics.service';
+import { ReplayPlaybookService } from './application/replay-playbook.service';
 import { ReplayEventsService } from './application/replay-events.service';
 import { ReplaySessionService } from './application/replay-session.service';
 import { ReplayTradeService } from './application/replay-trade.service';
 import { replayRoutes } from './http/replay.routes';
-import { DrizzleReplaySessionRepository, DrizzleReplayTradeRepository } from './infrastructure/drizzle-replay.repository';
+import { DrizzleReplayPlaybookRepository, DrizzleReplaySessionRepository, DrizzleReplayTradeRepository } from './infrastructure/drizzle-replay.repository';
 
 export function createReplayModule(deps: { db: AppDatabase; requireActiveUser: UserGuard; events: EconomicEventsReader }) {
   const sessionRepo = new DrizzleReplaySessionRepository(deps.db);
   const tradeRepo = new DrizzleReplayTradeRepository(deps.db);
+  const playbookRepo = new DrizzleReplayPlaybookRepository(deps.db);
   const sessions = new ReplaySessionService(sessionRepo);
-  const trades = new ReplayTradeService(sessionRepo, tradeRepo);
+  const trades = new ReplayTradeService(sessionRepo, tradeRepo, playbookRepo);
+  const playbooks = new ReplayPlaybookService(playbookRepo);
+  const analytics = new ReplayAnalyticsService(sessionRepo, tradeRepo);
   const events = new ReplayEventsService(deps.events);
   return {
-    services: { sessions, trades, events },
-    routes: replayRoutes({ sessions, trades, events, requireActiveUser: deps.requireActiveUser }),
+    services: { sessions, trades, events, playbooks, analytics },
+    routes: replayRoutes({ sessions, trades, events, playbooks, analytics, requireActiveUser: deps.requireActiveUser }),
   };
 }
 

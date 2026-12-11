@@ -2,8 +2,8 @@
 // keeps it inside the session's range. Idempotent by (session_id, seq), so a retried save updates
 // the row instead of adding a second trade. Framework-free: zod validation, ports for storage.
 import { notFound, ReplayError } from '../domain/errors';
-import { MAX_TRADES_PER_CALL, addReplayTradesSchema, parseBody, type ReplayTradeInput } from '../domain/replay-session';
-import type { ReplaySessionRepository, ReplayTradeRecord, ReplayTradeRepository, ReplayTradeUpsert } from './ports';
+import { MAX_TRADES_PER_CALL, addReplayTradesSchema, parseBody, patchReplayTradeSchema, type ReplayTradeInput } from '../domain/replay-session';
+import type { ReplayPlaybookRepository, ReplaySessionRepository, ReplayTradeRecord, ReplayTradeRepository, ReplayTradeUpsert } from './ports';
 
 /** The request's snake_case trade, in the repository's camelCase shape. */
 const toUpsert = (trade: ReplayTradeInput): ReplayTradeUpsert => ({
@@ -34,7 +34,27 @@ export class ReplayTradeService {
   constructor(
     private readonly sessions: ReplaySessionRepository,
     private readonly trades: ReplayTradeRepository,
+    private readonly playbooks?: ReplayPlaybookRepository,
   ) {}
+
+  /** Journal edit: notes, tags, playbook and checklist of one stored trade. */
+  async patch(userId: string, sessionId: string, tradeId: string, body: unknown) {
+    const input = parseBody(patchReplayTradeSchema, body);
+    if (input.playbook_id && this.playbooks && !(await this.playbooks.get(userId, input.playbook_id))) {
+      throw new ReplayError('VALIDATION_ERROR', 'Some fields are invalid.', { playbook_id: 'Unknown playbook.' });
+    }
+    const row = await this.trades.updateJournal({
+      sessionId, userId, tradeId,
+      patch: {
+        notes: input.notes,
+        tags: input.tags ? [...new Set(input.tags)] : undefined,
+        playbookId: input.playbook_id,
+        checklist: input.checklist,
+      },
+    });
+    if (!row) throw notFound();
+    return tradeView(row);
+  }
 
   async add(userId: string, sessionId: string, body: unknown) {
     // Ownership first: someone else's session is a 404, whatever the body says.
@@ -75,7 +95,7 @@ export class ReplayTradeService {
 const num = (value: string | null) => (value === null ? null : Number(value));
 
 /** A stored trade as the API reports it: the same snake_case shape POST accepts, plus bookkeeping. */
-const tradeView = (row: ReplayTradeRecord) => ({
+export const tradeView = (row: ReplayTradeRecord) => ({
   id: row.id,
   seq: row.seq,
   symbol_key: row.symbolKey,

@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import { replaySessions, replayTrades, type NewReplaySessionRow } from '../../../db/schema';
+import { replayPlaybooks, replaySessions, replayTrades, type NewReplaySessionRow } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type {
+  ReplayPlaybookRecord,
+  ReplayPlaybookRepository,
   ReplaySessionPatch,
   ReplaySessionRecord,
   ReplaySessionRepository,
@@ -91,6 +93,16 @@ export class DrizzleReplaySessionRepository implements ReplaySessionRepository {
     return rows.length > 0;
   }
 
+  async setShareToken(userId: string, id: string, token: string | null) {
+    const [row] = await this.db.update(replaySessions).set({ shareToken: token }).where(this.owner(userId, id)).returning();
+    return (row as ReplaySessionRecord | undefined) ?? null;
+  }
+
+  async findByShareToken(token: string) {
+    const [row] = await this.db.select().from(replaySessions).where(eq(replaySessions.shareToken, token));
+    return (row as ReplaySessionRecord | undefined) ?? null;
+  }
+
   async rewind({ userId, id, to }: { userId: string; id: string; to: number }) {
     // One transaction: the clock and the voided trades must agree, whatever happens in between.
     return this.db.transaction(async tx => {
@@ -107,6 +119,39 @@ export class DrizzleReplaySessionRepository implements ReplaySessionRepository {
         .returning({ id: replayTrades.id });
       return { clockTime: to, voided: voided.length };
     });
+  }
+}
+
+export class DrizzleReplayPlaybookRepository implements ReplayPlaybookRepository {
+  constructor(private readonly db: AppDatabase) {}
+
+  private owner(userId: string, id: string) {
+    return and(eq(replayPlaybooks.id, id), eq(replayPlaybooks.userId, userId));
+  }
+
+  async list(userId: string) {
+    return (await this.db.select().from(replayPlaybooks).where(eq(replayPlaybooks.userId, userId))
+      .orderBy(asc(replayPlaybooks.createdAt))) as ReplayPlaybookRecord[];
+  }
+
+  async get(userId: string, id: string) {
+    const [row] = await this.db.select().from(replayPlaybooks).where(this.owner(userId, id));
+    return (row as ReplayPlaybookRecord | undefined) ?? null;
+  }
+
+  async create(input: { userId: string; name: string; description: string | null; checklist: string[] }) {
+    const [row] = await this.db.insert(replayPlaybooks).values(input).returning();
+    return row as ReplayPlaybookRecord;
+  }
+
+  async update(userId: string, id: string, patch: { name?: string; description?: string | null; checklist?: string[] }) {
+    const [row] = await this.db.update(replayPlaybooks).set(patch).where(this.owner(userId, id)).returning();
+    return (row as ReplayPlaybookRecord | undefined) ?? null;
+  }
+
+  async delete(userId: string, id: string) {
+    const rows = await this.db.delete(replayPlaybooks).where(this.owner(userId, id)).returning({ id: replayPlaybooks.id });
+    return rows.length > 0;
   }
 }
 
@@ -184,5 +229,19 @@ export class DrizzleReplayTradeRepository implements ReplayTradeRepository {
       .where(and(...conditions))
       .orderBy(asc(replayTrades.seq));
     return rows as ReplayTradeRecord[];
+  }
+
+  async updateJournal({ sessionId, userId, tradeId, patch }: Parameters<ReplayTradeRepository['updateJournal']>[0]) {
+    const set: Partial<typeof replayTrades.$inferInsert> = {};
+    if (patch.notes !== undefined) set.notes = patch.notes;
+    if (patch.tags !== undefined) set.tags = patch.tags;
+    if (patch.playbookId !== undefined) set.playbookId = patch.playbookId;
+    if (patch.checklist !== undefined) set.checklist = patch.checklist;
+    const [row] = await this.db
+      .update(replayTrades)
+      .set(set)
+      .where(and(eq(replayTrades.id, tradeId), eq(replayTrades.sessionId, sessionId), eq(replayTrades.userId, userId)))
+      .returning();
+    return (row as ReplayTradeRecord | undefined) ?? null;
   }
 }

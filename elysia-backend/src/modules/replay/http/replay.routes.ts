@@ -7,6 +7,9 @@ import { HttpError } from '../../../http/errors';
 import type { UserGuard } from '../../identity';
 import type { ReplaySessionService } from '../application/replay-session.service';
 import type { ReplayTradeService } from '../application/replay-trade.service';
+import type { ReplayAnalyticsService } from '../application/replay-analytics.service';
+import { parseFilter } from '../application/replay-analytics.service';
+import type { ReplayPlaybookService } from '../application/replay-playbook.service';
 import type { ReplayEventsService } from '../application/replay-events.service';
 import { notFound, ReplayError, type ReplayErrorCode } from '../domain/errors';
 
@@ -25,9 +28,11 @@ export function replayRoutes(deps: {
   sessions: ReplaySessionService;
   trades: ReplayTradeService;
   events: ReplayEventsService;
+  playbooks: ReplayPlaybookService;
+  analytics: ReplayAnalyticsService;
   requireActiveUser: UserGuard;
 }) {
-  const { sessions, trades, events } = deps;
+  const { sessions, trades, events, playbooks, analytics } = deps;
   const routes = new Elysia({ prefix: PREFIX })
     .onError(({ error, code, set }) => {
       if (error instanceof ReplayError) {
@@ -46,6 +51,9 @@ export function replayRoutes(deps: {
       }
       return undefined;
     })
+    // Public, read-only: a shared session's analytics by its unguessable token. Declared before the
+    // sign-in guard below, which only applies to routes registered after it.
+    .get('/shared/:token', async ({ params }) => await analytics.shared(params.token))
     .resolve(({ request }) => deps.requireActiveUser(request));
 
   /** Unknown ids and other users' sessions are both "not found". */
@@ -72,6 +80,28 @@ export function replayRoutes(deps: {
   // Voided trades stay out of the way unless the client asks for them.
   routes.get('/sessions/:id/trades', async ({ user, params, query }) =>
     await trades.list(user.id, id(params.id), query.include === 'voided'));
+
+  routes.patch('/sessions/:id/trades/:tradeId', async ({ user, params, body }) =>
+    await trades.patch(user.id, id(params.id), id(params.tradeId), body));
+
+  // ---- journal playbooks (per user)
+  routes.get('/playbooks', async ({ user }) => await playbooks.list(user.id));
+  routes.post('/playbooks', async ({ user, body }) => Response.json(await playbooks.create(user.id, body), { status: 201 }));
+  routes.patch('/playbooks/:id', async ({ user, params, body }) => await playbooks.patch(user.id, id(params.id), body));
+  routes.delete('/playbooks/:id', async ({ user, params }) => await playbooks.remove(user.id, id(params.id)));
+
+  // ---- analytics, export, share (filters: symbol, side, tag, playbook, from, to)
+  routes.get('/sessions/:id/analytics', async ({ user, params, query }) =>
+    await analytics.analytics(user.id, id(params.id), parseFilter(query)));
+  routes.get('/sessions/:id/export.csv', async ({ user, params, query }) => {
+    const { name, csv } = await analytics.exportCsv(user.id, id(params.id), parseFilter(query));
+    const file = name.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 60) || 'session';
+    return new Response(csv, {
+      headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file}.csv"` },
+    });
+  });
+  routes.post('/sessions/:id/share', async ({ user, params }) => await analytics.share(user.id, id(params.id)));
+  routes.delete('/sessions/:id/share', async ({ user, params }) => await analytics.unshare(user.id, id(params.id)));
 
   // ---- rewind: move the clock back and void the trades it skipped (practice sessions only)
   routes.post('/sessions/:id/rewind', async ({ user, params, body }) =>

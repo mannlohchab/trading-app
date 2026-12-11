@@ -91,6 +91,10 @@ export type ReplaySessionRepository = {
    * (voided_at is set only where it is still null). Null when the session is not this user's.
    */
   rewind(input: { userId: string; id: string; to: number }): Promise<{ clockTime: number; voided: number } | null>;
+  /** Sets (or clears, with null) the public share token. Null when the session is not this user's. */
+  setShareToken(userId: string, id: string, token: string | null): Promise<ReplaySessionRecord | null>;
+  /** The session behind a public share token, whoever owns it. */
+  findByShareToken(token: string): Promise<ReplaySessionRecord | null>;
 };
 
 /** A replay_trades row as Drizzle returns it (NUMERIC stays a string). */
@@ -133,4 +137,30 @@ export type ReplayTradeRepository = {
   upsertMany(input: { sessionId: string; userId: string; trades: ReplayTradeUpsert[] }): Promise<number>;
   /** The session's trades ordered by seq, scoped to the owner; voided rows only when asked for. */
   list(input: { sessionId: string; userId: string; includeVoided?: boolean }): Promise<ReplayTradeRecord[]>;
+  /** Journal fields only. Null when the trade is not in this user's session. */
+  updateJournal(input: {
+    sessionId: string;
+    userId: string;
+    tradeId: string;
+    patch: { notes?: string | null; tags?: string[]; playbookId?: string | null; checklist?: unknown };
+  }): Promise<ReplayTradeRecord | null>;
+};
+
+export type ReplayPlaybookRecord = {
+  id: string;
+  userId: string;
+  name: string;
+  description: string | null;
+  checklist: string[];
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type ReplayPlaybookRepository = {
+  list(userId: string): Promise<ReplayPlaybookRecord[]>;
+  get(userId: string, id: string): Promise<ReplayPlaybookRecord | null>;
+  create(input: { userId: string; name: string; description: string | null; checklist: string[] }): Promise<ReplayPlaybookRecord>;
+  update(userId: string, id: string, patch: { name?: string; description?: string | null; checklist?: string[] }): Promise<ReplayPlaybookRecord | null>;
+  /** False when nothing was deleted. Trades keep the dangling id; the UI shows it as "deleted playbook". */
+  delete(userId: string, id: string): Promise<boolean>;
 };

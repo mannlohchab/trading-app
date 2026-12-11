@@ -155,6 +155,13 @@
       "when": 1797007646355,
       "tag": "0021_mysterious_norman_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797015820467,
+      "tag": "0022_great_night_thrasher",
+      "breakpoints": true
     }
   ]
 }

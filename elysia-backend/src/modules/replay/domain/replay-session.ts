@@ -118,6 +118,32 @@ export const addReplayTradesSchema = z.strictObject({
     .max(MAX_TRADES_PER_CALL, `At most ${MAX_TRADES_PER_CALL} trades per request.`),
 });
 
+/** Journal fields of a stored trade; only these can change after the trade is saved. */
+export const patchReplayTradeSchema = z
+  .strictObject({
+    notes: z.string().max(MAX_TRADE_NOTES, `Notes must be at most ${MAX_TRADE_NOTES} characters.`).nullable(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20),
+    playbook_id: z.uuid().nullable(),
+    checklist: z.record(z.string(), z.boolean()).nullable(),
+  })
+  .partial()
+  .refine(t => Object.keys(t).length > 0, 'Provide at least one field to update.');
+
+const playbookFields = {
+  name: z.string().trim().min(1, 'Name is required.').max(60, 'Name must be at most 60 characters.'),
+  description: z.string().trim().max(1000, 'Description must be at most 1000 characters.').nullable(),
+  checklist: z.array(z.string().trim().min(1).max(120)).max(30),
+};
+export const createReplayPlaybookSchema = z.strictObject({
+  name: playbookFields.name,
+  description: playbookFields.description.optional(),
+  checklist: playbookFields.checklist.default([]),
+});
+export const patchReplayPlaybookSchema = z
+  .strictObject(playbookFields)
+  .partial()
+  .refine(t => Object.keys(t).length > 0, 'Provide at least one field to update.');
+
 /** Parses a request body, or throws ReplayError('VALIDATION_ERROR') with per-field messages. */
 export function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
   const parsed = schema.safeParse(body);
