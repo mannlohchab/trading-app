@@ -113,7 +113,14 @@ export const config = {
      */
     mimo: mimoConfig,
     cloudflare: pair({ accountId: env.CF_ACCOUNT_ID?.trim(), apiToken: env.CF_API_TOKEN?.trim() }),
-    defaultModel: mimoConfig ? MIMO_DEFAULT_MODEL : env.AI_DEFAULT_MODEL?.trim() || 'nemotron-free',
+    /**
+     * Free Nemotron answers chat first when AI_DEFAULT_MODEL=nemotron-free is set explicitly and an OpenRouter key
+     * exists, even if MiMo is configured too (MiMo then only backs it up and still runs research and Morning Decode).
+     */
+    nemotronFirst: Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free',
+    defaultModel: Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
+      ? 'nemotron-free'
+      : mimoConfig ? MIMO_DEFAULT_MODEL : env.AI_DEFAULT_MODEL?.trim() || 'nemotron-free',
     openRouter: (() => {
       const apiKey = env.OPENROUTER_API_KEY?.trim();
       if (!apiKey) return undefined;
@@ -121,7 +128,9 @@ export const config = {
     })(),
     // A custom chat model is a single profile, so MiMo's own fallback ids don't apply.
     fallbackModels: mimoConfig
-      ? (mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)
+      ? (Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
+        ? [MIMO_DEFAULT_MODEL, ...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)]
+        : mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)
       : list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1'),
     limits: {
       turnsPerDay: Number(env.AI_DAILY_TURN_LIMIT ?? 50),

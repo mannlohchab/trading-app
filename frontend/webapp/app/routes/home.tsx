@@ -38,7 +38,7 @@ export default function HomePage() {
     setError(null);
     try {
       const conv = await createConversation();
-      const state: ChatHandoff = { initial: { text, context: settings.context, model: settings.model, mode: settings.mode, instrument: settings.instrument } };
+      const state: ChatHandoff = { initial: { text, context: settings.context, mode: settings.mode, instrument: settings.instrument } };
       navigate(`/c/${conv.id}`, { state });
       void chats.refresh();
     } catch (err) {

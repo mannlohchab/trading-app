@@ -38,7 +38,7 @@ export function Composer({
   autoFocus?: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
-  const { mode, setMode, models, model, setModel } = settings;
+  const { mode, setMode } = settings;
   const needsSymbol = mode === "analysis" && !settings.instrument;
   const canSend = !busy && !!value.trim() && !needsSymbol && !disabledReason;
 
@@ -96,16 +96,6 @@ export function Composer({
           {disabledReason ?? (needsSymbol ? "Choose a symbol to analyse." : "Enter to send · Shift+Enter for a new line")}
         </div>
         <div className="flex items-center gap-2">
-          {models.length > 1 && (
-            <select value={model ?? ""} onChange={(e) => setModel(e.target.value)} aria-label="Model" className="h-8 max-w-40 rounded-full border border-ex-border bg-transparent px-1.5 text-label text-ex-muted outline-none hover:text-ex-text focus:border-ex-accent">
-              <option value="">Default model</option>
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          )}
           {busy ? (
             <button type="button" onClick={onStop} aria-label="Stop" title="Stop" className="flex size-9 items-center justify-center rounded-full bg-ex-panel-2 text-ex-text hover:bg-ex-hover">
               <StopIcon size={14} />

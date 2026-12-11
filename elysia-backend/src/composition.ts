@@ -86,15 +86,16 @@ export function composeModules() {
   const ai = createAiModule({
     db,
     requireActiveUser: identity.requireActiveUser,
-    // MiMo is the only chat model when its key is set; otherwise free Nemotron / Workers AI.
+    // MiMo is the only chat model when its key is set, unless free Nemotron is made first (config.ai.nemotronFirst);
+    // otherwise free Nemotron / Workers AI.
     providers: config.ai.mimo
-      ? [new MimoChatProvider(config.ai.mimo)]
+      ? [...(config.ai.nemotronFirst && config.ai.openRouter ? [new OpenRouterChatProvider(config.ai.openRouter)] : []), new MimoChatProvider(config.ai.mimo)]
       : [
         ...(config.ai.openRouter ? [new OpenRouterChatProvider(config.ai.openRouter)] : []),
         ...(config.ai.cloudflare ? [new WorkersAiProvider(config.ai.cloudflare)] : []),
       ],
     models: config.ai.mimo
-      ? (config.ai.mimo.chatModel
+      ? [...(config.ai.nemotronFirst ? [NEMOTRON_FREE_MODEL] : []), ...(config.ai.mimo.chatModel
         ? [{
           id: MIMO_DEFAULT_MODEL,
           provider: 'mimo' as const,
@@ -104,7 +105,7 @@ export function composeModules() {
           contextWindow: 128_000,
           maxOutputTokens: 8192,
         }]
-        : MIMO_MODELS)
+        : MIMO_MODELS)]
       : [
         ...(config.ai.openRouter ? [NEMOTRON_FREE_MODEL] : []),
         ...WORKERS_AI_MODELS,

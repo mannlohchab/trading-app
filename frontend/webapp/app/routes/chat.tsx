@@ -40,7 +40,7 @@ export default function ChatPage() {
     const t = setTimeout(() => {
       startedWith.current = undefined;
       navigate(location.pathname, { replace: true, state: null });
-      void send({ text: initial.text, context: initial.context, model: initial.model });
+      void send({ text: initial.text, context: initial.context });
     }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,7 +60,7 @@ export default function ChatPage() {
     if (!text.trim() || busy) return;
     pinned.current = true;
     setDraft("");
-    void send({ text, context: settings.context, model: settings.model });
+    void send({ text, context: settings.context });
   };
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant")?.id;
