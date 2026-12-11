@@ -222,3 +222,27 @@ body {
     outline-offset: 1px;
   }
 }
+
+/* ---------------------------------------------------------------- auth pages (login, sign-up, verify phone) */
+.auth-page {
+  background: #ececee;
+  color: #14141a;
+}
+/* Soft warm glow: layered radial gradients, heavily blurred, like a lit frosted panel. */
+.auth-glow {
+  background: #f6e9e4;
+  isolation: isolate;
+}
+.auth-glow::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  background:
+    radial-gradient(42% 38% at 46% 62%, #ef7a42 0%, rgba(239, 122, 66, 0) 100%),
+    radial-gradient(38% 34% at 22% 84%, #f29a62 0%, rgba(242, 154, 98, 0) 100%),
+    radial-gradient(40% 42% at 92% 78%, #fbe3c4 0%, rgba(251, 227, 196, 0) 100%),
+    radial-gradient(55% 45% at 70% 18%, #f3dfe0 0%, rgba(243, 223, 224, 0) 100%),
+    radial-gradient(50% 40% at 10% 20%, #ead9dc 0%, rgba(234, 217, 220, 0) 100%);
+  filter: blur(34px);
+}

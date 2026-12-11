@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router";
 import type { Route } from "./+types/signup";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal } from "../components/AuthShell";
+import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal, authLinkClass } from "../components/AuthShell";
 import { authRedirect, humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
@@ -45,23 +45,25 @@ export default function SignupPage() {
 
   return (
     <AuthShell
-      subtitle="Create an account. You'll verify your phone number next."
+      title="Create an account"
+      subtitle="Chart, paper trade and backtest in one place. You'll verify your phone number next."
       footer={
         <>
           Already have an account?{" "}
-          <Link to="/login" className="font-medium text-ex-text underline">
+          <Link to="/login" className={authLinkClass}>
             Log in
           </Link>
         </>
       }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-3">
-        <AuthField label="Name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
-        <AuthField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <AuthField label="Your name" autoComplete="name" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
+        <AuthField label="Your email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <AuthField
-          label="Password"
+          label="Create password"
           type="password"
           autoComplete="new-password"
+          placeholder="At least 8 characters"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           minLength={8}

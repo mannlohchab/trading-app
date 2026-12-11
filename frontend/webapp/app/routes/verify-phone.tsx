@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import type { Route } from "./+types/verify-phone";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal } from "../components/AuthShell";
+import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal, authLinkClass } from "../components/AuthShell";
 import { humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
@@ -66,14 +66,15 @@ export default function VerifyPhonePage() {
 
   return (
     <AuthShell
+      title="Verify your phone"
       subtitle={sentTo ? `Enter the code we sent to ${sentTo}` : "Verify your phone number to start trading"}
       footer={
-        <button type="button" onClick={() => void logout()} className="font-medium text-ex-text underline">
+        <button type="button" onClick={() => void logout()} className={authLinkClass}>
           Use a different account
         </button>
       }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
         {sentTo ? (
           <AuthField
             label="Verification code"
@@ -104,11 +105,11 @@ export default function VerifyPhonePage() {
           pendingLabel={sentTo ? "Verifying…" : "Sending…"}
         />
         {sentTo && (
-          <div className="flex justify-between text-label text-ex-muted">
-            <button type="button" className="hover:text-ex-text" onClick={() => { setSentTo(null); setError(null); }}>
+          <div className="flex justify-between text-label text-[#8a8a94]">
+            <button type="button" className="hover:text-[#14141a]" onClick={() => { setSentTo(null); setError(null); }}>
               Change number
             </button>
-            <button type="button" className="hover:text-ex-text" disabled={pending} onClick={() => { setError(null); void onSend(); }}>
+            <button type="button" className="hover:text-[#14141a]" disabled={pending} onClick={() => { setError(null); void onSend(); }}>
               Resend code
             </button>
           </div>

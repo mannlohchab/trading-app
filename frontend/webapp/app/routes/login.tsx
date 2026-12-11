@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router";
 import type { Route } from "./+types/login";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal } from "../components/AuthShell";
+import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal, authLinkClass } from "../components/AuthShell";
 import { authRedirect, humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
@@ -43,22 +43,24 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      subtitle="Log in to TradingGurukul"
+      title="Welcome back"
+      subtitle="Log in to pick up your charts, paper trades and backtesting sessions where you left them."
       footer={
         <>
           No account?{" "}
-          <Link to="/signup" className="font-medium text-ex-text underline">
+          <Link to="/signup" className={authLinkClass}>
             Sign up
           </Link>
         </>
       }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-3">
-        <AuthField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <AuthField label="Your email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <AuthField
           label="Password"
           type="password"
           autoComplete="current-password"
+          placeholder="Your password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
