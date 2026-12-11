@@ -15,7 +15,7 @@ const tone = (v: number) => (!Number.isFinite(v) ? "" : v >= 0 ? "text-ex-up" : 
 const terminalHref = (exchange: string, symbol: string) => `/terminal/?symbol=${encodeURIComponent(terminalKey(exchange, symbol))}`;
 
 function Card({ children, href, label }: { children: React.ReactNode; href?: string; label?: string }) {
-  const cls = "block rounded-xl border border-ex-border bg-ex-panel p-3.5 text-left";
+  const cls = "block rounded-2xl border border-ex-border bg-ex-panel p-4 text-left shadow-card";
   return href ? (
     <a href={href} aria-label={label} className={`${cls} hover:border-ex-border-strong hover:bg-ex-panel-2`}>
       {children}
@@ -209,7 +209,7 @@ export function StrategyDraftCard({ block, conversationId, messageId }: { block:
           <div className="text-micro text-ex-muted">{saved ? "Saved to your strategies" : "Ready to save"}</div>
         </div>
         {!saved && canSave && (
-          <button type="button" onClick={() => void save()} disabled={pending} className="h-8 shrink-0 rounded-md bg-ex-accent px-3 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60">
+          <button type="button" onClick={() => void save()} disabled={pending} className="h-8 shrink-0 rounded-full bg-ex-accent px-3.5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60">
             {pending ? "Saving…" : "Save strategy"}
           </button>
         )}

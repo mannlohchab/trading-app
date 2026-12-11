@@ -7,7 +7,7 @@ import { useTheme } from "../../lib/theme";
 import { CloseIcon, LogoutIcon, MoonIcon, MoreIcon, PlusIcon, ResultsIcon, SearchIcon, SidebarIcon, SunIcon, TerminalIcon, UserIcon } from "./icons";
 
 const navItem =
-  "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-control text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2";
+  "flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-control text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium";
 
 export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle: () => void; onNavigate: () => void }) {
   const { user, logout } = useAuth();
@@ -19,7 +19,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
   const label = (text: string) => (collapsed ? <span className="sr-only">{text}</span> : <span className="truncate">{text}</span>);
 
   return (
-    <aside className={`flex h-full flex-col border-r border-ex-border bg-ex-bg ${collapsed ? "w-14" : "w-64"} transition-[width] duration-150`} aria-label="Sidebar">
+    <aside className={`flex h-full flex-col border-ex-border bg-ex-panel md:rounded-2xl md:border md:shadow-card ${collapsed ? "w-14" : "w-64"} transition-[width] duration-150`} aria-label="Sidebar">
       <div className={`flex h-14 shrink-0 items-center ${collapsed ? "justify-center" : "justify-between px-3"}`}>
         {!collapsed && (
           <NavLink to="/" onClick={onNavigate} className="flex items-center gap-2 text-control font-semibold text-ex-text">
@@ -57,7 +57,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
           <div className="flex items-center justify-between px-2.5 pb-1.5 text-micro font-semibold uppercase tracking-wide text-ex-muted">Chats</div>
           <label className="relative mb-1.5 block">
             <SearchIcon size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ex-muted" />
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search chats" aria-label="Search chats" className="h-8 w-full rounded-md border border-ex-border bg-transparent pl-8 pr-2 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent" />
+            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search chats" aria-label="Search chats" className="h-8 w-full rounded-full border border-ex-border bg-ex-panel-2 pl-8 pr-2 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent" />
           </label>
           <ChatList items={shown} filtered={!!query} onNavigate={onNavigate} />
         </div>
@@ -167,7 +167,7 @@ function ChatRow({ chat, onNavigate }: { chat: Conversation; onNavigate: () => v
 
   return (
     <li ref={root} className="group relative">
-      <NavLink to={`/c/${chat.id}`} onClick={onNavigate} title={problem ?? title0} className="flex h-8 items-center gap-2 rounded-md pl-2.5 pr-8 text-body text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2">
+      <NavLink to={`/c/${chat.id}`} onClick={onNavigate} title={problem ?? title0} className="flex h-8 items-center gap-2 rounded-xl pl-2.5 pr-8 text-body text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium">
         <span className="truncate">{title0}</span>
         {streaming && <span className="size-1.5 shrink-0 rounded-full bg-ex-accent pulse-soft" role="status" aria-label="Answering" />}
         {problem && <span className="size-1.5 shrink-0 rounded-full bg-ex-down" aria-label={problem} />}

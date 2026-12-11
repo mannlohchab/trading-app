@@ -114,6 +114,7 @@ export interface ReplaySession {
   range_end: number;
   symbols: string[];
   clock_time: number;
+  prop_rules?: { profitTargetPct: number; maxDailyLossPct: number; maxTotalLossPct: number } | null;
   created_at: number;
   updated_at: number;
   /** From the list endpoint only. */

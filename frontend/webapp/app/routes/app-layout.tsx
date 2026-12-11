@@ -40,7 +40,7 @@ export default function AppLayout() {
 
   return (
     <ChatsProvider>
-      <div className="flex h-dvh bg-ex-bg text-ex-text">
+      <div className="flex h-dvh gap-3 bg-ex-bg p-3 text-ex-text max-md:p-0">
         {/* Desktop: docked. Phones: a drawer over the page. */}
         <div className="hidden md:block">
           <Sidebar collapsed={collapsed} onToggle={toggle} onNavigate={() => {}} />
@@ -54,14 +54,14 @@ export default function AppLayout() {
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-ex-border px-3 md:hidden">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-ex-border bg-ex-panel px-3 md:hidden">
             <button type="button" onClick={() => setDrawer(true)} aria-label="Open menu" className="flex size-8 items-center justify-center rounded-md hover:bg-ex-panel-2">
               <MenuIcon />
             </button>
             <img src="/terminal/img/icon.png" alt="" width={22} height={22} className="rounded-md" />
             <span className="text-control font-semibold">TradingGurukul</span>
           </header>
-          <main className="min-h-0 flex-1 overflow-y-auto">
+          <main className="min-h-0 flex-1 overflow-y-auto md:rounded-2xl">
             <Outlet />
           </main>
         </div>

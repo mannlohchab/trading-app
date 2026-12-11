@@ -59,7 +59,7 @@ export default function HomePage() {
         <div className="text-label text-ex-muted" suppressHydrationWarning>
           {now}
         </div>
-        <h1 className="mt-4 text-[34px] font-medium leading-tight tracking-tight text-ex-accent-soft md:text-[44px]">Hello {first}…</h1>
+        <h1 className="mt-4 text-[30px] font-medium leading-tight tracking-tight text-ex-text md:text-[38px]">Hello {first}…</h1>
         <p className="mt-1 text-control text-ex-muted">What would you like to look into today?</p>
 
         <div ref={box} className="mt-7">
@@ -80,13 +80,13 @@ export default function HomePage() {
                 ["backtests", "Recent backtests", ResultsIcon],
               ] as const
             ).map(([id, label, Icon]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex h-9 items-center gap-2 rounded-md px-2.5 text-body ${tab === id ? "bg-ex-panel-2 font-medium text-ex-accent-soft" : "text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"}`}>
+              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex h-9 items-center gap-2 rounded-xl px-3 text-body ${tab === id ? "bg-ex-panel font-medium text-ex-text shadow-card" : "text-ex-muted hover:bg-ex-panel/60 hover:text-ex-text"}`}>
                 <Icon size={15} />
                 {label}
               </button>
             ))}
           </div>
-          <div className="min-w-0 flex-1 rounded-2xl border border-ex-border bg-ex-panel/60 p-5" role="tabpanel">
+          <div className="min-w-0 flex-1 rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card" role="tabpanel">
             {tab === "guide" && <Guide onUse={fill} />}
             {tab === "suggested" && (
               <ul className="space-y-1">
@@ -133,7 +133,7 @@ function Guide({ onUse }: { onUse: (prompt: string) => void }) {
                 {step.examples.map((ex) => {
                   const on = choice[step.key] === ex;
                   return (
-                    <button key={ex} type="button" aria-pressed={on} onClick={() => setChoice((c) => ({ ...c, [step.key]: on ? undefined : ex }))} className={`rounded-md border px-2 py-1 text-label ${on ? "border-ex-accent bg-ex-accent/15 text-ex-accent-soft" : "border-ex-border text-ex-muted hover:border-ex-border-strong hover:text-ex-text"}`}>
+                    <button key={ex} type="button" aria-pressed={on} onClick={() => setChoice((c) => ({ ...c, [step.key]: on ? undefined : ex }))} className={`rounded-full border px-3 py-1 text-label ${on ? "border-ex-accent bg-ex-accent/10 text-ex-accent-soft" : "border-ex-border text-ex-muted hover:border-ex-border-strong hover:text-ex-text"}`}>
                       {ex}
                     </button>
                   );
@@ -145,7 +145,7 @@ function Guide({ onUse }: { onUse: (prompt: string) => void }) {
       </div>
       <div>
         <div className="mb-3 text-micro font-semibold uppercase tracking-wide text-ex-muted">Preview</div>
-        <div className="rounded-xl border border-ex-border bg-ex-panel-2/50 p-3.5">
+        <div className="rounded-xl bg-ex-panel-2 p-3.5">
           {GUIDE.map((s) => (
             <div key={s.key} className="mb-2.5 last:mb-0">
               <div className="text-micro text-ex-muted">{s.title}</div>
@@ -153,7 +153,7 @@ function Guide({ onUse }: { onUse: (prompt: string) => void }) {
             </div>
           ))}
         </div>
-        <button type="button" disabled={!prompt} onClick={() => onUse(prompt)} className="mt-3 h-9 w-full rounded-md bg-ex-accent text-body font-medium text-white hover:bg-ex-accent-hover disabled:cursor-not-allowed disabled:opacity-40">
+        <button type="button" disabled={!prompt} onClick={() => onUse(prompt)} className="mt-3 h-9 w-full rounded-full bg-ex-accent text-body font-medium text-white hover:bg-ex-accent-hover disabled:cursor-not-allowed disabled:opacity-40">
           Use this prompt
         </button>
       </div>

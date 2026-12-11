@@ -78,7 +78,7 @@ export default function ChatPage() {
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
           {loading && <p className="text-body text-ex-muted">Loading…</p>}
           {loadError && (
-            <div role="alert" className="rounded-lg border border-ex-border p-4 text-body">
+            <div role="alert" className="rounded-2xl border border-ex-border bg-ex-panel p-4 text-body">
               <p className="text-ex-down">{loadError.notFound ? "This chat does not exist or was deleted." : loadError.message}</p>
               <Link to="/" className="mt-2 inline-block text-ex-accent-soft underline">
                 Start a new chat

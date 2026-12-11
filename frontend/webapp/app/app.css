@@ -38,9 +38,9 @@
 
 /* `static` so every token is emitted on :root, where the chart canvas reads them (chart-theme.ts). */
 @theme static {
-  --font-sans: "Söhne", "Sohne", "Soehne", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
   /* Numbers use the same face; `.font-mono` below turns on tabular figures so columns line up. */
-  --font-mono: "Söhne", "Sohne", "Soehne", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
 
   /* One type scale for the whole terminal: badges, captions, labels, body, controls, prices. */
   --text-tiny: 10px;
@@ -49,8 +49,8 @@
   --text-micro--line-height: 14px;
   --text-label: 12px;
   --text-label--line-height: 16px;
-  --text-body: 13px;
-  --text-body--line-height: 18px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
   --text-control: 14px;
   --text-control--line-height: 20px;
   --text-price: 18px;
@@ -62,16 +62,16 @@
    * text 14.2 / 10.8, muted 6.5 / 4.9, white on up-strong 5.3, white on down-strong 5.2,
    * field borders 3.4 on black.
    */
-  --color-ex-bg: #000000;
-  --color-ex-panel: #000000;
-  --color-ex-panel-2: #1e222d;
-  --color-ex-hover: #2a2e39;
-  --color-ex-border: #2a2e39;
-  --color-ex-border-strong: #363a45;
+  --color-ex-bg: #0e0e0e;
+  --color-ex-panel: #181818;
+  --color-ex-panel-2: #222222;
+  --color-ex-hover: #2c2c2c;
+  --color-ex-border: #272727;
+  --color-ex-border-strong: #383838;
   /* Input outlines: must reach 3:1 against the background to be seen as a control. */
   --color-ex-field: #5d606b;
-  --color-ex-text: #d1d4dc;
-  --color-ex-muted: #8c8f9a;
+  --color-ex-text: #e8e8e6;
+  --color-ex-muted: #8f8f8a;
   --color-ex-up: #089981;
   --color-ex-down: #f23645;
   /* Solid fills that carry white text (submit buttons, countdown). */
@@ -79,16 +79,16 @@
   --color-ex-down-strong: #cf2c3a;
   --color-ex-up-dim: #082621;
   --color-ex-down-dim: #2a1215;
-  --color-ex-accent: #2962ff;
-  --color-ex-accent-hover: #1e53e5;
+  --color-ex-accent: #1f8f5a;
+  --color-ex-accent-hover: #187a4c;
   /* Accent as text or an icon on black (links, the AI mark). */
-  --color-ex-accent-soft: #5b8cff;
-  --color-ex-buy: #2962ff;
+  --color-ex-accent-soft: #4fd08a;
+  --color-ex-buy: #1f8f5a;
   /* Starred pairs. */
   --color-ex-star: #f7a600;
 
   /* Canvas-only colours (chart-theme.ts). */
-  --color-ex-grid: #1e222d;
+  --color-ex-grid: #242424;
   --color-ex-crosshair: #758696;
 }
 
@@ -153,24 +153,26 @@
   }
 }
 
-/* Light theme: values from the terminal's light theme (public/terminal/css/app.css). */
+/* Light theme: a warm off-white canvas with white cards and a deep-green accent. */
 html[data-theme="light"] {
-  --color-ex-bg: #ffffff;
+  --color-ex-bg: #e9e8e2;
   --color-ex-panel: #ffffff;
-  --color-ex-panel-2: #f0f3fa;
-  --color-ex-hover: #e6e9f2;
-  --color-ex-border: #e0e3eb;
-  --color-ex-border-strong: #cfd3de;
-  --color-ex-field: #8a8f9c;
-  --color-ex-text: #131722;
-  --color-ex-muted: #6a6d78;
-  --color-ex-up: #089981;
-  --color-ex-down: #f23645;
-  --color-ex-up-dim: #e3f5f1;
-  --color-ex-down-dim: #fde8ea;
-  --color-ex-accent-soft: #2962ff;
-  --color-ex-grid: #e0e3eb;
-  --color-ex-crosshair: #758696;
+  --color-ex-panel-2: #f4f3ee;
+  --color-ex-hover: #ecebe4;
+  --color-ex-border: #e3e1d9;
+  --color-ex-border-strong: #d3d1c7;
+  --color-ex-field: #a9a79b;
+  --color-ex-text: #15201b;
+  --color-ex-muted: #75776e;
+  --color-ex-up: #1f9d63;
+  --color-ex-down: #d6523f;
+  --color-ex-up-dim: #e0f3e8;
+  --color-ex-down-dim: #f8e5e0;
+  --color-ex-accent: #0e3a2b;
+  --color-ex-accent-hover: #082a1f;
+  --color-ex-accent-soft: #1c7a4f;
+  --color-ex-grid: #ecebe4;
+  --color-ex-crosshair: #8a8f86;
 }
 html[data-theme="light"],
 html[data-theme="light"] body {
@@ -274,9 +276,7 @@ body {
 /* ---------------------------------------------------------------- AI home */
 /* A soft blue glow behind the greeting and composer. */
 .home-glow {
-  background:
-    radial-gradient(60% 45% at 50% 0%, color-mix(in srgb, var(--color-ex-accent) 16%, transparent) 0%, transparent 100%),
-    radial-gradient(40% 40% at 90% 90%, color-mix(in srgb, var(--color-ex-accent) 8%, transparent) 0%, transparent 100%);
+  background: transparent;
 }
 
 /* Assistant replies: markdown. */
@@ -376,4 +376,9 @@ body {
   .pulse-soft {
     animation: none;
   }
+}
+
+/* Cards sit on the canvas with a faint lift. */
+@utility shadow-card {
+  box-shadow: 0 1px 2px rgb(20 30 25 / 0.05), 0 8px 24px -16px rgb(20 30 25 / 0.14);
 }

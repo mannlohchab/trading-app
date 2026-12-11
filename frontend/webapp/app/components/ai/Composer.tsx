@@ -54,8 +54,9 @@ export function Composer({
   }, [autoFocus]);
 
   return (
-    <div className={`rounded-2xl border border-ex-border-strong bg-ex-panel shadow-lg shadow-black/10 ${large ? "p-3" : "p-2.5"}`}>
-      <div className="flex flex-wrap items-center gap-1 pb-1.5" role="tablist" aria-label="Assistant mode">
+    <div className={`rounded-2xl border border-ex-border bg-ex-panel shadow-card ${large ? "p-3.5" : "p-3"}`}>
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        <div className="inline-flex rounded-full bg-ex-panel-2 p-0.5" role="tablist" aria-label="Assistant mode">
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -64,11 +65,12 @@ export function Composer({
             aria-selected={mode === m.id}
             title={m.hint}
             onClick={() => setMode(m.id)}
-            className={`h-7 rounded-md px-2.5 text-body ${mode === m.id ? "bg-ex-accent/15 font-medium text-ex-accent-soft" : "text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"}`}
+            className={`h-7 rounded-full px-3 text-body ${mode === m.id ? "bg-ex-panel font-medium text-ex-text shadow-card" : "text-ex-muted hover:text-ex-text"}`}
           >
             {m.label}
           </button>
         ))}
+        </div>
         {mode === "analysis" && <SymbolPicker instrument={settings.instrument} onPick={settings.setInstrument} />}
       </div>
 
@@ -95,7 +97,7 @@ export function Composer({
         </div>
         <div className="flex items-center gap-2">
           {models.length > 1 && (
-            <select value={model ?? ""} onChange={(e) => setModel(e.target.value)} aria-label="Model" className="h-8 max-w-40 rounded-md border border-ex-border bg-transparent px-1.5 text-label text-ex-muted outline-none hover:text-ex-text focus:border-ex-accent">
+            <select value={model ?? ""} onChange={(e) => setModel(e.target.value)} aria-label="Model" className="h-8 max-w-40 rounded-full border border-ex-border bg-transparent px-1.5 text-label text-ex-muted outline-none hover:text-ex-text focus:border-ex-accent">
               <option value="">Default model</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -144,7 +146,7 @@ function SymbolPicker({ instrument, onPick }: { instrument: Instrument | null; o
 
   if (instrument && !editing)
     return (
-      <button type="button" onClick={() => setEditing(true)} title="Change symbol" className="h-7 rounded-md border border-ex-border px-2 text-body text-ex-text hover:bg-ex-panel-2">
+      <button type="button" onClick={() => setEditing(true)} title="Change symbol" className="h-7 rounded-full border border-ex-border px-3 text-body text-ex-text hover:bg-ex-panel-2">
         {instrument.symbol} <span className="text-ex-muted">· {instrument.exch}</span>
       </button>
     );
@@ -162,7 +164,7 @@ function SymbolPicker({ instrument, onPick }: { instrument: Instrument | null; o
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         placeholder="Search symbol…"
         aria-label="Search symbol"
-        className="h-7 w-40 rounded-md border border-ex-border bg-transparent px-2 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent"
+        className="h-7 w-40 rounded-full border border-ex-border bg-transparent px-3 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent"
       />
       {open && results.length > 0 && (
         <ul className="absolute left-0 top-8 z-(--z-menu) max-h-64 w-64 overflow-y-auto rounded-md border border-ex-border-strong bg-ex-panel-2 p-1 shadow-lg shadow-black/30">
