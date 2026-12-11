@@ -2,7 +2,7 @@ import type { Timeframe } from '../domain/market-options';
 import { clampCandleLimit, isValidCandle, LIMITS, normalizeExchange, normalizeSymbol } from '../domain/rules';
 import type { Candle, Instrument, Ticker } from '../domain/types';
 import { MarketError, ProviderUnavailableError } from './errors';
-import type { Cache, CandleRepository, Clock, InstrumentRepository, MarketDataProvider, StoredInstrument } from './ports';
+import type { Cache, CandleCoverage, CandleRepository, Clock, InstrumentRepository, MarketDataProvider, StoredInstrument } from './ports';
 
 export type TickerSort = 'volume' | 'gainers' | 'losers';
 
@@ -121,6 +121,26 @@ export class MarketDataService {
       if (!stored.length) throw new MarketError('PROVIDER_UNAVAILABLE', `${provider.exchange} market data is temporarily unavailable.`);
       return { ...result, source: 'store', candles: stored };
     }
+  }
+
+  /**
+   * Stored candles for `[start, end]` (Unix milliseconds), ascending — deep history the provider
+   * no longer serves. The symbol must be known and active, as for `candles()`.
+   */
+  async storedCandles(input: { exchange: string; symbol: string; timeframe: Timeframe; start: number; end: number; limit?: number }): Promise<Candle[]> {
+    if (!Number.isSafeInteger(input.start) || !Number.isSafeInteger(input.end) || input.start < 0 || input.end < input.start) {
+      throw new MarketError('INVALID_REQUEST', 'start and end must be Unix milliseconds with start <= end.');
+    }
+    const provider = this.provider(input.exchange);
+    const instrument = await this.instrument(provider.exchange, input.symbol);
+    return this.deps.candles.range(instrument.id, input.timeframe, { start: input.start, end: input.end, limit: input.limit });
+  }
+
+  /** How much history is stored for one symbol, per timeframe (Unix milliseconds). */
+  async candleCoverage(input: { exchange: string; symbol: string }): Promise<Partial<Record<Timeframe, CandleCoverage>>> {
+    const provider = this.provider(input.exchange);
+    const instrument = await this.instrument(provider.exchange, input.symbol);
+    return this.deps.candles.coverage(instrument.id);
   }
 
   private allTickers(provider: MarketDataProvider) {

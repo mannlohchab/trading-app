@@ -13,6 +13,7 @@ import type { NewsModule } from './modules/news';
 import type { PaperTradingModule } from './modules/paper-trading';
 import type { PortfolioModule } from './modules/portfolio';
 import type { ProfilesModule } from './modules/profiles';
+import type { ReplayModule } from './modules/replay';
 import type { StrategiesModule } from './modules/strategies';
 
 export type AppDeps = {
@@ -32,6 +33,8 @@ export type AppDeps = {
   calendar: CalendarModule;
   /** API for the vendored terminal. */
   terminal: TerminalModule;
+  /** Replay sessions for the terminal, mounted under the terminal prefix. */
+  replay: ReplayModule;
   /** Optional Prometheus HTTP metrics (count and latency per route pattern). */
   metrics?: { recordHttp: (method: string, route: string, status: number, seconds: number) => void };
 };
@@ -51,7 +54,7 @@ const securityHeaders = {
 };
 
 /** Native Elysia routes, compiled once and served through Bun's router in production. */
-export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, metrics }: AppDeps) {
+export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay, metrics }: AppDeps) {
   const app = new Elysia({
     name: 'trading-api',
     websocket: { maxPayloadLength: WS_LIMITS.maxMessageBytes, backpressureLimit: WS_LIMITS.maxBufferedBytes, closeOnBackpressureLimit: true },
@@ -99,6 +102,9 @@ export function createApp({ clientOrigin, pingDatabase, identity, profiles, mark
     .use(community.routes)
     .use(portfolio.routes)
     .use(calendar.routes)
+    // Before the terminal's routes.all('/*') 501 catch-all: the router ranks the static
+    // /api/v1/terminal/replay/... paths above the wildcard, and this order keeps it explicit.
+    .use(replay.routes)
     .use(terminal.routes)
     .onError(handleApiError));
 

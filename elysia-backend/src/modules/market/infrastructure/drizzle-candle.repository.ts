@@ -1,13 +1,21 @@
-import { and, desc, eq, lte } from 'drizzle-orm';
+import { and, count, desc, eq, gte, lte, max, min } from 'drizzle-orm';
 import { marketCandles } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
-import type { CandleRepository } from '../application/ports';
-import type { Timeframe } from '../domain/market-options';
+import type { CandleCoverage, CandleRepository } from '../application/ports';
+import { isTimeframe, type Timeframe } from '../domain/market-options';
 import { normalizeDecimal } from '../domain/rules';
 import type { Candle } from '../domain/types';
 
 const CHUNK = 500;
 const dec = (v: string | null) => (v === null ? null : normalizeDecimal(v));
+
+type Row = typeof marketCandles.$inferSelect;
+
+const toCandle = (r: Row): Candle => ({
+  openTime: r.openTime, closeTime: r.closeTime,
+  open: dec(r.open)!, high: dec(r.high)!, low: dec(r.low)!, close: dec(r.close)!,
+  volume: dec(r.volume)!, quoteVolume: dec(r.quoteVolume), trades: r.tradesCount, isClosed: r.isClosed,
+});
 
 export class DrizzleCandleRepository implements CandleRepository {
   constructor(private readonly db: AppDatabase) {}
@@ -39,10 +47,40 @@ export class DrizzleCandleRepository implements CandleRepository {
       ))
       .orderBy(desc(marketCandles.openTime))
       .limit(limit);
-    return rows.reverse().map(r => ({
-      openTime: r.openTime, closeTime: r.closeTime,
-      open: dec(r.open)!, high: dec(r.high)!, low: dec(r.low)!, close: dec(r.close)!,
-      volume: dec(r.volume)!, quoteVolume: dec(r.quoteVolume), trades: r.tradesCount, isClosed: r.isClosed,
-    }));
+    return rows.reverse().map(toCandle);
+  }
+
+  async range(symbolId: string, timeframe: Timeframe, { start, end, limit }: { start: number; end: number; limit?: number }) {
+    const query = this.db
+      .select()
+      .from(marketCandles)
+      .where(and(
+        eq(marketCandles.symbolId, symbolId),
+        eq(marketCandles.timeframe, timeframe),
+        gte(marketCandles.openTime, start),
+        lte(marketCandles.openTime, end),
+      ))
+      .orderBy(desc(marketCandles.openTime)); // newest first so `limit` clips the oldest, then reversed below
+    const rows = limit === undefined ? await query : await query.limit(Math.max(1, Math.floor(limit)));
+    return rows.reverse().map(toCandle);
+  }
+
+  async coverage(symbolId: string) {
+    const rows = await this.db
+      .select({
+        timeframe: marketCandles.timeframe,
+        from: min(marketCandles.openTime),
+        to: max(marketCandles.openTime),
+        bars: count(),
+      })
+      .from(marketCandles)
+      .where(eq(marketCandles.symbolId, symbolId))
+      .groupBy(marketCandles.timeframe);
+    const out: Partial<Record<Timeframe, CandleCoverage>> = {};
+    for (const row of rows) {
+      if (row.from === null || row.to === null || !isTimeframe(row.timeframe)) continue;
+      out[row.timeframe] = { from: row.from, to: row.to, bars: row.bars };
+    }
+    return out;
   }
 }

@@ -1,0 +1,131 @@
+// What the application layer needs from the database, as plain types and interfaces. The
+// implementation lives in infrastructure/ (Drizzle); this file imports nothing from it.
+import type { ReplayCosts, ReplayMode, ReplayPropRules, ReplayRisk, ReplayStatus, ReplayTradeSide } from '../domain/replay-session';
+
+/** A replay_sessions row as Drizzle returns it (NUMERIC stays a string). */
+export type ReplaySessionRecord = {
+  id: string;
+  userId: string;
+  name: string;
+  mode: ReplayMode;
+  status: ReplayStatus;
+  currency: string;
+  startingBalance: string;
+  rangeStart: number;
+  rangeEnd: number;
+  symbols: string[];
+  costs: ReplayCosts;
+  risk: ReplayRisk;
+  propRules: ReplayPropRules | null;
+  clockTime: number;
+  state: unknown;
+  shareToken: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+/** Fields PATCH may change; status can only become ARCHIVED. */
+export type ReplaySessionPatch = {
+  name?: string;
+  status?: 'ARCHIVED';
+  costs?: ReplayCosts;
+  risk?: ReplayRisk;
+};
+
+/** A validated trade, in the repository's camelCase shape. */
+export type ReplayTradeUpsert = {
+  seq: number;
+  symbolKey: string;
+  side: ReplayTradeSide;
+  qty: number;
+  entryPrice: number;
+  exitPrice: number;
+  entryTime: number;
+  exitTime: number;
+  gross: number;
+  charges: number;
+  net: number;
+  initialRisk?: number | null;
+  rMultiple?: number | null;
+  mae?: number | null;
+  mfe?: number | null;
+  exitReason?: string | null;
+  legs: unknown[];
+  notes?: string | null;
+  tags: string[];
+  playbookId?: string | null;
+  checklist?: unknown;
+};
+
+export type ReplaySessionRepository = {
+  /** Newest first, by updated_at. */
+  list(userId: string): Promise<ReplaySessionRecord[]>;
+  /** Scoped to the owner: another user's session is null, never someone else's row. */
+  get(userId: string, id: string): Promise<ReplaySessionRecord | null>;
+  create(input: {
+    userId: string;
+    name: string;
+    mode: ReplayMode;
+    currency: string;
+    startingBalance: number;
+    rangeStart: number;
+    rangeEnd: number;
+    symbols: string[];
+    costs: ReplayCosts;
+    risk: ReplayRisk;
+    propRules?: ReplayPropRules | null;
+    clockTime: number;
+  }): Promise<ReplaySessionRecord>;
+  /** Null when the id does not exist for this user. */
+  update(userId: string, id: string, patch: ReplaySessionPatch): Promise<ReplaySessionRecord | null>;
+  /** False when nothing was deleted (unknown id or another user's session). */
+  delete(userId: string, id: string): Promise<boolean>;
+  saveState(userId: string, id: string, state: { clockTime: number; state: unknown }): Promise<boolean>;
+  /**
+   * One transaction: move the clock to `to` and void the session's trades that closed after it
+   * (voided_at is set only where it is still null). Null when the session is not this user's.
+   */
+  rewind(input: { userId: string; id: string; to: number }): Promise<{ clockTime: number; voided: number } | null>;
+};
+
+/** A replay_trades row as Drizzle returns it (NUMERIC stays a string). */
+export type ReplayTradeRecord = {
+  id: string;
+  sessionId: string;
+  userId: string;
+  seq: number;
+  symbolKey: string;
+  side: ReplayTradeSide;
+  qty: string;
+  entryPrice: string;
+  exitPrice: string;
+  entryTime: number;
+  exitTime: number;
+  gross: string;
+  charges: string;
+  net: string;
+  initialRisk: string | null;
+  rMultiple: string | null;
+  mae: string | null;
+  mfe: string | null;
+  exitReason: string | null;
+  legs: unknown;
+  voidedAt: Date | null;
+  notes: string | null;
+  tags: string[];
+  playbookId: string | null;
+  checklist: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type ReplayTradeRepository = {
+  /**
+   * Inserts every trade, updating the existing row when (session_id, seq) is already there.
+   * A seq repeated inside one call is applied once, last write wins. Returns rows written.
+   * Re-saving a seq that a rewind voided brings it back (voided_at is cleared).
+   */
+  upsertMany(input: { sessionId: string; userId: string; trades: ReplayTradeUpsert[] }): Promise<number>;
+  /** The session's trades ordered by seq, scoped to the owner; voided rows only when asked for. */
+  list(input: { sessionId: string; userId: string; includeVoided?: boolean }): Promise<ReplayTradeRecord[]>;
+};

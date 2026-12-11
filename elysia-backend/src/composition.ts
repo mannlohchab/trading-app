@@ -15,6 +15,7 @@ import { binanceAdapters, createMarketModule, dhanAdapters, fastForexAdapters, t
 import { createCommunityModule, marketInstrumentResolver } from './modules/community';
 import { createCalendarModule } from './modules/calendar';
 import { betterAuthAccount, createTerminalModule } from './modules/terminal';
+import { createReplayModule } from './modules/replay';
 import { createNewsModule, newsSourcesFromConfig } from './modules/news';
 import { createPaperTradingModule } from './modules/paper-trading';
 import { createPortfolioModule, marketPriceSource } from './modules/portfolio';
@@ -35,7 +36,7 @@ export function composeModules() {
     clientIp: clientIpResolver(config.http.trustedProxyIpHeader),
   });
   const profiles = createProfilesModule({ db, requireActiveUser: identity.requireActiveUser });
-  const calendar = createCalendarModule({ requireActiveUser: identity.requireActiveUser });
+  const calendar = createCalendarModule({ db, requireActiveUser: identity.requireActiveUser });
   const market = createMarketModule({
     db,
     requireActiveUser: identity.requireActiveUser,
@@ -152,7 +153,8 @@ export function composeModules() {
     market: { service: market.service, hub: market.hub },
     account: betterAuthAccount(identity.auth),
   });
-  return { identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal };
+  const replay = createReplayModule({ db, requireActiveUser: identity.requireActiveUser, events: calendar.events });
+  return { identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay };
 }
 
 /** Starts the job runner after proving the sandbox isolates. Returns a stop function. */

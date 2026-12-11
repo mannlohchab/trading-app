@@ -88,6 +88,8 @@ export function terminalRoutes(deps: Deps) {
   routes.get('/instruments/get', ({ query }) => market.instrument(query.key ?? ''));
   routes.get('/history', ({ query }) =>
     market.history({ key: query.key ?? '', tf: query.tf ?? '1D', start: num(query.start), end: num(query.end) }));
+  // Registered before the 501 catch-all below, so it outranks routes.all('/*').
+  routes.get('/history/coverage', ({ query }) => market.coverage(query.key ?? ''));
   routes.get('/quote', ({ query }) => market.quotes((query.keys ?? '').split(',')));
   routes.get('/logo/*', ({ params, set }) => {
     set.headers['Content-Type'] = 'image/svg+xml';

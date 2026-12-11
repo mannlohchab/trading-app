@@ -46,11 +46,21 @@ export interface InstrumentRepository {
   activeSymbols(exchange: string, quoteAsset?: string): Promise<Set<string>>;
 }
 
+/** How much history is stored for one symbol and timeframe: first open, last open and bar count. */
+export type CandleCoverage = { from: number; to: number; bars: number };
+
 export interface CandleRepository {
   /** Stores closed candles; already-stored ones are left unchanged (closed candles are final). */
   saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[]): Promise<void>;
   /** Newest `limit` stored candles ending at `endTime` (or the latest), oldest first. */
   latest(symbolId: string, timeframe: Timeframe, options: { limit: number; endTime?: number }): Promise<Candle[]>;
+  /**
+   * Stored candles with `openTime` in `[start, end]`, ascending. When the window holds more than
+   * `limit` bars the newest ones are kept, so a caller paging backwards never loses the recent end.
+   */
+  range(symbolId: string, timeframe: Timeframe, options: { start: number; end: number; limit?: number }): Promise<Candle[]>;
+  /** Stored coverage per timeframe for one symbol (Unix milliseconds), only timeframes that have bars. */
+  coverage(symbolId: string): Promise<Partial<Record<Timeframe, CandleCoverage>>>;
 }
 
 /** Short-lived cache with request coalescing (concurrent callers share one load). */

@@ -40,6 +40,7 @@ function fixture(clientOrigin: AppDeps['clientOrigin'] = [origin], metrics?: App
     community: empty(),
     portfolio: empty(),
     terminal: empty(),
+    replay: empty(),
     calendar: { routes: new Elysia()
       .get('/unexpected-error', () => { throw new Error('database password: private-secret'); })
       .get('/expected-error', () => { throw new HttpError(409, { error: 'Conflict', code: 'CONFLICT' }); }) },

@@ -1,15 +1,33 @@
-import { CALENDAR_SOURCE, CALENDAR_SOURCE_URL, CalendarUnavailableError, normalizeWeek, type CalendarFeed } from '../domain/calendar';
+import { CALENDAR_SOURCE, CALENDAR_SOURCE_URL, CalendarUnavailableError, normalizeWeek, type CalendarEvent, type CalendarFeed } from '../domain/calendar';
+import type { EconomicEventRepository, EconomicEventUpsert } from './ports';
 
 export type CalendarRequest = (url: string, init?: RequestInit) => Promise<Response>;
-export type CalendarOptions = { request?: CalendarRequest; now?: () => number };
+export type CalendarOptions = { request?: CalendarRequest; now?: () => number; events?: EconomicEventRepository };
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const FEED_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
+
+/**
+ * One feed item as a stored event, or null when it has no usable timestamp: `date` is the exact
+ * publish time, `day` alone (holidays, estimates) places the event at that day's UTC midnight.
+ */
+export function toStoredEvent(item: CalendarEvent): EconomicEventUpsert | null {
+  const eventTime = item.date ? Date.parse(item.date) : item.day ? Date.parse(`${item.day}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(eventTime) || !item.currency) return null;
+  const impact = item.status === 'holiday'
+    ? 'holiday'
+    : item.importance === 3 ? 'high' : item.importance === 2 ? 'medium' : item.importance === 1 ? 'low' : null;
+  return {
+    source: item.source, eventTime, currency: item.currency, title: item.event,
+    impact, actual: item.actual, forecast: item.forecast, previous: item.previous,
+  };
+}
 
 /** One shared weekly fetch per API process. User filters never multiply upstream requests. */
 export class CalendarService {
   private readonly now: () => number;
   private readonly request: CalendarRequest;
+  private readonly events?: EconomicEventRepository;
   private saved?: { at: number; feed: CalendarFeed };
   private pending?: Promise<CalendarFeed>;
   private retryAt = 0;
@@ -17,6 +35,7 @@ export class CalendarService {
   constructor(options: CalendarOptions = {}) {
     this.now = options.now ?? Date.now;
     this.request = options.request ?? fetch;
+    this.events = options.events;
   }
 
   async getWeek(): Promise<CalendarFeed> {
@@ -44,6 +63,13 @@ export class CalendarService {
         throw new CalendarUnavailableError();
       }
       const items = normalizeWeek(await response.json());
+      // The store is a side effect of the fetch: it never changes what the API answers.
+      if (this.events) {
+        try {
+          const stored = items.map(toStoredEvent).filter((event): event is EconomicEventUpsert => event !== null);
+          await this.events.upsertMany(stored);
+        } catch { /* the feed itself is still good; the store can be backfilled later */ }
+      }
       const at = this.now();
       const feed: CalendarFeed = {
         items, source: CALENDAR_SOURCE, sourceUrl: CALENDAR_SOURCE_URL,

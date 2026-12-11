@@ -1,0 +1,50 @@
+import { sql } from 'drizzle-orm';
+import { check, index, jsonb, pgTable, text, uuid, varchar } from 'drizzle-orm/pg-core';
+import { amount, createdAt, id, unixMs, updatedAt } from '../columns';
+import { replayMode, replayStatus } from '../enums';
+import { users } from '../identity/users';
+
+/**
+ * A named manual-backtest session: one historical range replayed bar by bar with a virtual
+ * balance. The client owns the simulation (fills, clock); the server stores settings, the opaque
+ * replay state and the trades, and enforces prop rules on what it receives.
+ */
+export const replaySessions = pgTable(
+  'replay_sessions',
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: varchar({ length: 100 }).notNull(),
+    mode: replayMode().notNull().default('practice'),
+    status: replayStatus().notNull().default('ACTIVE'),
+    currency: varchar({ length: 10 }).notNull().default('USD'),
+    startingBalance: amount().notNull(),
+    /** Inclusive replay range, Unix milliseconds. */
+    rangeStart: unixMs().notNull(),
+    rangeEnd: unixMs().notNull(),
+    /** Terminal instrument keys (e.g. "FX:EURUSD"): 1–6 of them, shared by every chart in the session. */
+    symbols: jsonb().$type<string[]>().notNull(),
+    /** {spread?, commissionPerLot?, commissionPct?} — how costs are charged to the session. */
+    costs: jsonb().notNull().default({}),
+    /** {defaultRiskPct?, autoBreakevenR?} — per-session risk defaults. */
+    risk: jsonb().notNull().default({}),
+    /** {profitTargetPct, maxDailyLossPct, maxTotalLossPct}; required when mode is 'prop'. */
+    propRules: jsonb(),
+    /** Replay position, Unix milliseconds; starts at range_start and only moves forward. */
+    clockTime: unixMs().notNull(),
+    /** Opaque client-side replay state; capped at 512 KB by the application layer. */
+    state: jsonb().notNull().default({}),
+    shareToken: text().unique(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  t => [
+    check('replay_sessions_range_chk', sql`${t.rangeStart} < ${t.rangeEnd}`),
+    check('replay_sessions_balance_chk', sql`${t.startingBalance} > 0`),
+    check('replay_sessions_symbols_chk', sql`jsonb_array_length(${t.symbols}) BETWEEN 1 AND 6`),
+    index('replay_sessions_user_idx').on(t.userId, t.updatedAt),
+  ],
+);
+
+export type ReplaySessionRow = typeof replaySessions.$inferSelect;
+export type NewReplaySessionRow = typeof replaySessions.$inferInsert;

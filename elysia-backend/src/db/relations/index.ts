@@ -5,3 +5,4 @@ export * from './market.relations';
 export * from './strategies.relations';
 export * from './backtesting.relations';
 export * from './paper-trading.relations';
+export * from './replay.relations';

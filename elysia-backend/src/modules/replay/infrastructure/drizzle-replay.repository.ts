@@ -1,0 +1,171 @@
+import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { replaySessions, replayTrades, type NewReplaySessionRow } from '../../../db/schema';
+import type { AppDatabase } from '../../../db/types';
+import type {
+  ReplaySessionPatch,
+  ReplaySessionRecord,
+  ReplaySessionRepository,
+  ReplayTradeRecord,
+  ReplayTradeRepository,
+  ReplayTradeUpsert,
+} from '../application/ports';
+
+/** NUMERIC columns take strings: exact in the database, no float drift on the way in. */
+const decimal = (value: number | null | undefined) => (value == null ? null : String(value));
+
+type NewSession = Parameters<ReplaySessionRepository['create']>[0];
+
+export class DrizzleReplaySessionRepository implements ReplaySessionRepository {
+  constructor(private readonly db: AppDatabase) {}
+
+  /** Ownership scope: a session outside it does not exist as far as the API is concerned. */
+  private owner(userId: string, id: string) {
+    return and(eq(replaySessions.id, id), eq(replaySessions.userId, userId));
+  }
+
+  async list(userId: string) {
+    const rows = await this.db
+      .select()
+      .from(replaySessions)
+      .where(eq(replaySessions.userId, userId))
+      .orderBy(desc(replaySessions.updatedAt), desc(replaySessions.id));
+    return rows as ReplaySessionRecord[];
+  }
+
+  async get(userId: string, id: string) {
+    const [row] = await this.db.select().from(replaySessions).where(this.owner(userId, id));
+    return (row as ReplaySessionRecord | undefined) ?? null;
+  }
+
+  async create(input: NewSession) {
+    const { costs, risk, propRules, ...rest } = input;
+    const [row] = await this.db
+      .insert(replaySessions)
+      .values({ ...rest, startingBalance: String(input.startingBalance), costs, risk, propRules: propRules ?? null })
+      .returning();
+    return row as ReplaySessionRecord;
+  }
+
+  async update(userId: string, id: string, patch: ReplaySessionPatch) {
+    const changes: Partial<NewReplaySessionRow> = {};
+    if (patch.name !== undefined) changes.name = patch.name;
+    if (patch.status !== undefined) changes.status = patch.status;
+    if (patch.costs !== undefined) changes.costs = patch.costs;
+    if (patch.risk !== undefined) changes.risk = patch.risk;
+    const [row] = await this.db
+      .update(replaySessions)
+      .set(changes)
+      .where(this.owner(userId, id))
+      .returning();
+    return (row as ReplaySessionRecord | undefined) ?? null;
+  }
+
+  async delete(userId: string, id: string) {
+    const rows = await this.db.delete(replaySessions).where(this.owner(userId, id)).returning({ id: replaySessions.id });
+    return rows.length > 0;
+  }
+
+  async saveState(userId: string, id: string, state: { clockTime: number; state: unknown }) {
+    const rows = await this.db
+      .update(replaySessions)
+      .set({ clockTime: state.clockTime, state: state.state })
+      .where(this.owner(userId, id))
+      .returning({ id: replaySessions.id });
+    return rows.length > 0;
+  }
+
+  async rewind({ userId, id, to }: { userId: string; id: string; to: number }) {
+    // One transaction: the clock and the voided trades must agree, whatever happens in between.
+    return this.db.transaction(async tx => {
+      const [session] = await tx
+        .update(replaySessions)
+        .set({ clockTime: to })
+        .where(this.owner(userId, id))
+        .returning({ id: replaySessions.id });
+      if (!session) return null;
+      const voided = await tx
+        .update(replayTrades)
+        .set({ voidedAt: new Date() })
+        .where(and(eq(replayTrades.sessionId, id), gt(replayTrades.exitTime, to), isNull(replayTrades.voidedAt)))
+        .returning({ id: replayTrades.id });
+      return { clockTime: to, voided: voided.length };
+    });
+  }
+}
+
+export class DrizzleReplayTradeRepository implements ReplayTradeRepository {
+  constructor(private readonly db: AppDatabase) {}
+
+  async upsertMany({ sessionId, userId, trades }: { sessionId: string; userId: string; trades: ReplayTradeUpsert[] }) {
+    if (!trades.length) return 0;
+    const values = trades.map(trade => ({
+      sessionId,
+      userId,
+      seq: trade.seq,
+      symbolKey: trade.symbolKey,
+      side: trade.side,
+      qty: String(trade.qty),
+      entryPrice: String(trade.entryPrice),
+      exitPrice: String(trade.exitPrice),
+      entryTime: trade.entryTime,
+      exitTime: trade.exitTime,
+      gross: String(trade.gross),
+      charges: String(trade.charges),
+      net: String(trade.net),
+      initialRisk: decimal(trade.initialRisk),
+      rMultiple: decimal(trade.rMultiple),
+      mae: decimal(trade.mae),
+      mfe: decimal(trade.mfe),
+      exitReason: trade.exitReason ?? null,
+      legs: trade.legs,
+      notes: trade.notes ?? null,
+      tags: trade.tags,
+      playbookId: trade.playbookId ?? null,
+      checklist: trade.checklist ?? null,
+    }));
+    const written = await this.db
+      .insert(replayTrades)
+      .values(values)
+      // Idempotent by (session_id, seq): a retried save replaces the row's trade data.
+      .onConflictDoUpdate({
+        target: [replayTrades.sessionId, replayTrades.seq],
+        set: {
+          symbolKey: sql`excluded.symbol_key`,
+          side: sql`excluded.side`,
+          qty: sql`excluded.qty`,
+          entryPrice: sql`excluded.entry_price`,
+          exitPrice: sql`excluded.exit_price`,
+          entryTime: sql`excluded.entry_time`,
+          exitTime: sql`excluded.exit_time`,
+          gross: sql`excluded.gross`,
+          charges: sql`excluded.charges`,
+          net: sql`excluded.net`,
+          initialRisk: sql`excluded.initial_risk`,
+          rMultiple: sql`excluded.r_multiple`,
+          mae: sql`excluded.mae`,
+          mfe: sql`excluded.mfe`,
+          exitReason: sql`excluded.exit_reason`,
+          legs: sql`excluded.legs`,
+          notes: sql`excluded.notes`,
+          tags: sql`excluded.tags`,
+          playbookId: sql`excluded.playbook_id`,
+          checklist: sql`excluded.checklist`,
+          // Re-saving a seq a rewind voided brings it back: the client re-plays it after the jump.
+          voidedAt: null,
+        },
+      })
+      .returning({ id: replayTrades.id });
+    return written.length;
+  }
+
+  async list({ sessionId, userId, includeVoided }: { sessionId: string; userId: string; includeVoided?: boolean }) {
+    const conditions = [eq(replayTrades.sessionId, sessionId), eq(replayTrades.userId, userId)];
+    if (!includeVoided) conditions.push(isNull(replayTrades.voidedAt));
+    const rows = await this.db
+      .select()
+      .from(replayTrades)
+      .where(and(...conditions))
+      .orderBy(asc(replayTrades.seq));
+    return rows as ReplayTradeRecord[];
+  }
+}

@@ -2,6 +2,7 @@
 // instruments exist, candles and tickers all come from MarketDataService.
 import { MarketError } from '../../market/application/errors';
 import type { MarketDataService } from '../../market/application/market-data.service';
+import type { Timeframe } from '../../market/domain/market-options';
 import { LIMITS } from '../../market/domain/rules';
 import { terminalExchange, terminalKey, ourExchange, ourTimeframe, parseTerminalKey, SUPPORTED_TERMINAL_TIMEFRAMES, toTerminalBar, toTerminalInstrument, toTerminalQuote, type TerminalInstrument } from '../domain/terminal-shapes';
 
@@ -17,6 +18,13 @@ const CANDLES_PER_CALL = LIMITS.candlesMax;
 /** Older-history requests page backwards at most this many times (about 6,000 bars). */
 const MAX_PAGES = 6;
 const QUOTE_KEYS_MAX = 250;
+/** Nominal bar length in ms, used to tell whether a provider page covers its window (1M approximates a month). */
+const STEP_MS: Record<Timeframe, number> = {
+  '1m': 60_000, '5m': 300_000, '15m': 900_000, '30m': 1_800_000, '1h': 3_600_000,
+  '4h': 14_400_000, '1d': 86_400_000, '1w': 604_800_000, '1M': 2_592_000_000,
+};
+/** Most stored bars one history request may union in — the most the provider path can return too. */
+const STORED_UNION_LIMIT = CANDLES_PER_CALL * MAX_PAGES;
 
 const SOURCE_LABEL: Record<string, string> = {
   BINANCE: 'Binance market data',
@@ -60,6 +68,10 @@ export class TerminalMarketService {
     const parsed = parseTerminalKey(input.key)!;
     const startMs = input.start === undefined ? undefined : Math.floor(input.start * 1000);
     let endTime = input.end === undefined ? undefined : Math.floor(input.end * 1000);
+    // The window this request is really about: without `start`, the page the provider would return.
+    const windowEnd = endTime ?? this.clock.now().getTime();
+    const step = STEP_MS[timeframe];
+    const windowStart = startMs ?? windowEnd - step * CANDLES_PER_CALL + 1;
 
     const byTime = new Map<number, ReturnType<typeof toTerminalBar>>();
     let source: 'exchange' | 'store' = 'exchange';
@@ -73,6 +85,17 @@ export class TerminalMarketService {
       if (oldest === undefined || result.candles.length < CANDLES_PER_CALL || (startMs !== undefined && oldest <= startMs) || (endTime !== undefined && oldest > endTime)) break;
       endTime = oldest - 1;
     }
+    // A short or empty provider page (FastForex answers with nothing past its plan window, Binance
+    // only pages back so far) is unioned with the stored bars for the same window: provider rows win,
+    // deduplicated by open time, so imported deep history reaches the terminal.
+    const expected = Math.floor((windowEnd - windowStart) / step) + 1;
+    if (windowStart <= windowEnd && byTime.size < expected) {
+      const stored = await this.market.storedCandles({
+        exchange: parsed.exchange, symbol: parsed.symbol, timeframe,
+        start: windowStart, end: windowEnd, limit: STORED_UNION_LIMIT,
+      });
+      for (const c of stored) if (!byTime.has(c.openTime)) byTime.set(c.openTime, toTerminalBar(c));
+    }
     const bars = [...byTime.values()].sort((a, b) => a[0] - b[0]);
     return {
       bars,
@@ -85,6 +108,23 @@ export class TerminalMarketService {
       instrument,
       utc_sessions: parsed.exchange !== 'NSE',
     };
+  }
+
+  /**
+   * Stored history coverage per timeframe for one instrument: `{ [tf]: {from, to, bars} }` with
+   * `from`/`to` as Unix seconds, the time unit the terminal's history uses. Only timeframes with
+   * stored bars appear; an unknown key is a 404 like GET /history.
+   */
+  async coverage(key: string): Promise<Record<string, { from: number; to: number; bars: number }>> {
+    await this.instrument(key); // validates the key before touching the store
+    const parsed = parseTerminalKey(key)!;
+    const stored = await this.market.candleCoverage({ exchange: parsed.exchange, symbol: parsed.symbol });
+    const out: Record<string, { from: number; to: number; bars: number }> = {};
+    for (const [timeframe, range] of Object.entries(stored)) {
+      if (!range) continue;
+      out[timeframe] = { from: Math.floor(range.from / 1000), to: Math.floor(range.to / 1000), bars: range.bars };
+    }
+    return out;
   }
 
   /** Quotes keyed by terminal key. Unknown keys get `{key, error, code}` rows instead of failing the batch. */

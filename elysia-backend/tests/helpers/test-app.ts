@@ -13,6 +13,7 @@ import { createMarketModule } from '../../src/modules/market';
 import { createCommunityModule, marketInstrumentResolver } from '../../src/modules/community';
 import { createCalendarModule, type CalendarRequest } from '../../src/modules/calendar';
 import { betterAuthAccount, createTerminalModule } from '../../src/modules/terminal';
+import { createReplayModule } from '../../src/modules/replay';
 import { createNewsModule, type NewsSource } from '../../src/modules/news';
 import { createPaperTradingModule } from '../../src/modules/paper-trading';
 import { createPortfolioModule, marketPriceSource } from '../../src/modules/portfolio';
@@ -78,7 +79,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   // Tests act as a trusted reverse proxy that sets X-Forwarded-For.
   const identity = createIdentityModule({ db: database.appDb, config: authConfig(options.auth), sms, clock, clientIp: clientIpResolver('x-forwarded-for') });
   const profiles = createProfilesModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
-  const calendar = createCalendarModule({ requireActiveUser: identity.requireActiveUser, request: options.calendarRequest ?? (async () => Response.json([])), now: () => clock.now().getTime() });
+  const calendar = createCalendarModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, request: options.calendarRequest ?? (async () => Response.json([])), now: () => clock.now().getTime() });
   const provider = new FakeProvider();
   const feed = new FakeFeed();
   const market = createMarketModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, exchanges: [{ provider, feed }], clock });
@@ -114,11 +115,12 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
     db: database.appDb, requireActiveUser: identity.requireActiveUser, instruments: marketInstrumentResolver(market.service), publicBaseUrl: TEST_ORIGIN, clock,
   });
   const terminal = createTerminalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub }, account: betterAuthAccount(identity.auth), clock });
-  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal });
+  const replay = createReplayModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, events: calendar.events });
+  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay });
   const app = Object.assign(nativeApp, {
     request: (path: string, init?: RequestInit) => nativeApp.handle(new Request(new URL(path, TEST_ORIGIN).href, init)),
   });
-  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, history, model, provider, feed, sms, clock, ...database };
+  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay, history, model, provider, feed, sms, clock, ...database };
 }
 
 let clientCount = 0;

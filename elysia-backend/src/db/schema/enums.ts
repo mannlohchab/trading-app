@@ -60,6 +60,14 @@ export const paperTransactionType = pgEnum('paper_transaction_type', [
   'POSITION_MARGIN_RELEASE',
 ]);
 
+// Calendar (historical economic events)
+export const economicImpact = pgEnum('economic_impact', ['low', 'medium', 'high', 'holiday']);
+
+// Replay (manual backtesting sessions)
+export const replayMode = pgEnum('replay_mode', ['practice', 'prop']);
+export const replayStatus = pgEnum('replay_status', ['ACTIVE', 'PASSED', 'FAILED', 'ARCHIVED']);
+export const replayTradeSide = pgEnum('replay_trade_side', ['LONG', 'SHORT']);
+
 // System
 export const backgroundJobStatus = pgEnum('background_job_status', [
   'PENDING',

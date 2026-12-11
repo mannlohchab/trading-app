@@ -42,6 +42,17 @@ export const settlementSchema = z.strictObject({
   instrumentId: z.string().min(1), time: timestampSchema, underlyingPrice: positiveDecimalSchema, source: z.string().min(1).max(500),
 });
 
+/**
+ * The OHLC-bound rules the dataset enforces, shared with scripts/import-candles: `null` when the
+ * bounds hold, otherwise the first problem. Prices are exact decimal strings.
+ */
+export function ohlcBoundsIssue(c: { open: string; high: string; low: string; close: string }): string | null {
+  if (dec.cmp(c.high, c.low) < 0) return 'high is below low';
+  if (dec.cmp(c.high, dec.max([c.open, c.close])) < 0) return 'high is below the open or close';
+  if (dec.cmp(c.low, dec.min([c.open, c.close])) > 0) return 'low is above the open or close';
+  return null;
+}
+
 export const marketDatasetSchema = z.strictObject({
   schemaVersion: z.literal(1), name: z.string().min(1).max(100),
   provenance: z.strictObject({
@@ -75,7 +86,7 @@ export const marketDatasetSchema = z.strictObject({
     if (seen.has(key)) issues(['candles', i], 'Duplicate candle.');
     seen.add(key);
     if (c.openTime < instrument.listedAt || (instrument.delistedAt !== undefined && c.closeTime >= instrument.delistedAt) || (instrument.option && c.closeTime >= instrument.option.expiry)) issues(['candles', i], 'Candle falls outside the historical instrument lifetime.');
-    if (c.closeTime < c.openTime || dec.cmp(c.high, c.low) < 0 || dec.cmp(c.high, dec.max([c.open, c.close])) < 0 || dec.cmp(c.low, dec.min([c.open, c.close])) > 0) issues(['candles', i], 'Invalid OHLC bounds or candle interval.');
+    if (c.closeTime < c.openTime || ohlcBoundsIssue(c)) issues(['candles', i], 'Invalid OHLC bounds or candle interval.');
     if (instrument.assetClass === 'crypto' && !v.calendars[instrument.id] && (!isAligned(c.timeframe, c.openTime) || c.closeTime !== nextOpenTime(c.timeframe, c.openTime) - 1)) issues(['candles', i], 'Crypto candle is off its UTC timeframe grid.');
     if (v.provenance.adjustment === 'raw' && [c.open, c.high, c.low, c.close].some(price => !dec.isMultipleOf(price, instrument.tickSize))) issues(['candles', i], 'Raw prices must lie on the historical instrument tick grid.');
   }
