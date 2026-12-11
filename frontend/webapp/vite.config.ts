@@ -9,16 +9,12 @@ import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from "vite";
 // The terminal (public/terminal) calls /api/v1/terminal/… and streams over /api/v1/terminal/ws;
 // both are covered by the "/api" prefix below (Vite matches proxy contexts by prefix and the
 // shared `ws: true` applies to upgrades), so they reach the backend unchanged.
-// Its own files live in public/terminal but are served from the site root; `terminalAtRoot`
-// below does that in dev and nginx does the same in production.
+// Its files live in public/terminal and are served at /terminal/ (`terminalPage` below in dev, nginx in
+// production); the AI home page and the other routes of the app are served from the site root.
 
-/** Top-level folders of the terminal (public/terminal). Keep in sync with nginx/default.conf.template. */
-const TERMINAL_DIRS = /^\/(css|js|img|data)\//;
-
-/** Dev: serves public/terminal from the site root, as nginx does in production. `/` is the terminal's
- * index.html; /css, /js, /img and /data map into public/terminal; /terminal/* itself is not a URL. */
-const terminalAtRoot: Plugin = {
-  name: "terminal-at-root",
+/** Dev: serves the terminal (public/terminal) at /terminal/, as nginx does in production. */
+const terminalPage: Plugin = {
+  name: "terminal-page",
   apply: "serve",
   configureServer(server) {
     server.middlewares.use((req, res, next) => {
@@ -26,13 +22,13 @@ const terminalAtRoot: Plugin = {
       const q = url.indexOf("?");
       const pathname = q === -1 ? url : url.slice(0, q);
       const search = q === -1 ? "" : url.slice(q);
-      if (pathname === "/terminal" || pathname.startsWith("/terminal/")) {
-        res.statusCode = 404;
-        res.end("Not found");
+      if (pathname === "/terminal") {
+        res.statusCode = 301;
+        res.setHeader("Location", "/terminal/" + search);
+        res.end();
         return;
       }
-      if (pathname === "/") req.url = `/terminal/index.html${search}`;
-      else if (TERMINAL_DIRS.test(pathname)) req.url = `/terminal${url}`;
+      if (pathname === "/terminal/") req.url = `/terminal/index.html${search}`;
       next();
     });
   },
@@ -64,7 +60,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [terminalAtRoot, tailwindcss(), reactRouter()],
+    plugins: [terminalPage, tailwindcss(), reactRouter()],
     resolve: {
       tsconfigPaths: true,
     },

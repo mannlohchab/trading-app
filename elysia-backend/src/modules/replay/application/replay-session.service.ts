@@ -38,10 +38,13 @@ const detail = (row: ReplaySessionRecord) => ({ ...summary(row), state: row.stat
 export class ReplaySessionService {
   constructor(private readonly sessions: ReplaySessionRepository) {}
 
-  /** Newest first (updated_at), without state. */
+  /** Newest first (updated_at), without state, with result totals over the non-voided trades. */
   async list(userId: string) {
-    const rows = await this.sessions.list(userId);
-    return rows.map(summary);
+    const [rows, stats] = await Promise.all([this.sessions.list(userId), this.sessions.tradeStats(userId)]);
+    return rows.map(row => {
+      const s = stats.get(row.id);
+      return { ...summary(row), stats: { trades: s?.trades ?? 0, wins: s?.wins ?? 0, net: s?.net ?? 0, avg_r: s?.avgR ?? null } };
+    });
   }
 
   async create(userId: string, body: unknown) {

@@ -89,8 +89,21 @@ describe('replay sessions', () => {
     const list = await c.get(`${M}/sessions`);
     expect(list.status).toBe(200);
     expect(list.body.map((s: { name: string }) => s.name)).toEqual(['Second', 'First']);
-    expect(Object.keys(list.body[0]).sort()).toEqual(SESSION_KEYS);
+    expect(Object.keys(list.body[0]).sort()).toEqual([...SESSION_KEYS, 'stats'].sort());
     expect(list.body[0].id).not.toBe(first.body.id);
+  });
+
+  test('list carries result totals over the non-voided trades', async () => {
+    const { c } = await activeUser(t);
+    const empty = await c.post(`${M}/sessions`, sessionBody({ name: 'Empty' }));
+    const traded = await c.post(`${M}/sessions`, sessionBody({ name: 'Traded' }));
+    await c.post(`${M}/sessions/${traded.body.id}/trades`, {
+      trades: [tradeBody(0, { net: 30, r_multiple: 1.5 }), tradeBody(1, { net: -10, r_multiple: -0.5 }), tradeBody(2, { net: 5 })],
+    });
+    const list = await c.get(`${M}/sessions`);
+    const stats = (id: string) => list.body.find((s: { id: string }) => s.id === id).stats;
+    expect(stats(empty.body.id)).toEqual({ trades: 0, wins: 0, net: 0, avg_r: null });
+    expect(stats(traded.body.id)).toEqual({ trades: 3, wins: 2, net: 25, avg_r: 0.5 });
   });
 
   test("another user's session is 404 on every route", async () => {

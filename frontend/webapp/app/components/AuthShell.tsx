@@ -1,4 +1,5 @@
-import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { Navigate } from "react-router";
 
 /**
  * Split card used by the login, sign-up and phone-verification pages: a warm gradient panel with the
@@ -32,7 +33,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title?: strin
 function Brand() {
   return (
     <div className="relative flex items-center gap-2 text-control font-semibold tracking-tight text-[#0c1530]">
-      <img src="/img/icon.png" alt="" width={24} height={24} className="rounded-md" />
+      <img src="/terminal/img/icon.png" alt="" width={24} height={24} className="rounded-md" />
       TradingGurukul
     </div>
   );
@@ -40,7 +41,7 @@ function Brand() {
 
 /** The TradingGurukul logo above the heading. */
 function Spark() {
-  return <img src="/img/icon.png" alt="TradingGurukul" width={40} height={40} className="rounded-[10px]" />;
+  return <img src="/terminal/img/icon.png" alt="TradingGurukul" width={40} height={40} className="rounded-[10px]" />;
 }
 
 /** Footer link in the accent colour (e.g. "Sign up"). */
@@ -108,50 +109,7 @@ export function AuthLoading() {
   );
 }
 
-const HOPS_KEY = "enterTerminal.hops";
-
-/**
- * Hands a signed-in, active user to the terminal with a full page load: the terminal is static files
- * outside this app's router. The terminal sends anyone it cannot sign in back to /login, so a counter
- * in sessionStorage stops a redirect loop (3 hops in 10 seconds) and shows a message instead.
- */
+/** A signed-in, active user belongs on the AI home page. */
 export function EnterTerminal() {
-  const [stuck, setStuck] = useState(false);
-  useEffect(() => {
-    const now = Date.now();
-    let hops: number[] = [];
-    try {
-      hops = (JSON.parse(sessionStorage.getItem(HOPS_KEY) ?? "[]") as number[]).filter((t) => now - t < 10_000);
-    } catch {
-      hops = [];
-    }
-    if (hops.length >= 3) {
-      setStuck(true);
-      return;
-    }
-    try {
-      sessionStorage.setItem(HOPS_KEY, JSON.stringify([...hops, now]));
-    } catch {
-      /* storage unavailable: redirect anyway */
-    }
-    window.location.replace("/");
-  }, []);
-  if (!stuck) return <AuthLoading />;
-  return (
-    <AuthShell title="Something went wrong" subtitle="We could not open the terminal">
-      <p className="text-body text-[#8a8a94]">
-        Your session could not be confirmed by the terminal. Reload the page, or log out and sign in again.
-      </p>
-      <button
-        type="button"
-        onClick={() => {
-          sessionStorage.removeItem(HOPS_KEY);
-          window.location.reload();
-        }}
-        className="mt-6 h-11 w-full rounded-lg bg-[#0d0d12] px-3 text-control font-medium text-white hover:bg-[#26262e]"
-      >
-        Try again
-      </button>
-    </AuthShell>
-  );
+  return <Navigate to="/" replace />;
 }

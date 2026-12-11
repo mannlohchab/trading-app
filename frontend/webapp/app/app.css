@@ -153,6 +153,30 @@
   }
 }
 
+/* Light theme: values from the terminal's light theme (public/terminal/css/app.css). */
+html[data-theme="light"] {
+  --color-ex-bg: #ffffff;
+  --color-ex-panel: #ffffff;
+  --color-ex-panel-2: #f0f3fa;
+  --color-ex-hover: #e6e9f2;
+  --color-ex-border: #e0e3eb;
+  --color-ex-border-strong: #cfd3de;
+  --color-ex-field: #8a8f9c;
+  --color-ex-text: #131722;
+  --color-ex-muted: #6a6d78;
+  --color-ex-up: #089981;
+  --color-ex-down: #f23645;
+  --color-ex-up-dim: #e3f5f1;
+  --color-ex-down-dim: #fde8ea;
+  --color-ex-accent-soft: #2962ff;
+  --color-ex-grid: #e0e3eb;
+  --color-ex-crosshair: #758696;
+}
+html[data-theme="light"],
+html[data-theme="light"] body {
+  color-scheme: light;
+}
+
 html,
 body {
   height: 100%;
@@ -245,4 +269,111 @@ body {
     radial-gradient(55% 45% at 70% 18%, #e3e9f7 0%, rgba(227, 233, 247, 0) 100%),
     radial-gradient(50% 40% at 10% 20%, #dde4f3 0%, rgba(221, 228, 243, 0) 100%);
   filter: blur(34px);
+}
+
+/* ---------------------------------------------------------------- AI home */
+/* A soft blue glow behind the greeting and composer. */
+.home-glow {
+  background:
+    radial-gradient(60% 45% at 50% 0%, color-mix(in srgb, var(--color-ex-accent) 16%, transparent) 0%, transparent 100%),
+    radial-gradient(40% 40% at 90% 90%, color-mix(in srgb, var(--color-ex-accent) 8%, transparent) 0%, transparent 100%);
+}
+
+/* Assistant replies: markdown. */
+.md > * + * {
+  margin-top: 0.7em;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  font-weight: 600;
+  color: var(--color-ex-text);
+  line-height: 1.3;
+}
+.md h1 {
+  font-size: 1.25em;
+}
+.md h2 {
+  font-size: 1.12em;
+}
+.md h3,
+.md h4 {
+  font-size: 1.02em;
+}
+.md ul,
+.md ol {
+  padding-left: 1.3em;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li + li {
+  margin-top: 0.25em;
+}
+.md a {
+  color: var(--color-ex-accent-soft);
+  text-decoration: underline;
+}
+.md strong {
+  color: var(--color-ex-text);
+  font-weight: 600;
+}
+.md code {
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--color-ex-panel-2);
+}
+.md blockquote {
+  border-left: 2px solid var(--color-ex-border-strong);
+  padding-left: 0.9em;
+  color: var(--color-ex-muted);
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--color-ex-border);
+}
+.md .table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-ex-border);
+  border-radius: 8px;
+}
+.md table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.md th,
+.md td {
+  padding: 7px 11px;
+  text-align: left;
+  white-space: nowrap;
+}
+.md th {
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-ex-muted);
+  background: var(--color-ex-panel-2);
+}
+.md tr + tr td {
+  border-top: 1px solid var(--color-ex-border);
+}
+
+@keyframes pulse-soft {
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse-soft {
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-soft {
+    animation: none;
+  }
 }

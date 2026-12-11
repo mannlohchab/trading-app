@@ -51,24 +51,17 @@ server {
     proxy_ssl_server_name on;
   }
 
-  # The terminal (public/terminal → build/client/terminal) is served from the site root. Its API calls go
-  # to /api/v1/terminal/… and its market feed to /api/v1/terminal/ws — both matched by location /api/
+  # The terminal (public/terminal → build/client/terminal) lives at /terminal/. Its API calls go to
+  # /api/v1/terminal/… and its market feed to /api/v1/terminal/ws — both matched by location /api/
   # above, which already forwards the WebSocket upgrade headers.
-  # The folder list below must match TERMINAL_DIRS in vite.config.ts.
-  location = / {
-    add_header Cache-Control "no-cache";
-    try_files /terminal/index.html =404;
+  location = /terminal {
+    return 301 /terminal/$is_args$args;
   }
 
-  location ~ ^/(css|js|img|data)/ {
-    root /usr/share/nginx/html/terminal;
+  location /terminal/ {
     add_header Cache-Control "no-cache";
-    try_files $uri =404;
-  }
-
-  # The files are not addressable under their storage folder.
-  location ^~ /terminal {
-    return 404;
+    index index.html;
+    try_files $uri $uri/index.html =404;
   }
 
   # Hashed build assets never change.

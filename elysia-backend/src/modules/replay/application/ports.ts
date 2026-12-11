@@ -57,9 +57,14 @@ export type ReplayTradeUpsert = {
   checklist?: unknown;
 };
 
+/** Totals over a session's closed, non-voided trades. `net` is money; `avgR` is null with no R multiples. */
+export type ReplaySessionStats = { trades: number; wins: number; net: number; avgR: number | null };
+
 export type ReplaySessionRepository = {
   /** Newest first, by updated_at. */
   list(userId: string): Promise<ReplaySessionRecord[]>;
+  /** Result totals per session over its non-voided trades; sessions without trades are absent. */
+  tradeStats(userId: string): Promise<Map<string, ReplaySessionStats>>;
   /** Scoped to the owner: another user's session is null, never someone else's row. */
   get(userId: string, id: string): Promise<ReplaySessionRecord | null>;
   create(input: {

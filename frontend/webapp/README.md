@@ -4,7 +4,7 @@ The web client for the TradingGurukul backend ([`../../elysia-backend`](../../el
 
 | Part | What it is | Where it lives |
 |---|---|---|
-| **Terminal** | The charting and trading terminal. Plain JavaScript (native ES modules, no build step), served as static files at the site root. | `public/terminal/` |
+| **Terminal** | The charting and trading terminal. Plain JavaScript (native ES modules, no build step), served as static files at `/terminal/`. The AI home page is at `/`. | `public/terminal/` |
 | **Sign-in pages** | `/login`, `/signup` and `/verify-phone` (phone OTP). A small React Router 8 app in SPA mode (`ssr: false`) with Tailwind 4 and Better Auth's React client. | `app/` |
 
 The mobile app (`../../app`) is a separate client of the same backend.

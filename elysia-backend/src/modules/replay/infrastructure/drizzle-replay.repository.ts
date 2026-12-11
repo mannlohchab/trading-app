@@ -32,6 +32,23 @@ export class DrizzleReplaySessionRepository implements ReplaySessionRepository {
     return rows as ReplaySessionRecord[];
   }
 
+  async tradeStats(userId: string) {
+    const rows = await this.db
+      .select({
+        sessionId: replayTrades.sessionId,
+        trades: sql<number>`count(*)::int`,
+        wins: sql<number>`count(*) filter (where ${replayTrades.net} > 0)::int`,
+        net: sql<string>`coalesce(sum(${replayTrades.net}), 0)`,
+        avgR: sql<string | null>`avg(${replayTrades.rMultiple})`,
+      })
+      .from(replayTrades)
+      .where(and(eq(replayTrades.userId, userId), isNull(replayTrades.voidedAt)))
+      .groupBy(replayTrades.sessionId);
+    return new Map(
+      rows.map(r => [r.sessionId, { trades: r.trades, wins: r.wins, net: Number(r.net), avgR: r.avgR == null ? null : Number(r.avgR) }]),
+    );
+  }
+
   async get(userId: string, id: string) {
     const [row] = await this.db.select().from(replaySessions).where(this.owner(userId, id));
     return (row as ReplaySessionRecord | undefined) ?? null;

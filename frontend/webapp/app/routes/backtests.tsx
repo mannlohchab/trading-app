@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router";
+import type { Route } from "./+types/backtests";
+import { humanizeApiError } from "../lib/auth";
+import { listSessions, openInTerminal } from "../lib/backtests/api";
+import { money, pct, rFmt, shortDate, symbolName, type ReplaySession } from "../lib/backtests/stats";
+
+export function meta({}: Route.MetaArgs) {
+  return [{ title: "Backtest results — TradingGurukul" }];
+}
+
+type SortKey = "updated" | "net" | "winRate" | "trades";
+const SORTS: { id: SortKey; label: string }[] = [
+  { id: "updated", label: "Recently used" },
+  { id: "net", label: "Net P&L" },
+  { id: "winRate", label: "Win rate" },
+  { id: "trades", label: "Trades" },
+];
+
+const winRate = (s: ReplaySession) => (s.stats && s.stats.trades ? (s.stats.wins / s.stats.trades) * 100 : null);
+export const toneOf = (v: number | null | undefined) => (!v ? "text-ex-muted" : v > 0 ? "text-ex-up" : "text-ex-down");
+
+export default function BacktestsPage() {
+  const navigate = useNavigate();
+  const [sessions, setSessions] = useState<ReplaySession[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortKey>("updated");
+  const [archived, setArchived] = useState(false);
+
+  const load = () => {
+    setError(null);
+    listSessions().then(setSessions).catch((e) => setError(humanizeApiError(e)));
+  };
+  useEffect(load, []);
+
+  const rows = useMemo(() => {
+    const list = (sessions ?? []).filter((s) => archived || s.status !== "ARCHIVED");
+    const key: Record<SortKey, (s: ReplaySession) => number> = {
+      updated: (s) => s.updated_at,
+      net: (s) => s.stats?.net ?? -Infinity,
+      winRate: (s) => winRate(s) ?? -1,
+      trades: (s) => s.stats?.trades ?? 0,
+    };
+    return [...list].sort((a, b) => key[sort](b) - key[sort](a));
+  }, [sessions, sort, archived]);
+
+  return (
+    <div className="mx-auto w-full max-w-5xl px-5 py-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] font-semibold tracking-tight text-ex-text">Backtest results</h1>
+          <p className="mt-1 text-body text-ex-muted">Your manual backtesting sessions from the terminal's replay.</p>
+        </div>
+        <a href="/terminal/" className="flex h-9 items-center rounded-md bg-ex-accent px-3.5 text-body font-medium text-white hover:bg-ex-accent-hover">
+          New session in terminal
+        </a>
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3 text-body">
+        <label className="flex items-center gap-2 text-ex-muted">
+          Sort by
+          <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="h-8 rounded-md border border-ex-border bg-transparent px-2 text-ex-text outline-none focus:border-ex-accent">
+            {SORTS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-ex-muted">
+          <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} className="accent-[var(--color-ex-accent)]" />
+          Show archived
+        </label>
+      </div>
+
+      <div className="mt-4">
+        {error && (
+          <p role="alert" className="text-body text-ex-down">
+            {error}{" "}
+            <button type="button" onClick={load} className="underline">
+              Retry
+            </button>
+          </p>
+        )}
+        {!error && !sessions && <p className="text-body text-ex-muted">Loading…</p>}
+        {sessions && !rows.length && (
+          <div className="rounded-xl border border-dashed border-ex-border-strong p-8 text-center">
+            <p className="text-control text-ex-text">No backtesting sessions yet.</p>
+            <p className="mt-1 text-body text-ex-muted">Start one in the terminal: choose symbols, a date range and a balance, then replay the market bar by bar.</p>
+            <a href="/terminal/" className="mt-4 inline-flex h-9 items-center rounded-md bg-ex-accent px-3.5 text-body font-medium text-white hover:bg-ex-accent-hover">
+              Open terminal
+            </a>
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className="overflow-x-auto rounded-xl border border-ex-border">
+            <table className="w-full min-w-[760px] text-body tabular-nums">
+              <thead>
+                <tr className="bg-ex-panel-2 text-micro uppercase tracking-wide text-ex-muted">
+                  <th className="px-3 py-2 text-left font-medium">Session</th>
+                  <th className="px-3 py-2 text-left font-medium">Range</th>
+                  <th className="px-3 py-2 text-right font-medium">Trades</th>
+                  <th className="px-3 py-2 text-right font-medium">Win rate</th>
+                  <th className="px-3 py-2 text-right font-medium">Avg R</th>
+                  <th className="px-3 py-2 text-right font-medium">Net P&amp;L</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((s) => (
+                  <tr key={s.id} onClick={() => navigate(`/backtests/${s.id}`)} className="cursor-pointer border-t border-ex-border hover:bg-ex-panel-2/60">
+                    <td className="px-3 py-3">
+                      <Link to={`/backtests/${s.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-ex-text hover:text-ex-accent-soft">
+                        {s.name}
+                      </Link>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-micro text-ex-muted">
+                        <span>{s.symbols.map(symbolName).join(", ")}</span>
+                        {s.mode === "prop" && <span className="rounded bg-ex-panel-2 px-1.5 py-px">Prop</span>}
+                        {s.status !== "ACTIVE" && <span className="rounded bg-ex-panel-2 px-1.5 py-px">{s.status.toLowerCase()}</span>}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-ex-muted">{shortDate(s.range_start)} – {shortDate(s.range_end)}</td>
+                    <td className="px-3 py-3 text-right">{s.stats?.trades ?? 0}</td>
+                    <td className="px-3 py-3 text-right">{pct(winRate(s), 0)}</td>
+                    <td className="px-3 py-3 text-right">{rFmt(s.stats?.avg_r ?? null)}</td>
+                    <td className={`px-3 py-3 text-right font-semibold ${toneOf(s.stats?.net)}`}>{money(s.stats?.net ?? 0, s.currency, true)}</td>
+                    <td className="px-3 py-3 text-right">
+                      <a href={openInTerminal(s.id)} onClick={(e) => e.stopPropagation()} className="rounded-md border border-ex-border px-2.5 py-1 text-label text-ex-text hover:bg-ex-hover">
+                        Open
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

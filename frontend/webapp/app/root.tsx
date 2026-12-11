@@ -15,10 +15,15 @@ export const links: Route.LinksFunction = () => [];
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{document.documentElement.dataset.theme=localStorage.getItem('terminal.theme')==='light'?'light':'dark'}catch(e){}`,
+          }}
+        />
         <Meta />
         <Links />
       </head>
@@ -70,7 +75,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
             Reload
           </button>
           <a href="/" className="flex h-8 items-center rounded border border-ex-border-strong px-3 text-body font-medium text-ex-text hover:bg-ex-panel-2">
-            Back to the terminal
+            Back to home
           </a>
         </div>
         {stack && (

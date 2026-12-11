@@ -1,0 +1,137 @@
+// Results of a manual backtesting (replay) session, computed from its closed trades. Pure.
+export interface ReplayTrade {
+  id?: string;
+  seq: number;
+  symbol_key: string;
+  side: "LONG" | "SHORT";
+  qty: number;
+  entry_price: number;
+  exit_price: number;
+  entry_time: number;
+  exit_time: number;
+  gross: number;
+  charges: number;
+  net: number;
+  r_multiple: number | null;
+  exit_reason: string | null;
+  notes?: string | null;
+  voided_at?: number | null;
+}
+
+export interface SessionStats {
+  trades: number;
+  wins: number;
+  losses: number;
+  /** 0–100, or null with no trades. */
+  winRate: number | null;
+  net: number;
+  grossProfit: number;
+  grossLoss: number;
+  /** null when there is no losing trade (undefined ratio). */
+  profitFactor: number | null;
+  /** Average net per trade. */
+  expectancy: number | null;
+  /** Average R multiple over the trades that have one. */
+  avgR: number | null;
+  /** Largest peak-to-trough fall of the account, in money, and as % of the peak. */
+  maxDrawdown: number;
+  maxDrawdownPct: number;
+  best: ReplayTrade | null;
+  worst: ReplayTrade | null;
+}
+
+export interface EquityPoint {
+  time: number;
+  equity: number;
+}
+
+/** Voided trades (undone by a rewind) never count. Ordered by exit time, then seq. */
+export const liveTrades = (trades: ReplayTrade[]) =>
+  trades.filter((t) => !t.voided_at).sort((a, b) => a.exit_time - b.exit_time || a.seq - b.seq);
+
+/** Account value after each closed trade, starting from the session's starting balance at `startTime`. */
+export function equityCurve(trades: ReplayTrade[], startingBalance: number, startTime: number): EquityPoint[] {
+  const points: EquityPoint[] = [{ time: startTime, equity: startingBalance }];
+  let equity = startingBalance;
+  for (const t of liveTrades(trades)) {
+    equity += t.net;
+    points.push({ time: t.exit_time, equity });
+  }
+  return points;
+}
+
+export function computeStats(all: ReplayTrade[], startingBalance: number): SessionStats {
+  const trades = liveTrades(all);
+  const wins = trades.filter((t) => t.net > 0);
+  const losses = trades.filter((t) => t.net < 0);
+  const grossProfit = wins.reduce((s, t) => s + t.net, 0);
+  const grossLoss = -losses.reduce((s, t) => s + t.net, 0);
+  const net = trades.reduce((s, t) => s + t.net, 0);
+  const rs = trades.map((t) => t.r_multiple).filter((r): r is number => r != null && Number.isFinite(r));
+
+  let peak = startingBalance;
+  let equity = startingBalance;
+  let maxDrawdown = 0;
+  let maxDrawdownPct = 0;
+  for (const t of trades) {
+    equity += t.net;
+    peak = Math.max(peak, equity);
+    const dd = peak - equity;
+    if (dd > maxDrawdown) {
+      maxDrawdown = dd;
+      maxDrawdownPct = peak > 0 ? (dd / peak) * 100 : 0;
+    }
+  }
+
+  const byNet = [...trades].sort((a, b) => a.net - b.net);
+  return {
+    trades: trades.length,
+    wins: wins.length,
+    losses: losses.length,
+    winRate: trades.length ? (wins.length / trades.length) * 100 : null,
+    net,
+    grossProfit,
+    grossLoss,
+    profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+    expectancy: trades.length ? net / trades.length : null,
+    avgR: rs.length ? rs.reduce((s, r) => s + r, 0) / rs.length : null,
+    maxDrawdown,
+    maxDrawdownPct,
+    best: byNet.length && byNet[byNet.length - 1]!.net > 0 ? byNet[byNet.length - 1]! : null,
+    worst: byNet.length && byNet[0]!.net < 0 ? byNet[0]! : null,
+  };
+}
+
+/** Session summary as the list endpoint returns it. */
+export interface ReplaySession {
+  id: string;
+  name: string;
+  mode: "practice" | "prop";
+  status: "ACTIVE" | "PASSED" | "FAILED" | "ARCHIVED";
+  currency: string;
+  starting_balance: number;
+  range_start: number;
+  range_end: number;
+  symbols: string[];
+  clock_time: number;
+  created_at: number;
+  updated_at: number;
+  /** From the list endpoint only. */
+  stats?: { trades: number; wins: number; net: number; avg_r: number | null };
+}
+
+// ---- formatting
+export const money = (value: number, currency = "USD", signed = false) => {
+  const sign = signed && value > 0 ? "+" : value < 0 ? "−" : "";
+  const abs = Math.abs(value);
+  try {
+    return sign + new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(abs);
+  } catch {
+    return `${sign}${abs.toFixed(2)} ${currency}`;
+  }
+};
+export const pct = (value: number | null, digits = 1) => (value == null ? "—" : `${value.toFixed(digits)}%`);
+export const rFmt = (value: number | null) => (value == null ? "—" : `${value > 0 ? "+" : ""}${value.toFixed(2)}R`);
+export const shortDate = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+/** "NSE:RELIANCE" → "RELIANCE". */
+export const symbolName = (key: string) => key.split(":").pop() ?? key;

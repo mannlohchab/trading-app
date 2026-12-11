@@ -85,11 +85,24 @@ class App extends Emitter {
     this.on('symbol', alertLines); this.on('alerts', alertLines); this.on('alert', alertLines);
     this.initTrading();
     await this.loadWorkspace();
+    await this.openFromUrl();
     setInterval(() => { this.renderStatus(); for (const c of this.cells) if (c.chart.meta.intraday) c.chart.invalidate(); }, 1000);
     const ds = me.data_source || {};
     if (ds.warning) toast(ds.warning, 'warn', 9000);
     window.addEventListener('beforeunload', () => this.saveNow());
     document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement); this.renderTop(); });
+  }
+
+  /** Links from the AI home page: ?session=<id> resumes a backtesting session, ?symbol=<key> opens a symbol on the active chart. */
+  async openFromUrl() {
+    const q = new URLSearchParams(location.search);
+    const session = q.get('session'), symbol = q.get('symbol');
+    if (!session && !symbol) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      if (session) this.startSessionReplay(await get('/api/replay/sessions/' + encodeURIComponent(session)));
+      else if (symbol) this.openSymbol(symbol);
+    } catch (e) { toast(e.message || 'Could not open that link', 'warn'); }
   }
 
   async loadPrefs() { try { const l = await get('/api/docs/settings'); const p = l.find(x => x.name === 'prefs'); if (p) { this.prefsId = p.id; this.prefs = (await get('/api/docs/settings/' + p.id)).data; } } catch (_) { } }
@@ -146,7 +159,7 @@ class App extends Emitter {
       palette: () => D.palette(), trade: () => this.openRight('trade'),
       snap: () => this.snapshot(anchor), theme: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark'), settings: () => D.chartSettings(c),
       full: () => this.toggleFullscreen(),
-      user: () => menu(anchor, [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }, { head: this.user.email }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },
+      user: () => menu(anchor, [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }, { head: this.user.email }, { label: 'AI home', action: () => { this.saveNow(); location.assign('/'); } }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },
         { label: 'Command palette', key: 'Ctrl K', action: () => D.palette() }, { label: 'Guided tour', action: () => this.tour() }, ...(this.me?.no_login ? [] : [{ sep: 1 }, { label: 'Sign out', action: async () => { this.saveNow(); await post('/api/auth/logout'); location.reload(); } }])]),
     })[a]?.();
   }

@@ -41,12 +41,14 @@ async function errorFrom(res: Response): Promise<ApiError> {
   try {
     const json = (await res.json()) as {
       error?: string;
+      /** The terminal module's error shape. */
+      detail?: string;
       message?: string;
       code?: string;
       fields?: Record<string, string>;
     };
     const fieldMessage = json.fields ? Object.values(json.fields)[0] : undefined;
-    message = fieldMessage ?? json.error ?? json.message ?? message;
+    message = fieldMessage ?? json.error ?? (typeof json.detail === "string" ? json.detail : undefined) ?? json.message ?? message;
     code = json.code;
     fields = json.fields;
   } catch {
