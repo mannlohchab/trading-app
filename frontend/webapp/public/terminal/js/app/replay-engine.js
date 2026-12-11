@@ -1,4 +1,4 @@
-// Bar Replay engine (pure: no DOM, no network). Unit-tested in tests/js/replay.test.mjs.
+// Bar Replay engine (pure: no DOM, no network). Unit-tested in tests/terminal/replay-engine.test.js.
 //
 // - candlePath(): a second-by-second price path inside one candle that reproduces its O, H, L, C exactly: it starts at
 //   the open, visits the nearer extreme first (|O-H| < |O-L| -> high then low, else low then high), then the other
@@ -116,7 +116,12 @@ export function buildEntries(raw, k0, k1, tfSec, rows, kind, { key = '', tick = 
       // no finer data for this bar: simulate inside the chart bar itself (one step per minute, 4..1440 steps)
       const span = Math.max(1, (isFinite(e) ? e : a + tfSec) - a);
       const n = Math.max(4, Math.min(1440, Math.round(span / 60)));
-      const x = expandCandle([a, raw.open[k], raw.high[k], raw.low[k], raw.close[k], raw.volume[k] || 0], n, span / n, { tick, seed: hashSeed(key + ':bar:' + a), src: SRC_BAR });
+      const [o, h, l, c] = [raw.open[k], raw.high[k], raw.low[k], raw.close[k]];
+      // The seed is the candle's identity - symbol key + candle time + OHLC - and nothing else: no chart
+      // timeframe, no ':bar:' namespace, no step count. The same source candle therefore expands to the
+      // same prices whichever chart (5m, 1H, ...) reads it, and two different candles that happen to share
+      // a bar start time never reuse one another's path. Only the step count follows the bar's span.
+      const x = expandCandle([a, o, h, l, c, raw.volume[k] || 0], n, span / n, { tick, seed: hashSeed(key + ':' + a + ':' + [o, h, l, c].join(':')), src: SRC_BAR });
       for (let i = 0; i < n; i++) push(S, x.t[i], x.o[i], x.h[i], x.l[i], x.c[i], x.v[i], SRC_BAR);
     }
   }

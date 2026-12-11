@@ -6,7 +6,7 @@
 //   - bottom replay toolbar (Select bar / play / step / speed / update interval / jump to real time / exit)
 //   - Replay Trading: a separate client-side account (replay-account.js) with its own panel, chart fills and position
 //     line (trading-overlay.js in replay mode); legend BUY/SELL and the "+" menu route here while replay runs.
-import { get, post, put } from './api.js';
+import { get, post, put, apiUrl } from './api.js';
 import { toast, menu, modal, closePop } from './ui.js';
 import * as util from '../core/util.js';
 import { esc, fmtPrice } from '../core/util.js';
@@ -14,6 +14,9 @@ import { tfSeconds, tfLabel } from './feed.js';
 import { qtyStep, fmtQty, roundTick, orderTypeAt, isGlobal } from './paper-math.js';
 import * as E from './replay-engine.js';
 import { ReplayBook } from './replay-account.js';
+import { sessionBookOpts, sessionClock, pendingTrades, chunkTrades, maxSeq, nextSessionOpen, newsCurrencies, rewindTarget } from './replay-session.js';
+import { SessionAccount, SnapshotRing } from './replay-session-account.js';
+import { SymbolTrack } from './replay-track.js';
 
 const SV = (d, w = 18) => `<svg viewBox="0 0 18 18" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const IC = {
@@ -21,6 +24,7 @@ const IC = {
   play: SV('<path d="M5.5 3.6v10.8L14.2 9z" fill="currentColor" stroke-width="1"/>'),
   pause: SV('<path d="M6 4v10M12 4v10" stroke-width="2.2"/>'),
   step: SV('<path d="M4 3.8v10.4L11.6 9z" fill="currentColor" stroke-width="1"/><path d="M14 4v10" stroke-width="1.8"/>'),
+  rewind: SV('<path d="M14 3.8v10.4L6.4 9z" fill="currentColor" stroke-width="1"/><path d="M4 4v10" stroke-width="1.8"/>'),
   jump: SV('<path d="M1.8 4.4v9.2L7 9zM7.6 4.4v9.2L12.8 9z" fill="currentColor" stroke-width="1"/><path d="M15.4 4v10" stroke-width="1.8"/>'),
   close: SV('<path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/>'),
   chev: SV('<path d="M5.5 7.5l3.5 3.5 3.5-3.5"/>', 14),
@@ -51,14 +55,22 @@ function quoteCcy(ins) {
 }
 
 export class Replay {
-  constructor(app, cell) {
+  /** session: a backtesting session record (Phase 1) — null for Quick replay, which behaves as before. */
+  constructor(app, cell, session = null) {
     this.app = app; this.cell = cell; this.ins = cell.ins; this.tf = cell.tf; this.tfSec = tfSeconds(cell.tf);
+    this.session = session || null;
     this.picking = true; this.started = false; this.playing = false; this.realtime = false; this.gen = 0;
     this.speed = +lsGet('terminal.replay.speed', 1) || 1;
     this.auto = lsGet('terminal.replay.auto', '1') === '1'; this.interval = lsGet('terminal.replay.interval', 'bar');
     this.S = E.emptyStream(); this.pos = -1;
-    this.ccy = quoteCcy(this.ins);
-    this.book = new ReplayBook({ ins: this.ins, ccy: this.ccy, product: app.tradeProduct(this.ins) });
+    this.ccy = session?.currency || quoteCcy(this.ins);
+    const opts = session ? sessionBookOpts(session) : {};
+    if (session) {                                          // one account for the whole session, one book per symbol
+      this.account = new SessionAccount({ ccy: this.ccy, product: app.tradeProduct(this.ins), ...opts });
+      this.tracks = new Map();                              // other session symbols: key -> {ins, track}
+      this.snaps = new SnapshotRing(500);                   // rewind points
+    } else this.book = new ReplayBook({ ins: this.ins, ccy: this.ccy, product: app.tradeProduct(this.ins), ...opts });
+    this._lastSeq = Number(session?.state?.lastSeq) || 0;   // highest seq already POSTed to .../trades
     this.qty = +lsGet('terminal.replay.qty.' + this.ins.key, 0) || app.tradeQty(this.ins) || (this.ins.exch === 'BINANCE' ? 0.01 : isGlobal(this.ins) ? 1 : qtyStep(this.ins));
     // Replay Trading panel: open | min (header strip only) | max | hidden; remembered per user (server-side prefs)
     const ps = app.prefs?.replayPanel;
@@ -70,14 +82,107 @@ export class Replay {
     };
     document.addEventListener('visibilitychange', this._vis);
     this._offs.push(app.on('symbol', c => this.onSymbol(c)));
+    if (session) this._offs.push(app.on('active', c => this.onActive(c)));
     this._offs.push(app.on('bars', c => { if (this.started && (c === this.cell || this.app.cells.includes(c))) this.apply(); }));
+    if (this.session) { this._unload = () => this._saveUnload(); window.addEventListener('beforeunload', this._unload); }
     this.buildUI(); this.bindPick();
+  }
+
+  /** The active symbol's book: in a session, that symbol's book in the session account. */
+  get book() { return this.account ? this.account.bookFor(this.ins) : this._book; }
+  set book(b) { this._book = b; }
+
+  // ---------------------------------------------------------------- session mode
+  /** Start a backtesting session: its first symbol is already on the cell, the clock resumes at the
+   *  saved clock_time (or the range start) and the saved account comes back as it was. */
+  async startSession() {
+    const s = this.session; if (!s) return;
+    const t = sessionClock(s) / 1000;
+    if (!(await this.ensureHistory(t))) toast('The session start is before the available history: opening the earliest bar', 'warn', 6000);
+    const raw = this.cell.chart.raw;
+    let k = E.lastLE(raw.time, t);
+    if (k < 0) { k = 0; toast('The session start is before the available history: opening the earliest bar', 'warn', 6000); }
+    if (k > raw.time.length - 2) k = Math.max(0, raw.time.length - 2);
+    this.started = false;                                     // no flatten: the saved account comes back as it was
+    const st = s.state || {};
+    if (st.account) this.account.load(st.account);
+    else if (st.book) this.account.load({ book: st.book }, this.ins);   // Phase 1 state: one book, the first symbol's
+    this._lastSeq = Number(st.lastSeq) || 0;
+    this._moving = true;
+    try {
+      await this.startAt(Math.max(0, k - 1), Math.max(raw.time[k], t));  // resume at the saved moment, not its bar start
+      await this._syncTracks();
+    } finally { this._moving = false; }
+    this.apply(); this.renderAll();
+    this._snap();
+    this._scheduleSave();
+  }
+  /** range_end (unix ms) reached: pause and say so (rather than "latest available data"). this.T is seconds. */
+  _pastSessionEnd() {
+    if (!this.session || this.T == null) return false;
+    const end = this.session.range_end / 1000;
+    if (this.T >= end) return true;
+    const nx = this.pos + 1;                                  // the next entry would be past the end: nothing left to replay
+    return this.started && nx < this.S.t.length && this.S.t[nx] > end;
+  }
+
+  // ---------------------------------------------------------------- session persistence
+  /** Debounced save: ~3 s after the account changes, and immediately on pause / exit / unload. */
+  _scheduleSave() {
+    if (!this.session) return;
+    clearTimeout(this._saveT);
+    this._saveT = setTimeout(() => { this._saveT = 0; this._saveState(); }, 3000);
+  }
+  _stateBody(lastSeq = this._lastSeq) {
+    const s = this.session, raw = this.T != null ? Math.round(this.T * 1000) : sessionClock(s);
+    const clock = Math.min(s.range_end, Math.max(s.range_start, raw));   // never outside the session
+    return { clock_time: clock, state: { account: this.account.toJSON(), v: 2, lastSeq } };
+  }
+  /** Uploads new round trips (idempotent by seq) then the clock + account. Failures toast and retry on the next save. */
+  async _saveState() {
+    if (!this.session) return;
+    if (this._moving) { this._scheduleSave(); return; }    // repositioning: the clock is not settled yet
+    clearTimeout(this._saveT); this._saveT = 0;
+    if (this._saving) { this._saveAgain = true; return; }
+    this._saving = true;
+    try {
+      const pending = pendingTrades(this.account.roundTrips(), this._lastSeq);
+      for (const chunk of chunkTrades(pending)) await post(`/api/replay/sessions/${this.session.id}/trades`, { trades: chunk });
+      this._lastSeq = maxSeq(pending, this._lastSeq);
+      await put(`/api/replay/sessions/${this.session.id}/state`, this._stateBody());
+      this._failCount = 0;
+    } catch (e) {
+      this._saveFailed = true;
+      toast('Could not save this session: ' + e.message + ' (it will be retried)', 'warn', 5000);
+      if ((this._failCount = (this._failCount || 0) + 1) <= 20) {   // bounded retry: every 5 s while the save keeps failing
+        clearTimeout(this._retryT);
+        this._retryT = setTimeout(() => { this._retryT = 0; this._saveState(); }, 5000);
+      }
+    } finally {
+      this._saving = false;
+      if (this._saveAgain) { this._saveAgain = false; this._saveState(); }
+    }
+  }
+  /** beforeunload: fire-and-forget saves that outlive the page (keepalive). */
+  _saveUnload() {
+    if (!this.session || this._unloaded) return;
+    this._unloaded = true;
+    clearTimeout(this._saveT); this._saveT = 0;
+    try {
+      const pending = pendingTrades(this.account.roundTrips(), this._lastSeq);
+      const hdr = { 'Content-Type': 'application/json', 'X-Requested-With': 'terminal' };
+      const send = (path, method, body) => fetch(apiUrl(path), { method, headers: hdr, credentials: 'same-origin', keepalive: true, body: JSON.stringify(body) }).catch(() => { });
+      for (const chunk of chunkTrades(pending)) send(`/api/replay/sessions/${this.session.id}/trades`, 'POST', { trades: chunk });
+      send(`/api/replay/sessions/${this.session.id}/state`, 'PUT', this._stateBody(maxSeq(pending, this._lastSeq)));
+    } catch (_) { /* nothing else to do while the page is going away */ }
   }
 
   // ---------------------------------------------------------------- data source
   get kind() {
-    const ex = this.ins.exch, s = this.tfSec;
-    if (ex === 'BINANCE' && s <= 900) return 'real1s';
+    const s = this.tfSec;
+    // No 'real1s': /api/history rejects tf=1s (ourTimeframe() in terminal-shapes.ts has no seconds
+    // interval), so every finer-data request goes out as 1m rows and is expanded with the deterministic
+    // 1-minute seed in buildEntries. Restore the Binance 1-second branch once the backend serves 1s.
     if (s >= 60 && s < 7 * 86400 && !(s < 60 && !isGlobal(this.ins))) return 'min';
     return 'bars';
   }
@@ -136,6 +241,7 @@ export class Replay {
 
   // ---------------------------------------------------------------- start / stepping
   curInterval() {
+    if (this._ivOverride) return this._ivOverride;
     const src = KIND_SRC[this.kind], ids = E.intervalsFor(this.tfSec, src).map(x => x.id);
     if (this.auto) return E.autoInterval(this.tfSec, src);
     return ids.includes(this.interval) ? this.interval : ids[ids.length - 1];
@@ -175,18 +281,37 @@ export class Replay {
     }
     this.renderAll();
   }
-  /** One update: 'ok' | 'wait' (data loading) | 'end' (no more data: real time reached). */
+  /** One update: 'ok' | 'wait' (data loading) | 'end' (no more data: real time reached, or the session's range_end). */
   stepOnce() {
     if (!this.started) return 'end';
+    if (this._pastSessionEnd()) return 'end';
     const raw = this.cell.chart.raw;
     const a = E.advance(this.S, this.pos, this.curInterval(), raw, this.loadedTo);
     if (a.needMore && !this.noMore) { this.loadChunk(); return 'wait'; }
     if (a.pos < 0) return this._loading ? 'wait' : 'end';
     const S = this.S;
+    if (this.session) {                                       // never step past the session end, even with a whole-bar step
+      const lim = E.lastLE(S.t, this.session.range_end / 1000);
+      if (lim <= this.pos) return 'end';
+      if (a.pos > lim) a.pos = lim;
+      const nT = S.t[a.pos];
+      for (const x of this.tracks.values()) if (x.track.loadedTo <= nT && !x.track.noMore) { x.track.loadChunk(); return 'wait'; }
+      const k0 = E.lastLE(raw.time, this.pos >= 0 ? S.t[this.pos] : this.T0), k1 = E.lastLE(raw.time, nT);
+      if (k1 > k0) this._snap();                             // the account as the previous bar ended: a rewind point
+    }
     for (let j = this.pos + 1; j <= a.pos; j++) this.book.onEntry({ t: S.t[j], o: S.o[j], h: S.h[j], l: S.l[j], c: S.c[j] });
     this.pos = a.pos;
-    this.apply();
-    if (this.book.events.length) this.drainEvents();
+    if (this.session) {                                       // every other session symbol moves to the same moment
+      const nT = S.t[a.pos];
+      for (const x of this.tracks.values()) {
+        const b = this.account.bookFor(x.ins);
+        x.track.advanceTo(nT, e => b.onEntry(e));
+        if (x.track.pos > 200000) x.track.trimBefore(nT - x.track.lookbackSec);
+      }
+    }
+    if (this._ff) this.T = S.t[this.pos]; else this.apply();
+    if (this.session ? this._hasEvents() : this.book.events.length) this.drainEvents();
+    if (this._pastSessionEnd()) return 'end';
     // prefetch ~20 s of playing ahead; trim old entries (keep the bar being formed)
     const per = a.pos - (this._lastPos ?? a.pos - 1); this._lastPos = a.pos;
     const low = Math.max(900, per * (1000 / E.speedMs(this.speed)) * 20);
@@ -212,7 +337,7 @@ export class Replay {
     if (this.atEnd) return this.reachedEnd();
     this.playing = true; this._t0 = performance.now(); this._n = 0; this._loop(); this.renderBar();
   }
-  pause() { if (!this.playing) return; this.playing = false; clearTimeout(this._timer); this.renderBar(); }
+  pause() { if (!this.playing) return; this.playing = false; clearTimeout(this._timer); this.renderBar(); this._scheduleSave(); }
   togglePlay() { this.playing ? this.pause() : this.play(); }
   _loop() {
     if (!this.playing) return;
@@ -227,7 +352,11 @@ export class Replay {
       this._loop();
     }, Math.max(0, due - performance.now()));
   }
-  reachedEnd() { this.atEnd = true; this.pause(); toast('Replay reached the latest available data. Use Jump to real time, or select another bar.', 'info', 5000); }
+  reachedEnd() {
+    this.atEnd = true; this.pause();
+    if (this._pastSessionEnd()) { this._scheduleSave(); return toast('Session end reached', 'info', 6000); }
+    toast('Replay reached the latest available data. Use Jump to real time, or select another bar.', 'info', 5000);
+  }
   setSpeed(x) { this.speed = x; lsSet('terminal.replay.speed', x); if (this.playing) { this._t0 = performance.now(); this._n = 0; clearTimeout(this._timer); this._loop(); } this.renderBar(); }
   setInterval(id) { if (id === 'auto') { this.auto = !this.auto; lsSet('terminal.replay.auto', this.auto ? '1' : '0'); } else { this.auto = false; this.interval = id; lsSet('terminal.replay.auto', '0'); lsSet('terminal.replay.interval', id); } this._lastPos = null; this.renderBar(); }
 
@@ -243,7 +372,15 @@ export class Replay {
     const sync = this.app.ws?.sync || {};
     for (const c of this.app.cells) {
       if (c === this.cell || !c.chart.raw.time.length) continue;
-      if (!(sync.time || sync.crosshair)) { if (c.chart.replayCut != null) c.chart.setReplay(null); continue; }
+      const tr = this.session && c.ins ? this.tracks.get(c.ins.key) : null;
+      if (tr) {                                               // another session symbol: its own track, same clock
+        const r = c.chart.raw, sec = tfSeconds(c.tf), T = this.T, k = E.lastLE(r.time, T);
+        if (k < 0) { this._setCut(c.chart, -1, null); continue; }
+        const end = Math.min(r.time[k] + sec, k + 1 < r.time.length ? r.time[k + 1] : Infinity);
+        if (end <= T + 1) { this._setCut(c.chart, k, null); continue; }
+        this._setCut(c.chart, k - 1, tr.track.partial(r.time[k], T)); continue;
+      }
+      if (!this.session && !(sync.time || sync.crosshair)) { if (c.chart.replayCut != null) c.chart.setReplay(null); continue; }
       const r = c.chart.raw, sec = tfSeconds(c.tf), T = this.T, k = E.lastLE(r.time, T);
       if (k < 0) { this._setCut(c.chart, -1, null); continue; }
       const end = Math.min(r.time[k] + sec, k + 1 < r.time.length ? r.time[k + 1] : Infinity);
@@ -281,31 +418,50 @@ export class Replay {
   }
   order(o) {
     if (!this.canTrade()) return null;
+    this._snap();
     const x = this.book.place({ qty: this.qty, ...o }, this.price, this.T);
     if (x.status === 'REJECTED') toast('Replay order rejected: ' + x.reject_reason, 'error', 6000);
     else if (x.status === 'OPEN') toast(`Replay ${x.side === 'BUY' ? 'buy' : 'sell'} ${fmtQty(x.qty)} ${x.otype === 'LIMIT' ? 'limit' : 'stop'} @ ${fmtPrice(x.price ?? x.trigger, this.dec)} placed`, 'ok');
     this.drainEvents(); return x;
   }
   market(side) { return this.order({ side, otype: 'MARKET' }); }
-  closePosition() { if (!this.canTrade()) return; this.book.closePosition(this.price, this.T); this.drainEvents(); }
+  closePosition() { if (!this.canTrade()) return; this._snap(); this.book.closePosition(this.price, this.T); this.drainEvents(); }
   drainEvents(quiet = false) {
-    const ev = this.book.events.splice(0);
-    if (!quiet) for (const f of ev) this.app.fillNotice({ side: f.side, qty: f.qty, symbol: this.ins.display + ' (replay)', fill_price: f.price, bracket: f.bracket, otype: f.otype });
+    const ev = this.session ? this.account.drainEvents() : this.book.events.splice(0);
+    if (!quiet) for (const f of ev) {
+      const name = (f.key ? this._display(f.key) : this.ins.display) + ' (replay)';
+      if (f.event === 'breakeven') this.app.fillNotice({ breakeven: true, price: f.price, symbol: name });
+      else this.app.fillNotice({ side: f.side, qty: f.qty, symbol: name, fill_price: f.price, bracket: f.bracket, otype: f.otype });
+    }
+    this._scheduleSave();                                     // any account change (quick replay: no-op)
     this.syncOverlay(); this.renderPanel(true);
   }
-  syncOverlay() {
-    const b = this.book, tr = this.cell.trading; if (!tr) return;
-    if (!this.started) { tr.setReplayData(null); return; }
-    tr.setReplayData({ key: this.ins.key, pos: b.pos.qty ? { qty: b.pos.qty, avg: b.pos.avg, mult: b.k, fx: 1 } : null, orders: b.working().map(o => ({ ...o })),
-      fills: b.fills.map(f => ({ ...f })), meta: { mult: b.k, fx: 1 }, fmtMoney: v => this.money(v, true) }, this.actions());
+  _overlayData(b) {
+    return { key: b.ins.key, pos: b.pos.qty ? { qty: b.pos.qty, avg: b.pos.avg, mult: b.k, fx: 1 } : null, orders: b.working().map(o => ({ ...o })),
+      fills: b.fills.map(f => ({ ...f })), meta: { mult: b.k, fx: 1 }, fmtMoney: v => this.money(v, true) };
   }
-  actions() {
+  syncOverlay() {
+    const tr = this.cell.trading;
+    if (tr) { if (!this.started) tr.setReplayData(null); else tr.setReplayData(this._overlayData(this.book), this.actions()); }
+    if (!this.session) return;
+    for (const c of this.app.cells) {                         // other charts of the session show their symbol's book
+      if (c === this.cell || !c.trading) continue;
+      const x = c.ins ? this.tracks.get(c.ins.key) : null;
+      const b = x ? this.account.get(x.ins.key) : c.ins?.key === this.ins.key ? this.book : null;
+      if (!b || !this.started) { if (c.trading.mode === 'replay') c.trading.setReplayData(null); continue; }
+      c.chart.replayTrading = true;
+      c.trading.setReplayData(this._overlayData(b), this._actionsFor(b, () => (x ? x.track.price : this.price)));
+    }
+  }
+  actions() { return this._actionsFor(this.book, () => this.price); }
+  /** Chart overlay actions (drag TP/SL, cancel, close) for one book at its own replay price. */
+  _actionsFor(b, px) {
     const res = r => { if (r?.error) toast(r.error, 'error', 5000); this.drainEvents(); };
     return {
-      closePosition: () => this.closePosition(),
-      cancelOrder: (c, o) => { this.book.cancel(o.id, 'cancelled'); this.drainEvents(); },
-      modifyOrder: (c, o, ch) => res(this.book.modify(o.id, ch, this.price, this.T)),
-      setBrackets: (c, ch) => res(this.book.setBrackets(ch, this.price, this.T)),
+      closePosition: () => { if (!this.canTrade()) return; this._snap(); b.closePosition(px(), this.T); this.drainEvents(); },
+      cancelOrder: (c, o) => { this._snap(); b.cancel(o.id, 'cancelled'); this.drainEvents(); },
+      modifyOrder: (c, o, ch) => { this._snap(); res(b.modify(o.id, ch, px(), this.T)); },
+      setBrackets: (c, ch) => { this._snap(); res(b.setBrackets(ch, px(), this.T)); },
       openAccount: () => this.setPanel('open'),
     };
   }
@@ -319,10 +475,13 @@ export class Replay {
   async ticket(pre = {}) {
     if (!this.canTrade()) return;
     const dec = this.dec, px = pre.price ?? this.price;
+    const riskPct = this.session ? Number(this.session.risk?.defaultRiskPct) : NaN;
+    const withRisk = Number.isFinite(riskPct);                 // session mode: size the quantity from the risk %
     const el = document.createElement('div'); el.className = 'rt-ticket';
     el.innerHTML = `<div class="rt-sides"><button type="button" class="rt-side sell" data-s="SELL">Sell</button><button type="button" class="rt-side buy" data-s="BUY">Buy</button></div>
       <label class="field"><span>Order type</span><select class="select" name="otype"><option value="MARKET">Market</option><option value="LIMIT">Limit</option><option value="SL-M">Stop</option><option value="SL">Stop limit</option></select></label>
       <label class="field"><span>Quantity</span><input class="input" name="qty" type="number" step="any" min="0" value="${this.qty}"></label>
+      ${withRisk ? `<label class="field"><span>Risk %</span><input class="input" name="risk" type="number" step="any" min="0" value="${riskPct}" title="Quantity = balance × risk% ÷ distance to the stop (needs a stop price)"></label>` : ''}
       <label class="field rt-f-stop"><span>Stop price</span><input class="input" name="trigger" type="number" step="any" value="${px.toFixed(dec)}"></label>
       <label class="field rt-f-lim"><span>Limit price</span><input class="input" name="price" type="number" step="any" value="${px.toFixed(dec)}"></label>
       <label class="field"><span><input type="checkbox" name="tpOn"> Take profit</span><input class="input" name="tp" type="number" step="any" placeholder="price"></label>
@@ -334,14 +493,31 @@ export class Replay {
       el.querySelectorAll('.rt-side').forEach(b => b.classList.toggle('on', b.dataset.s === side));
       const t = f('otype').value; el.querySelector('.rt-f-stop').style.display = t === 'SL' || t === 'SL-M' ? '' : 'none'; el.querySelector('.rt-f-lim').style.display = t === 'LIMIT' || t === 'SL' ? '' : 'none';
     };
+    /** Session risk %: qty = balance × risk% ÷ |entry - stop|, floored to the instrument step. */
+    const sizeFromRisk = () => {
+      if (!withRisk) return;
+      const risk = +f('risk').value, slv = f('sl').value;
+      if (!(risk > 0) || !f('slOn').checked || !(slv > 0)) return;
+      const t = f('otype').value;
+      const entry = t === 'MARKET' ? this.price : t === 'SL-M' ? +f('trigger').value : +f('price').value;
+      if (!(entry > 0)) return;
+      const q = this.session ? this.account.sizeForRisk(this.ins.key, risk, entry, +slv) : this.book.sizeForRisk(this.book.summary(this.price).balance, risk, entry, +slv);
+      if (q > 0) f('qty').value = q;
+    };
     if (pre.price != null) f('otype').value = orderTypeAt(side, px, this.price) === 'STOP' ? 'SL-M' : 'LIMIT';
     el.onclick = e => { const b = e.target.closest('.rt-side'); if (b) { side = b.dataset.s; sync(); } };
-    el.onchange = sync; el.oninput = e => { if (e.target.name === 'tp') f('tpOn').checked = !!e.target.value; if (e.target.name === 'sl') f('slOn').checked = !!e.target.value; };
+    el.onchange = sync;
+    el.oninput = e => {
+      if (e.target.name === 'tp') f('tpOn').checked = !!e.target.value;
+      if (e.target.name === 'sl') f('slOn').checked = !!e.target.value;
+      if (['risk', 'sl', 'price', 'trigger'].includes(e.target.name)) sizeFromRisk();
+    };
     sync();
     const v = await modal({ title: `Replay order · ${this.ins.display}`, body: el, buttons: [{ label: 'Cancel', value: null }, { label: 'Place order', primary: true, value: 1 }] });
     if (!v) return;
+    sizeFromRisk();
     const otype = f('otype').value, qty = +f('qty').value;
-    if (qty > 0) { this.qty = qty; lsSet('terminal.replay.qty.' + this.ins.key, qty); }
+    if (qty > 0) { this.qty = qty; if (!this.session) lsSet('terminal.replay.qty.' + this.ins.key, qty); }
     this.order({ side, otype, qty, price: otype === 'LIMIT' || otype === 'SL' ? +f('price').value : null, trigger: otype === 'SL' || otype === 'SL-M' ? +f('trigger').value : null,
       tp: f('tpOn').checked && +f('tp').value ? +f('tp').value : null, sl: f('slOn').checked && +f('sl').value ? +f('sl').value : null });
     this.renderPanel(true);
@@ -380,6 +556,7 @@ export class Replay {
   // ---------------------------------------------------------------- saved replays
   saveData() { return { v: 2, key: this.ins.key, tf: this.tf, t: this.T, interval: this.interval, auto: this.auto, speed: this.speed, qty: this.qty, book: this.book.toJSON() }; }
   async save() {
+    if (this.session) return;      // backtesting sessions persist through PUT .../state, never /api/docs/replay
     const name = `${this.ins.display} ${tfShort(this.tf)} replay · ${util.fmtDate(this.T)} ${util.fmtTime(this.T, true)}`;
     try {
       if (this.savedId) await put('/api/docs/replay/' + this.savedId, { name, data: this.saveData() });
@@ -409,14 +586,201 @@ export class Replay {
 
   // ---------------------------------------------------------------- symbol / interval changes
   onSymbol(c) {
-    if (c !== this.cell || this._switching) { if (this.started) this.apply(); return; }
+    if (c !== this.cell || this._switching) { if (this.started) { if (this.session) this._syncTracks().then(() => { this.apply(); this.syncOverlay(); }); else this.apply(); } return; }
+    if (this.session && c.ins && c.ins.key !== this.ins.key && this.session.symbols.includes(c.ins.key)) {   // picked another session symbol
+      const T = this.T; this.ins = c.ins; this.tf = c.tf; this.tfSec = tfSeconds(c.tf); this.qty = this._defaultQty();
+      this._reposition(T); return;
+    }
     if (c.ins?.key === this.ins.key && this.started) {                // interval changed: continue from the same moment
       const T = this.T; this.tf = c.tf; this.tfSec = tfSeconds(c.tf); this._lastPos = null;
       this.started = false;
       this.ensureHistory(T).then(() => { const raw = c.chart.raw, k = E.lastLE(raw.time, T); if (k < 1) return toast('Replay: that moment is not in this interval\'s history', 'warn'); this.startAt(k - 1, T); });
       return;
     }
-    toast('Bar replay ended: the symbol changed', 'info'); this.destroy();
+    toast(this.session ? `Backtesting session closed: ${c.ins?.display || 'that symbol'} is not in this session (progress is saved)` : 'Bar replay ended: the symbol changed', 'info', 6000); this.destroy();
+  }
+
+  /** Session symbol dropdown: the active chart switches symbol at the same moment. Every symbol has its own book, so
+   *  open positions and working orders stay where they are (and keep filling on that symbol's own prices). */
+  async switchSymbol(key) {
+    if (!this.session || !key || key === this.ins.key) return this.renderPanel(true);
+    const T = this.T;
+    this.pause(); this.started = false; this._switching = true;
+    try { await this.app._applySymbol(this.cell, key, this.tf); } finally { this._switching = false; }
+    if (this.cell.ins?.key === key) { this.ins = this.cell.ins; this.tf = this.cell.tf; this.tfSec = tfSeconds(this.tf); this.qty = this._defaultQty(); }
+    if (T != null) await this._reposition(T); else this.renderAll();
+  }
+  _defaultQty() {
+    const i = this.ins;
+    return +lsGet('terminal.replay.qty.' + i.key, 0) || this.app.tradeQty(i) || (i.exch === 'BINANCE' ? 0.01 : isGlobal(i) ? 1 : qtyStep(i));
+  }
+
+  // ---------------------------------------------------------------- session: tracks, snapshots, rewind, go-to
+  _snap() { if (this.session && this.started && this.T != null) this.snaps.push(this.T, this.account.toJSON()); }
+  _hasEvents() { for (const b of this.account.books.values()) if (b.events.length) return true; return false; }
+  _display(key) { return key === this.ins.key ? this.ins.display : this.tracks?.get(key)?.ins.display || this.account?.get(key)?.ins.display || key.split(':').pop(); }
+  _prices() { const p = { [this.ins.key]: this.price }; for (const [k, x] of this.tracks || []) p[k] = x.track.price; return p; }
+  _priceOf(key) { return key === this.ins.key ? this.price : this.tracks.get(key)?.track.price ?? null; }
+  async _insFor(key) {
+    const c = this.app.cells.find(x => x.ins?.key === key); if (c) return c.ins;
+    const b = this.account.get(key); if (b?.ins?.tick) return b.ins;
+    try { return await get('/api/instruments/get?key=' + encodeURIComponent(key)); } catch (e) { toast(`Could not load ${key}: ${e.message}`, 'warn'); return null; }
+  }
+  async _rows(key, tf, from, to) {
+    const end = Math.min(to, Math.floor(Date.now() / 1000) + 60) - 1;
+    for (let attempt = 0; ; attempt++) {
+      try { return (await get(`/api/history?key=${encodeURIComponent(key)}&tf=${tf}&start=${from}&end=${end}`)).bars || []; }
+      catch (e) { if (e.status === 429 && attempt < 4) { await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); continue; } return []; }
+    }
+  }
+  /** How far before T a track loads: the longest bar any chart shows of that symbol (1 day .. 7 days). */
+  _lookback(key) {
+    let s = 86400;
+    for (const c of this.app.cells) if (c.ins?.key === key) s = Math.max(s, tfSeconds(c.tf));
+    return Math.min(s, 7 * 86400);
+  }
+  async _ensureCellHistory(c, t) {
+    for (let k = 0; k < 25 && c.chart.raw.time.length && c.chart.raw.time[0] > t && !c.feed.noMore; k++) { if (!(await c.feed.loadMore())) { if (c.feed.noMore) break; await new Promise(r => setTimeout(r, 1500)); } }
+  }
+  /** One track per session symbol other than the active one, all positioned at T (no fills on the way). */
+  async _syncTracks() {
+    if (!this.session || this.T == null) return;
+    const T = this.T, endAt = this.session.range_end / 1000;
+    const keys = this.session.symbols.filter(k => k !== this.ins.key);
+    for (const k of [...this.tracks.keys()]) if (!keys.includes(k)) this.tracks.delete(k);
+    await Promise.all(keys.map(async key => {
+      let x = this.tracks.get(key);
+      if (!x) {
+        const ins = await this._insFor(key); if (!ins) return;
+        const track = new SymbolTrack({ key, tick: ins.tick || 0,
+          fetchRows: (k, f, t) => this._rows(k, '1m', f, t),
+          fetchBars: async (k, f, t) => { for (const [tf, sec] of [['1H', 3600], ['1D', 86400]]) { const r = await this._rows(k, tf, f, t); if (r.length) return { tfSec: sec, rows: r }; } return null; } });
+        x = { ins, track }; this.tracks.set(key, x); this.account.bookFor(ins);
+      }
+      x.track.lookbackSec = this._lookback(key);
+      await x.track.seek(T, endAt);
+    }));
+    for (const b of this.account.books.values()) b.last = null;   // no limit/stop crossing is inferred across the jump
+    await Promise.all(this.app.cells.filter(c => c !== this.cell && c.ins).map(c => this._ensureCellHistory(c, T)));
+  }
+  /** Re-seat the active stream and every track at T without flattening anything (rewind, go-to, symbol / chart switch). */
+  async _reposition(T) {
+    this.pause(); this._moving = true;
+    try {
+      await this.ensureHistory(T);
+      const raw = this.cell.chart.raw, k = E.lastLE(raw.time, T);
+      if (k < 0) { toast('That moment is not in this chart\'s history', 'warn', 5000); return; }
+      this.started = false;
+      await this.startAt(Math.max(0, k - 1), T);
+      await this._syncTracks();
+    } finally { this._moving = false; }
+    this.apply(); this.renderAll();
+  }
+  /** Clicking another chart of a session symbol makes it the active one, at the same moment. */
+  onActive(c) {
+    if (!this.started || !c || c === this.cell || !c.ins || !this.session.symbols.includes(c.ins.key)) return;
+    const T = this.T;
+    this.hidePick(); this._pickOff?.();
+    this.cell = c; this.ins = c.ins; this.tf = c.tf; this.tfSec = tfSeconds(c.tf); this.qty = this._defaultQty();
+    this.bindPick(); this.picking = false;
+    this._reposition(T);
+  }
+  rewindBar() {
+    if (!this.session || !this.started) return;
+    const t = rewindTarget(this.cell.chart.raw.time, this.T);
+    if (t == null) return toast('Nothing to rewind to', 'info');
+    return this.rewindTo(t);
+  }
+  /** Back to the newest rewind point at or before `target`: the account as it was then; later trades are voided. */
+  async rewindTo(target) {
+    if (!this.session) return;
+    if (this.session.mode === 'prop') return toast('Rewind is not allowed in prop firm challenges', 'warn');
+    const snap = this.snaps.at(target);
+    if (!snap) return toast(this.snaps.oldest != null ? `Rewind only goes back to ${util.fmtDate(this.snaps.oldest)} ${util.fmtTime(this.snaps.oldest, true)} in this visit` : 'Nothing to rewind to', 'info', 5000);
+    this.pause();
+    await this._saveState();                                  // the server's clock must be at or after the rewind point
+    this.account.load(snap.data);
+    this.snaps.truncateAfter(snap.T);
+    this.renderPanel(true); this.syncOverlay();               // show the restored account while the data reloads
+    this._lastSeq = Math.min(this._lastSeq, maxSeq(this.account.roundTrips(), 0));   // trips re-made after this point re-upload
+    try { await post(`/api/replay/sessions/${this.session.id}/rewind`, { to: Math.round(snap.T * 1000) }); }
+    catch (e) { toast('Rewound here, but the server could not void the later trades: ' + e.message, 'warn', 6000); }
+    await this._reposition(snap.T);
+    this.drainEvents(true);
+    toast(`Rewound to ${util.fmtDate(snap.T)} ${util.fmtTime(snap.T, true)}`, 'info');
+    this._saveState();
+  }
+  _tracksLoading() { const l = [...(this.tracks?.values() || [])].map(x => x.track._loading).filter(Boolean); return l.length ? Promise.all(l) : null; }
+  /** Fast-forward (no drawing on the way) until done(T) or the session end. Every entry is replayed, so orders fill. */
+  async fastForward(done, label, target = null) {
+    if (!this.started) return;
+    const coarse = this.kind === 'min' ? '1m' : 'bar';
+    this.pause(); this._ff = true; this._ivOverride = target != null && target - this.T <= 120 ? 'tick' : coarse;
+    toast(`Fast-forwarding to ${label}…`, 'info', 2500);
+    let r = 'ok', n = 0;
+    try {
+      for (;;) {
+        r = this.stepOnce();
+        if (r === 'wait') { await (this._loading || this._tracksLoading() || new Promise(res => setTimeout(res, 50))); continue; }
+        if (r === 'end' || done(this.T)) break;
+        if (target != null) this._ivOverride = target - this.T <= 120 ? 'tick' : coarse;   // land on the target, not a minute after
+        if (++n % 2000 === 0) await new Promise(res => setTimeout(res, 0));
+        if (n > 2_000_000) break;
+      }
+    } finally { this._ff = false; this._ivOverride = null; this._lastPos = null; }
+    this.apply(); this.drainEvents(); this.renderAll();
+    if (r === 'end') this.reachedEnd();
+  }
+  gotoMenu(anchor) {
+    const prop = this.session.mode === 'prop';
+    const items = [{ head: 'Go to' },
+      { label: 'Next session open', icon: IC.step, action: () => this.gotoSessionOpen() },
+      { label: 'Next trade close', icon: IC.step, action: () => this.gotoTradeClose() },
+      { label: 'Next high-impact news', icon: IC.date, action: () => this.gotoNews() },
+      { label: 'Date…', icon: IC.date, action: () => this.gotoDate() }];
+    if (!prop && this.snaps.size) items.push({ sep: 1 }, { head: 'Rewind to' },
+      ...this.snaps.items.filter(x => x.T < this.T).slice(-20).reverse().map(x => ({ label: `${util.fmtDate(x.T)} ${util.fmtTime(x.T, true)}`, icon: IC.rewind, action: () => this.rewindTo(x.T) })));
+    const el = menu(anchor, items); this._up(el, anchor);
+  }
+  gotoSessionOpen() {
+    const nx = nextSessionOpen(this.T, this.ins.key);
+    if (!nx) return toast('No session open found', 'info');
+    return this.fastForward(T => T >= nx.t, nx.label, nx.t);
+  }
+  gotoTradeClose() {
+    if (!this.account.busy()) return toast('No open position or working order, so there is no trade to close', 'info');
+    const n0 = this.account.roundTrips().length, lim = this.T + 30 * 86400;
+    return this.fastForward(T => this.account.roundTrips().length > n0 || T >= lim, 'the next trade close');
+  }
+  async gotoNews() {
+    const from = Math.round(this.T * 1000), to = Math.min(from + 92 * 86400e3, this.session.range_end);
+    const cur = newsCurrencies(this.session.symbols).join(',');
+    let d;
+    try { d = await get(`/api/replay/events?from=${from}&to=${to}&impact=high&currencies=${encodeURIComponent(cur)}`); }
+    catch (e) { return toast('News events are not available: ' + e.message, 'warn', 5000); }
+    const ev = (d?.events || []).find(x => x.event_time / 1000 > this.T + this.tfSec);
+    if (!ev) {
+      const c = d?.coverage;
+      return toast(c ? `No high-impact ${cur} news stored between now and the session end (stored news covers ${util.fmtDate(c.from / 1000)} to ${util.fmtDate(c.to / 1000)})` : 'No news events are stored yet', 'info', 7000);
+    }
+    const stop = ev.event_time / 1000 - this.tfSec;            // one bar before the release, so it can be traded
+    await this.fastForward(T => T >= stop, `${ev.currency} ${ev.title}`, stop);
+    toast(`${ev.currency} ${ev.title} at ${util.fmtTime(ev.event_time / 1000, true)}`, 'info', 8000);
+  }
+  async gotoDate() {
+    const el = document.createElement('div');
+    const d0 = new Date((this.T + 86400 + 19800) * 1000).toISOString().slice(0, 10);
+    el.innerHTML = `<label class="field"><span>Date</span><input class="input" type="date" name="d" value="${d0}"></label><label class="field"><span>Time (${esc(util.getTimezone())})</span><input class="input" type="time" name="t" value="${isGlobal(this.ins) ? '00:00' : '09:15'}"></label>
+      <p class="muted" style="font-size:12px">Later dates fast-forward (orders fill on the way); earlier dates rewind.</p>`;
+    const v = await modal({ title: 'Go to date', body: el, buttons: [{ label: 'Cancel', value: null }, { label: 'Go', primary: true, value: 1 }] });
+    if (!v) return;
+    const dd = el.querySelector('[name=d]').value, tt = el.querySelector('[name=t]').value || '00:00';
+    const tz = util.getTimezone(), off = tz === 'UTC' || tz === 'Etc/UTC' ? '+00:00' : '+05:30';
+    const t = Date.parse(`${dd}T${tt}:00${off}`) / 1000;
+    if (!isFinite(t)) return toast('Date not understood', 'warn');
+    if (t < this.T) return this.rewindTo(t);
+    if (t >= this.session.range_end / 1000) toast('That is after the session end: going to the end', 'info');
+    return this.fastForward(T => T >= t, `${util.fmtDate(t)} ${util.fmtTime(t, true)}`, t);
   }
 
   // ---------------------------------------------------------------- exit / real time
@@ -428,6 +792,13 @@ export class Replay {
   }
   async exit() {
     this.pause();
+    if (this.session) {                                                   // sessions autosave: no /api/docs/replay prompt
+      const v = await modal({ title: 'Exit backtesting session?', body: `<p style="margin:0">Your progress is saved automatically. Reopen it from Replay → Open backtesting session.</p>`,
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Exit', primary: true, value: 1 }] });
+      if (!v) return;
+      await this._saveState();
+      return this.destroy();
+    }
     const body = document.createElement('div');
     body.innerHTML = `<p style="margin:0 0 12px">Save the replay to continue it later. Otherwise, your progress will be lost.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="save"${this.started ? '' : ' disabled'}> Save this replay</label>`;
     const v = await modal({ title: 'Log out of this replay?', body, buttons: [{ label: 'Cancel', value: null }, { label: 'Log out', primary: true, value: 1 }] });
@@ -437,13 +808,13 @@ export class Replay {
   }
   destroy() {
     this.pause(); this.gen++; clearTimeout(this._panelT);
+    if (this.session) { clearTimeout(this._saveT); this._saveT = 0; clearTimeout(this._retryT); this._retryT = 0; if (this._unload) { window.removeEventListener('beforeunload', this._unload); this._unload = null; } this._saveState(); }
     document.removeEventListener('visibilitychange', this._vis);
     for (const off of this._offs) off(); this._offs = [];
     this.hidePick(); this._pickOff?.();
     this.bar?.remove(); this.panel?.remove();
     for (const c of this.app.cells) { if (c.chart.replayCut != null) { c.chart.setReplay(null); c.chart.scrollToEnd(); } }
-    this.cell.chart.replayTrading = false; this.cell.chart.invalidate();
-    this.cell.trading?.setReplayData(null);
+    for (const c of this.app.cells) { if (c.chart.replayTrading) { c.chart.replayTrading = false; c.chart.invalidate(); } c.trading?.setReplayData(null); }
     if (this.app.replay === this) this.app.replay = null;
     this.app.renderTop(); this.app.refreshTrading();
   }
@@ -477,6 +848,8 @@ export class Replay {
       if (a === 'select') return this.selectMenu(b);
       if (a === 'play') return this.togglePlay();
       if (a === 'step') return this.stepForward();
+      if (a === 'rewind') return this.rewindBar();
+      if (a === 'goto') return this.gotoMenu(b);
       if (a === 'speed') return this.speedMenu(b);
       if (a === 'interval') return this.intervalMenu(b);
       if (a === 'jump') return this.jumpToRealtime();
@@ -484,7 +857,11 @@ export class Replay {
       if (a === 'exit') return this.exit();
     };
     this.panel.onclick = e => this.onPanelClick(e);
-    this.panel.onchange = e => { if (e.target.dataset.a === 'qty') { const q = +e.target.value; if (q > 0) { this.qty = q; lsSet('terminal.replay.qty.' + this.ins.key, q); } } };
+    this.panel.onchange = e => {
+      const a = e.target.dataset.a;
+      if (a === 'qty') { const q = +e.target.value; if (q > 0) { this.qty = q; if (!this.session) lsSet('terminal.replay.qty.' + this.ins.key, q); } }
+      if (a === 'sym') this.switchSymbol(e.target.value);
+    };
     this.renderAll();
   }
   renderAll() { this.renderBar(); this.renderPanel(true); this.syncOverlay(); this.app.renderTop(); for (const c of this.app.cells) c.chart.resize(); }
@@ -525,17 +902,18 @@ export class Replay {
     if (!this.bar) return;
     const live = this.started, iv = this.curInterval();
     const ivName = { tick: '1 tick', '1s': '1 second', '1m': '1 minute', bar: tfLabel(this.tf) }[iv];
-    this.bar.innerHTML = `<div class="rb-l"><span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
+    this.bar.innerHTML = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="Backtesting session" style="font-weight:600;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis">${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
       <div class="rb-m">
-        <button class="rb-btn rb-sel${this.picking ? ' on' : ''}" data-a="select" title="Select starting point">${IC.select}<span>Select bar</span>${IC.chev}</button>
-        <span class="rb-sep"></span>
+        ${this.session ? '' : `<button class="rb-btn rb-sel${this.picking ? ' on' : ''}" data-a="select" title="Select starting point">${IC.select}<span>Select bar</span>${IC.chev}</button>
+        <span class="rb-sep"></span>`}
+        ${this.session ? `<button class="rb-btn" data-a="rewind" title="${this.session.mode === 'prop' ? 'Rewind is not allowed in prop firm challenges' : 'Rewind one bar (Shift+←)'}" ${live && this.session.mode !== 'prop' ? '' : 'disabled'}>${IC.rewind}</button>` : ''}
         <button class="rb-btn" data-a="play" title="${this.playing ? 'Pause' : 'Play'} (Shift+↓)" ${live ? '' : 'disabled'}>${this.playing ? IC.pause : IC.play}</button>
         <button class="rb-btn" data-a="step" title="Forward (Shift+→)" ${live ? '' : 'disabled'}>${IC.step}</button>
         <span class="rb-sep"></span>
         <button class="rb-btn rb-txt" data-a="speed" title="Replay speed: ${esc(E.SPEEDS.find(s => s.x === this.speed)?.label || '')}">${this.speed}x</button>
         <button class="rb-btn rb-txt" data-a="interval" title="Update interval: ${esc(ivName)}${this.auto ? ' (auto)' : ''}">${this.ivShort(iv)}</button>
         <span class="rb-sep"></span>
-        <button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>
+        ${this.session ? `<button class="rb-btn rb-txt" data-a="goto" title="Go to the next session open, trade close, news event or a date" ${live ? '' : 'disabled'}>Go to</button>` : `<button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>`}
       </div>
       <div class="rb-r"><button class="rb-btn${this.panelState !== 'hidden' ? ' on' : ''}" data-a="panel" title="${this.panelState === 'hidden' ? 'Show' : 'Hide'} the Replay Trading panel">${IC.panel}</button><button class="rb-btn" data-a="exit" title="Exit Bar Replay">${IC.close}</button></div>`;
   }
@@ -557,9 +935,15 @@ export class Replay {
   renderPanelSoon() { if (this._panelT) return; this._panelT = setTimeout(() => { this._panelT = 0; this.renderPanel(); }, 200); }
   renderPanel(full = false) {
     const el = this.panel; if (!el) return;
-    const s = this.book.summary(this.price), col = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+    const s = this.session ? this.account.summary(this._prices()) : this.book.summary(this.price), col = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+    const nFills = this.session ? [...this.account.books.values()].reduce((n, b) => n + b.fills.length, 0) : this.book.fills.length;
+    const syms = this.session?.symbols || [];
+    const symSel = this.session && syms.length > 1
+      ? `<label class="rt-qty" title="Session symbol (the active chart follows it)">Symbol <select class="select" data-a="sym">${syms.map(k => `<option value="${esc(k)}" ${k === this.ins.key ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>`
+      : '';
     const head = `<div class="rt-head">
-        <button class="rt-title" data-a="toggle" title="${this.panelOpen ? 'Minimise' : 'Expand'}">Replay Trading <span class="rt-chev${this.panelOpen ? ' open' : ''}">${IC.chev}</span></button>
+        <button class="rt-title" data-a="toggle" title="${this.panelOpen ? 'Minimise' : 'Expand'}">${this.session ? esc(this.session.name) : 'Replay Trading'} <span class="rt-chev${this.panelOpen ? ' open' : ''}">${IC.chev}</span></button>
+        ${symSel}
         <span class="rt-bal" data-v="bal" title="Balance (starting capital + realized P&L - charges)">${esc(this.money(s.balance))}</span>
         <span class="rt-kv"><small>Unrealized PnL</small><b class="${col(s.unrealized)}" data-v="unr">${esc(this.money(s.unrealized, true))}</b></span>
         <span class="rt-kv"><small>Realized PnL</small><b class="${col(s.realized)}" data-v="real">${esc(this.money(s.realized, true))}</b></span>
@@ -569,45 +953,49 @@ export class Replay {
         <label class="rt-qty" title="Quantity for one-click BUY / SELL">Qty <input class="input" data-a="qty" type="number" step="any" min="0" value="${this.qty}"></label>
         <button class="rt-btn sell" data-a="sell" title="Market sell at the replay price">Sell</button><button class="rt-btn buy" data-a="buy" title="Market buy at the replay price">Buy</button>
         <button class="btn sm" data-a="ticket" title="Limit / stop order with take profit and stop loss">Order…</button>
-        <button class="btn sm" data-a="reset" title="Reset the replay account">Reset</button>
+        ${this.session ? '' : `<button class="btn sm" data-a="reset" title="Reset the replay account">Reset</button>`}
         <span class="rt-win">${this.panelState === 'min' ? `<button data-a="pmin" title="Restore panel">${IC.pup}</button>` : `<button data-a="pmin" title="Minimise panel">${IC.pmin}</button>`}${this.panelState === 'max' ? `<button data-a="pmax" title="Restore panel size">${IC.prestore}</button>` : `<button data-a="pmax" title="Maximise panel">${IC.pmax}</button>`}<button data-a="phide" title="Hide panel (bring it back with the panel button on the replay toolbar)">${IC.pclose}</button></span>
       </div>`;
-    if (!full && el.firstElementChild && this.panelState === this._lastOpen && this.book.fills.length === this._lastFills) {   // cheap path: numbers only
+    if (!full && el.firstElementChild && this.panelState === this._lastOpen && nFills === this._lastFills) {   // cheap path: numbers only
       const set = (k, v, c) => { const x = el.querySelector(`[data-v="${k}"]`); if (x) { x.textContent = v; if (c != null) x.className = c; } };
       set('bal', this.money(s.balance)); set('unr', this.money(s.unrealized, true), col(s.unrealized)); set('real', this.money(s.realized, true), col(s.realized));
       set('chg', this.money(s.charges)); set('eq', this.money(s.equity));
       const body = el.querySelector('.rt-body'); if (body && this.tab === 'positions') body.innerHTML = this.bodyHTML();
       return;
     }
-    this._lastOpen = this.panelState; this._lastFills = this.book.fills.length;
-    el.innerHTML = head + (this.panelOpen ? `<div class="rt-tabs">${['positions', 'orders', 'history'].map(t => `<button class="rt-tab${this.tab === t ? ' on' : ''}" data-tab="${t}">${t[0].toUpperCase() + t.slice(1)}${t === 'orders' && this.book.working().length ? ` <small>${this.book.working().length}</small>` : ''}</button>`).join('')}</div><div class="rt-body">${this.bodyHTML()}</div>` : '');
+    this._lastOpen = this.panelState; this._lastFills = nFills;
+    el.innerHTML = head + (this.panelOpen ? `<div class="rt-tabs">${['positions', 'orders', 'history'].map(t => `<button class="rt-tab${this.tab === t ? ' on' : ''}" data-tab="${t}">${t[0].toUpperCase() + t.slice(1)}${t === 'orders' && this._books().reduce((n, [, b]) => n + b.working().length, 0) ? ` <small>${this._books().reduce((n, [, b]) => n + b.working().length, 0)}</small>` : ''}</button>`).join('')}</div><div class="rt-body">${this.bodyHTML()}</div>` : '');
     el.classList.toggle('collapsed', this.panelState === 'min'); el.classList.toggle('max', this.panelState === 'max'); el.classList.toggle('hidden', this.panelState === 'hidden');
   }
+  /** [key, book] pairs shown in the panel: every book of a session, else the one replay book. */
+  _books() { return this.session ? [...this.account.books.entries()] : [[this.ins.key, this.book]]; }
   bodyHTML() {
-    const b = this.book, dec = this.dec, P = v => v == null ? '' : fmtPrice(v, dec), sym = esc(this.ins.display);
-    if (!b.fills.length && !b.orders.length) return `<div class="rt-empty"><div>Make a trade to get started</div><div class="rt-empty-btns"><button class="rt-btn sell big" data-a="sell">Sell</button><button class="rt-btn buy big" data-a="buy">Buy</button></div></div>`;
-    const tm = t => t == null ? '' : `${util.fmtDate(t)} ${util.fmtTime(t, true)}`;
+    const books = this._books(), tm = t => t == null ? '' : `${util.fmtDate(t)} ${util.fmtTime(t, true)}`;
+    const decOf = key => key === this.ins.key ? this.dec : util.decimalsFor(this.account?.get(key)?.ins.tick || 0.05);
+    const P = (v, key) => v == null ? '' : fmtPrice(v, decOf(key));
+    if (!books.some(([, b]) => b.fills.length || b.orders.length)) return `<div class="rt-empty"><div>Make a trade to get started</div><div class="rt-empty-btns"><button class="rt-btn sell big" data-a="sell">Sell</button><button class="rt-btn buy big" data-a="buy">Buy</button></div></div>`;
     if (this.tab === 'positions') {
-      const p = b.pos;
-      if (!p.qty) return `<div class="rt-none">No open position</div>`;
-      const kids = b.working().filter(o => o.parent_id), tp = kids.find(o => o.otype === 'LIMIT'), sl = kids.find(o => o.otype !== 'LIMIT');
-      const u = b.unrealized(this.price), cost = Math.abs(p.qty) * p.avg * b.k;
+      const open = books.filter(([, b]) => b.pos.qty);
+      if (!open.length) return `<div class="rt-none">No open position</div>`;
       return `<table class="rt-t"><thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Avg fill price</th><th>Last price</th><th>Unrealized PnL</th><th>Take profit</th><th>Stop loss</th><th></th></tr></thead><tbody>
-        <tr><td>${sym}</td><td class="${p.qty > 0 ? 'buy' : 'sell'}">${p.qty > 0 ? 'Long' : 'Short'}</td><td>${fmtQty(Math.abs(p.qty))}</td><td>${P(p.avg)}</td><td>${P(this.price)}</td>
-        <td class="${u > 0 ? 'up' : u < 0 ? 'down' : ''}">${esc(this.money(u, true))} (${cost ? (u / cost * 100).toFixed(2) : '0.00'}%)</td><td>${tp ? P(tp.price) : '—'}</td><td>${sl ? P(sl.trigger) : '—'}</td>
-        <td><button class="btn sm" data-a="close" title="Close position at the replay price">Close</button></td></tr></tbody></table>`;
+        ${open.map(([key, b]) => {
+          const p = b.pos, px = this._priceOf(key), kids = b.working().filter(o => o.parent_id), tp = kids.find(o => o.otype === 'LIMIT'), sl = kids.find(o => o.otype !== 'LIMIT');
+          const u = b.unrealized(px), cost = Math.abs(p.qty) * p.avg * b.k, k = esc(key);
+          return `<tr><td>${esc(this._display(key))}</td><td class="${p.qty > 0 ? 'buy' : 'sell'}">${p.qty > 0 ? 'Long' : 'Short'}</td><td>${fmtQty(Math.abs(p.qty))}</td><td>${P(p.avg, key)}</td><td>${P(px, key)}</td>
+          <td class="${u > 0 ? 'up' : u < 0 ? 'down' : ''}">${esc(this.money(u, true))} (${cost ? (u / cost * 100).toFixed(2) : '0.00'}%)</td><td>${tp ? P(tp.price, key) : '—'}</td><td>${sl ? P(sl.trigger, key) : '—'}</td>
+          <td><button class="btn sm" data-a="close" data-key="${k}" title="Close position at the replay price">Close</button>${this.session ? ` <button class="btn sm" data-a="close50" data-key="${k}" title="Close half of the position at the replay price">Close 50%</button>` : ''}</td></tr>`; }).join('')}</tbody></table>`;
     }
     if (this.tab === 'orders') {
-      const rows = b.orders.slice().reverse();
+      const rows = books.flatMap(([key, b]) => b.orders.map(o => [key, o])).sort((a, b) => (b[1].created ?? 0) - (a[1].created ?? 0) || b[1].id - a[1].id);
       return `<table class="rt-t"><thead><tr><th>Symbol</th><th>Side</th><th>Type</th><th>Qty</th><th>Limit price</th><th>Stop price</th><th>Fill price</th><th>Take profit</th><th>Stop loss</th><th>Status</th><th>Placed (replay time)</th><th></th></tr></thead><tbody>
-        ${rows.map(o => `<tr><td>${sym}</td><td class="${o.side === 'BUY' ? 'buy' : 'sell'}">${o.side === 'BUY' ? 'Buy' : 'Sell'}</td><td>${o.parent_id ? (o.otype === 'LIMIT' ? 'Take profit' : 'Stop loss') : { MARKET: 'Market', LIMIT: 'Limit', 'SL-M': 'Stop', SL: 'Stop limit' }[o.otype]}</td>
-          <td>${fmtQty(o.qty)}</td><td>${P(o.price)}</td><td>${P(o.trigger)}</td><td>${P(o.fill_price)}</td><td>${P(o.tp)}</td><td>${P(o.sl)}</td>
+        ${rows.map(([key, o]) => `<tr><td>${esc(this._display(key))}</td><td class="${o.side === 'BUY' ? 'buy' : 'sell'}">${o.side === 'BUY' ? 'Buy' : 'Sell'}</td><td>${o.parent_id ? (o.otype === 'LIMIT' ? 'Take profit' : 'Stop loss') : { MARKET: 'Market', LIMIT: 'Limit', 'SL-M': 'Stop', SL: 'Stop limit' }[o.otype]}</td>
+          <td>${fmtQty(o.qty)}</td><td>${P(o.price, key)}</td><td>${P(o.trigger, key)}</td><td>${P(o.fill_price, key)}</td><td>${P(o.tp, key)}</td><td>${P(o.sl, key)}</td>
           <td class="rt-st ${o.status.toLowerCase()}" title="${esc(o.reject_reason || o.note || '')}">${o.status === 'OPEN' ? 'Working' : o.status[0] + o.status.slice(1).toLowerCase()}</td><td>${tm(o.created)}</td>
-          <td>${o.status === 'OPEN' || o.status === 'TRIGGERED' ? `<button class="btn sm" data-a="cancel" data-id="${o.id}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+          <td>${o.status === 'OPEN' || o.status === 'TRIGGERED' ? `<button class="btn sm" data-a="cancel" data-key="${esc(key)}" data-id="${o.id}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
     }
-    const rows = b.fills.slice().reverse();
+    const rows = books.flatMap(([key, b]) => b.fills.map(f => [key, f])).sort((a, b) => (b[1].ts ?? 0) - (a[1].ts ?? 0));
     return `<table class="rt-t"><thead><tr><th>Time (replay)</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Fill price</th><th>Charges</th><th>Realized PnL</th></tr></thead><tbody>
-      ${rows.map(f => `<tr><td>${tm(f.ts)}</td><td>${sym}</td><td class="${f.side === 'BUY' ? 'buy' : 'sell'}">${f.side === 'BUY' ? 'Buy' : 'Sell'}${f.bracket ? (f.otype === 'LIMIT' ? ' (TP)' : ' (SL)') : ''}</td><td>${fmtQty(f.qty)}</td><td>${P(f.price)}</td><td>${esc(this.money(f.charges))}</td>
+      ${rows.map(([key, f]) => `<tr><td>${tm(f.ts)}</td><td>${esc(this._display(key))}</td><td class="${f.side === 'BUY' ? 'buy' : 'sell'}">${f.side === 'BUY' ? 'Buy' : 'Sell'}${f.bracket ? (f.otype === 'LIMIT' ? ' (TP)' : ' (SL)') : ''}</td><td>${fmtQty(f.qty)}</td><td>${P(f.price, key)}</td><td>${esc(this.money(f.charges))}</td>
         <td class="${f.realized > 0 ? 'up' : f.realized < 0 ? 'down' : ''}">${f.realized == null ? '—' : esc(this.money(f.realized, true))}</td></tr>`).join('')}</tbody></table>`;
   }
   async onPanelClick(e) {
@@ -620,11 +1008,14 @@ export class Replay {
     if (a === 'phide') return this.setPanel('hidden');
     if (a === 'buy' || a === 'sell') return this.market(a.toUpperCase());
     if (a === 'ticket') return this.ticket();
-    if (a === 'close') return this.closePosition();
-    if (a === 'cancel') { this.book.cancel(+b.dataset.id, 'cancelled'); return this.drainEvents(); }
+    const key = b.dataset.key, bk = key && this.session ? this.account.get(key) : this.book, px = key ? this._priceOf(key) : this.price;
+    if (a === 'close') { if (!this.canTrade() || !bk) return; this._snap(); bk.closePosition(px, this.T); return this.drainEvents(); }
+    if (a === 'close50') { if (!this.canTrade() || !bk) return; this._snap(); const r = bk.closePartial(0.5, px, this.T); if (r?.error) toast(r.error, 'warn'); return this.drainEvents(); }
+    if (a === 'cancel') { if (!bk) return; this._snap(); bk.cancel(+b.dataset.id, 'cancelled'); return this.drainEvents(); }
     if (a === 'reset') {
-      const ok = await modal({ title: 'Reset replay account', body: `<p>Close everything and start again with ${esc(this.money(1_000_000))}?</p>`, buttons: [{ label: 'Cancel', value: null }, { label: 'Reset', primary: true, value: 1 }] });
-      if (ok) { this.book.reset(1_000_000); this.drainEvents(true); }
+      const cap = this.session?.starting_balance || 1_000_000;
+      const ok = await modal({ title: 'Reset replay account', body: `<p>Close everything and start again with ${esc(this.money(cap))}?</p>`, buttons: [{ label: 'Cancel', value: null }, { label: 'Reset', primary: true, value: 1 }] });
+      if (ok) { this.book.reset(cap); this.drainEvents(true); }
     }
   }
 }

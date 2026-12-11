@@ -1,10 +1,11 @@
 // Dialogs: symbol search, indicators, settings, drawings, alerts, compare, go-to-date, shortcuts, command palette.
 import { modal, form, toast, menu, promptText, confirm, toHex, ICON } from './ui.js';
-import { get, post, put, del } from './api.js';
+import { get, post, put, del, api } from './api.js';
 import { INDICATORS, INDICATOR_GROUPS } from '../indicators/registry.js';
 import { CHART_TYPES } from '../core/series.js';
 import { TOOLS, FIB_LEVELS } from '../drawings/tools.js';
-import { esc, fmtPrice, debounce, setTimezone, getTimezone } from '../core/util.js';
+import { esc, fmtPrice, debounce, setTimezone, getTimezone, fmtDateTime } from '../core/util.js';
+import { validateSessionForm, buildSessionBody, rangeFromDates, coverageReport, quoteCurrency, MAX_SYMBOLS } from './replay-session.js';
 import { TF_LIST, tfLabel, tfSeconds } from './feed.js';
 import { ALERT_SOUNDS, playAlertSound } from './sound.js';
 
@@ -47,7 +48,7 @@ export function makeDialogs(app) {
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(rows[sel] || null); }
     };
     list.onclick = e => { const r = e.target.closest('.ss-row'); if (r) finish(rows[+r.dataset.i]); };
-    modal({ title: opts.title || 'Symbol Search', body: box, wide: true, cls: 'ss-modal', buttons: [], onOpen: (m, d) => { finish = d; } }).then(resolve);
+    modal({ title: opts.title || 'Symbol Search', body: box, wide: true, cls: 'ss-modal no-enter', buttons: [], onOpen: (m, d) => { finish = d; } }).then(resolve);
     run();
   });
 
@@ -457,6 +458,151 @@ export function makeDialogs(app) {
       } catch (err) { toast(err.message, 'error'); }
     };
     modal({ title: 'Account', body: box, wide: true });
+  };
+
+  // ---------------------------------------------------------------- backtesting sessions
+  /** 'History available from <date> to <date>' per symbol, plus the non-blocking start-date warning. */
+  const drawCoverage = (el, symbols, coverages, rangeStartMs) => {
+    if (!el) return;
+    const rep = coverageReport(symbols, coverages, rangeStartMs);
+    if (!rep.lines.length) { el.innerHTML = '<div class="muted" style="font-size:12px">Add a symbol to check the stored history.</div>'; return; }
+    el.innerHTML = rep.lines.map(l => `<div class="muted" style="font-size:12px">${symbols.length > 1 ? `<b>${esc(l.display)}</b>: ` : ''}${esc(l.text)}</div>`).join('')
+      + (rep.warning ? `<div class="warn" style="font-size:12px;margin-top:4px">${esc(rep.warning)}</div>` : '');
+  };
+
+  /** New backtesting session: validates like the backend's createReplaySessionSchema, then opens it. */
+  D.backtestSession = async () => {
+    const ins0 = app.activeCell?.ins;
+    let syms = ins0 ? [{ key: ins0.key, display: ins0.display || ins0.symbol || ins0.key, ins: ins0 }] : [];
+    let coverages = {}, ccyTouched = false, created = null;
+    const iso = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+    const F = (label, ctrl, hint = '') => `<div class="field"><label>${label}${hint ? `<br><small class="muted">${hint}</small>` : ''}</label>${ctrl}</div>`;
+    const box = document.createElement('div');
+    box.innerHTML = `
+      ${F('Name', `<input class="input" name="name" maxlength="100" placeholder="e.g. EURUSD week 1 practice">`)}
+      <div class="field"><label>Symbols <small class="muted">(1–${MAX_SYMBOLS})</small></label><div style="min-width:0"><div data-syms></div><button class="btn sm" type="button" data-a="addsym">Add symbol…</button><div data-cov style="margin-top:8px"></div></div></div>
+      ${F('Starting balance', `<input class="input" name="starting_balance" type="number" step="any" min="0" value="100000">`)}
+      ${F('Currency', `<input class="input" name="currency" maxlength="10" value="INR" style="text-transform:uppercase" title="Uppercase currency code">`)}
+      ${F('From', `<input class="input" name="range_start" type="date" value="${iso(Date.now() - 365 * 86400e3)}">`)}
+      ${F('To', `<input class="input" name="range_end" type="date" value="${iso(Date.now())}">`)}
+      ${F('Mode', `<select class="select" name="mode"><option value="practice">Practice</option><option value="prop">Prop firm challenge</option></select>`)}
+      <div data-prop class="hidden">
+        ${F('Profit target %', `<input class="input" name="prop_rules.profitTargetPct" type="number" step="any" min="0" value="10">`)}
+        ${F('Max daily loss %', `<input class="input" name="prop_rules.maxDailyLossPct" type="number" step="any" min="0" value="5">`)}
+        ${F('Max total loss %', `<input class="input" name="prop_rules.maxTotalLossPct" type="number" step="any" min="0" value="10">`)}
+      </div>
+      <div class="cs-h">Costs</div>
+      ${F('Spread (price units)', `<input class="input" name="costs.spread" type="number" step="any" min="0" placeholder="0">`, 'Half is charged to each side of a fill')}
+      ${F('Commission per unit', `<input class="input" name="costs.commissionPerLot" type="number" step="any" min="0" placeholder="0">`, 'Replaces the default charges when set')}
+      ${F('Commission %', `<input class="input" name="costs.commissionPct" type="number" step="any" min="0" placeholder="0">`, 'Of price × quantity')}
+      <div class="cs-h">Risk</div>
+      ${F('Default risk %', `<input class="input" name="risk.defaultRiskPct" type="number" step="any" min="0" max="100" value="1">`, 'Pre-fills the order ticket; sizing needs a stop')}
+      ${F('Auto-breakeven at R', `<input class="input" name="risk.autoBreakevenR" type="number" step="any" min="0" placeholder="off">`, 'Blank = off; moves the stop to breakeven at that R')}
+      <div data-err class="warn" style="font-size:12px;margin-top:8px"></div>`;
+    const g = n => box.querySelector(`[name="${n}"]`);
+    const showErrors = errs => { box.querySelector('[data-err]').innerHTML = errs ? Object.values(errs).map(esc).join('<br>') : ''; };
+    const renderSyms = () => {
+      box.querySelector('[data-syms]').innerHTML = syms.length
+        ? syms.map((s, i) => `<span class="chip" style="margin:0 6px 6px 0">${esc(s.display)}<button type="button" data-rm="${i}" title="Remove" style="border:0;background:none;cursor:pointer;padding:0 4px;color:var(--muted)">×</button></span>`).join('')
+        : '<div class="muted" style="font-size:12px">No symbols yet</div>';
+    };
+    const refreshCoverage = debounce(async () => {
+      const covs = {};
+      await Promise.all(syms.map(async s => { covs[s.key] = await get('/api/history/coverage?key=' + encodeURIComponent(s.key)).catch(() => null); }));
+      coverages = covs;
+      const range = rangeFromDates(g('range_start').value, g('range_end').value);
+      drawCoverage(box.querySelector('[data-cov]'), syms, coverages, range?.range_start ?? null);
+    }, 250);
+    const syncCurrency = () => { if (!ccyTouched && syms.length) { const c = quoteCurrency(syms[0].ins || syms[0]); if (c) g('currency').value = c; } };
+    const collect = () => {
+      const range = rangeFromDates(g('range_start').value, g('range_end').value) || {};
+      return {
+        name: g('name').value, mode: g('mode').value, currency: g('currency').value.trim().toUpperCase(),
+        starting_balance: g('starting_balance').value,
+        range_start: range.range_start ?? null, range_end: range.range_end ?? null,
+        symbols: syms.map(s => s.key),
+        costs: { spread: g('costs.spread').value, commissionPerLot: g('costs.commissionPerLot').value, commissionPct: g('costs.commissionPct').value },
+        risk: { defaultRiskPct: g('risk.defaultRiskPct').value, autoBreakevenR: g('risk.autoBreakevenR').value },
+        prop_rules: g('mode').value === 'prop'
+          ? { profitTargetPct: g('prop_rules.profitTargetPct').value, maxDailyLossPct: g('prop_rules.maxDailyLossPct').value, maxTotalLossPct: g('prop_rules.maxTotalLossPct').value }
+          : null,
+      };
+    };
+    box.querySelector('[data-a="addsym"]').onclick = async () => {
+      if (syms.length >= MAX_SYMBOLS) return toast(`A session can hold at most ${MAX_SYMBOLS} symbols`, 'warn');
+      const r = await D.symbolSearch('');
+      if (!r) return;
+      if (syms.some(s => s.key === r.key)) return toast('That symbol is already in this session', 'warn');
+      syms.push({ key: r.key, display: r.display || r.symbol || r.key, ins: r });
+      renderSyms(); syncCurrency(); refreshCoverage();
+    };
+    box.querySelector('[data-syms]').onclick = e => { const b = e.target.closest('[data-rm]'); if (!b) return; syms.splice(+b.dataset.rm, 1); renderSyms(); refreshCoverage(); };
+    g('mode').onchange = () => box.querySelector('[data-prop]').classList.toggle('hidden', g('mode').value !== 'prop');
+    g('currency').oninput = () => { ccyTouched = true; };
+    for (const n of ['range_start', 'range_end']) g(n).onchange = () => refreshCoverage();
+    renderSyms(); syncCurrency(); refreshCoverage();
+
+    const v = await modal({
+      title: 'New backtesting session', body: box, wide: true, cls: 'bs-modal',
+      buttons: [{ label: 'Cancel', value: null }, {
+        label: 'Create & open', primary: true, value: 1, validate: async () => {
+          const { ok, errors } = validateSessionForm(collect());
+          if (!ok) { showErrors(errors); return false; }
+          showErrors(null);
+          try { created = await post('/api/replay/sessions', buildSessionBody(collect()).body); }
+          catch (e) { showErrors({ form: e.message }); return false; }
+          return true;
+        },
+      }],
+    });
+    if (!v || !created) return null;
+    toast(`Session "${created.name}" created`, 'ok');
+    app.startSessionReplay(created);
+    return created;
+  };
+
+  /** The session list: Open / Archive / Delete. */
+  D.openBacktestSession = async () => {
+    const box = document.createElement('div');
+    let close = () => { }, list = [];
+    const draw = () => {
+      box.innerHTML = list.length
+        ? `<table class="tbl"><thead><tr><th>Name</th><th>Symbols</th><th>Mode</th><th>Status</th><th>Balance</th><th>Updated</th><th></th></tr></thead><tbody>${list.map(s => `
+          <tr><td style="text-align:left">${esc(s.name)}</td>
+            <td style="text-align:left">${s.symbols.map(k => `<span class="chip" style="margin-right:4px">${esc(k)}</span>`).join('')}</td>
+            <td>${esc(s.mode)}</td><td>${esc(s.status)}</td>
+            <td>${esc(String(s.starting_balance))} ${esc(s.currency)}</td>
+            <td>${esc(fmtDateTime((s.updated_at || 0) / 1000))}</td>
+            <td style="white-space:nowrap"><button class="btn sm primary" data-act="open" data-id="${esc(s.id)}">Open</button>
+              ${s.status === 'ARCHIVED' ? '' : `<button class="btn sm" data-act="archive" data-id="${esc(s.id)}">Archive</button>`}
+              <button class="btn sm danger" data-act="delete" data-id="${esc(s.id)}">Delete</button></td></tr>`).join('')}</tbody></table>`
+        : `<div class="empty">No backtesting sessions yet.<br><button class="btn sm primary" data-act="new" style="margin-top:10px">New backtesting session</button></div>`;
+    };
+    const reload = async () => { list = await get('/api/replay/sessions'); draw(); };
+    try { await reload(); } catch (e) { return toast(e.message, 'error'); }
+    box.onclick = async e => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      const act = b.dataset.act, id = b.dataset.id;
+      if (act === 'new') { close(); return D.backtestSession(); }
+      if (act === 'open') {
+        b.disabled = true;
+        try { const s = await get('/api/replay/sessions/' + id); close(); app.startSessionReplay(s); }
+        catch (err) { b.disabled = false; toast(err.message, 'error'); }
+        return;
+      }
+      if (act === 'archive') {
+        if (!(await confirm('Archive session', 'Archive this session? It stays in the list, marked ARCHIVED.'))) return;
+        try { await api('/api/replay/sessions/' + id, { method: 'PATCH', body: { status: 'ARCHIVED' } }); toast('Session archived', 'ok'); await reload(); }
+        catch (err) { toast(err.message, 'error'); }
+        return;
+      }
+      if (act === 'delete') {
+        if (!(await confirm('Delete session', 'Delete this session and its trades? This cannot be undone.', true))) return;
+        try { await del('/api/replay/sessions/' + id); toast('Session deleted', 'ok'); await reload(); }
+        catch (err) { toast(err.message, 'error'); }
+      }
+    };
+    await modal({ title: 'Open backtesting session', body: box, wide: true, buttons: [{ label: 'Close', value: null }], onOpen: (m, done) => { close = done; } });
   };
 
   return D;

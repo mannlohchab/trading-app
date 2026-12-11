@@ -1,11 +1,19 @@
-// Replay Trading account (pure, client-side; unit-tested in tests/js/replay.test.mjs). A separate virtual account for
+// Replay Trading account (pure, client-side; unit-tested in tests/terminal/replay-account.test.js). A separate virtual account for
 // Bar Replay, never the live paper account. Money is in the instrument's quote currency (INR for Indian markets, USDT
 // for BTCUSDT ...), so no FX. The accounting mirrors server/paper.py:
 //   adds        avg = (avg*|q| + price*|add|) / |q + add|
 //   reduce      realised += (exit - avg) * closed_qty * direction * k        (k = contract multiplier, 1 except MT5)
 //   reversal    a fill larger than the position closes it and opens the remainder at the fill price
-//   charges     per fill via charges.js (same tariff as paper), attributed pro-rata to the closed quantity
+//   charges     per fill via charges.js (same tariff as paper), attributed pro-rata to the closed quantity; a custom
+//               costs {commissionPerLot, commissionPct} tariff replaces charges.js for every fill instead
+//   spread      costs.spread (price units) is charged in _fill: buys fill at price + spread/2, sells at price - spread/2
 //   balance     = starting capital + realised - all charges;  equity = balance + unrealised
+//   sizing      sizeForRisk(balance, riskPct, entry, sl) -> qty floored to the instrument step (lot / lot step)
+//   partials    closePartial(frac, px, t) closes part of the position at market; brackets follow the remainder
+//   breakeven   autoBreakeven {atR}: once price is atR x initial risk in favour, the initial stop moves to the average
+//               entry price once (recorded as a 'breakeven' event)
+//   round trip  qty 0 -> non-zero -> 0 (or reversal) is one trip in this.roundTrips: seq, P&L, initial risk, R,
+//               MAE/MFE (every price update), exit_reason and the closed legs - the replay_trades row, client-side
 // Fills come from the replay price path, second by second (onEntry):
 //   MARKET      the current replay price (no slippage: the replay price is the only price there is)
 //   LIMIT       marketable when placed -> current price; resting -> fills when the path touches the limit: at the limit
@@ -23,6 +31,38 @@ const OPEN_ST = ['OPEN', 'TRIGGERED'];
 const r2 = x => Math.round(x * 100) / 100;
 const dec = s => { const t = String(s); if (t.includes('e-')) return +t.split('e-')[1]; const d = t.split('.')[1]; return d ? d.length : 0; };
 const rt = (p, tick) => tick > 0 ? +(Math.round(p / tick) * tick).toFixed(Math.min(10, dec(tick))) : p;
+
+// ------------------------------------------------------------------ costs & sizing
+const GLOBAL_EXCH = ['BINANCE', 'KRAKEN', 'MT5', 'FX'];
+const DEFAULT_COSTS = { spread: 0, commissionPerLot: 0, commissionPct: 0 };
+const num = v => { const n = +v; return Number.isFinite(n) && n >= 0 ? n : 0; };
+const normCosts = c => ({ spread: num(c?.spread), commissionPerLot: num(c?.commissionPerLot), commissionPct: num(c?.commissionPct) });
+
+/** Quantity step: F&O lot, global fractional step, else 1 share (same rule as paper-math.qtyStep). */
+export function qtyStep(ins) {
+  if (!ins) return 1;
+  if (ins.type === 'FUT' || ins.type === 'OPT') return ins.lot || 1;
+  if (GLOBAL_EXCH.includes(ins.exch)) return ins.step || 0.00001;
+  return 1;
+}
+/** Round a quantity DOWN to the instrument's step (never sizes above the risk budget). */
+export function floorQty(q, ins) {
+  const s = qtyStep(ins); if (!(q > 0)) return 0;
+  const n = Math.floor(q / s + 1e-9) * s;
+  return +n.toFixed(Math.min(10, dec(s)));
+}
+
+/** Risk-based size (pure): qty so that |entry - sl| * qty * k = balance * riskPct / 100, floored down to `step`.
+ *  Returns 0 when the inputs are invalid or the stop sits on the entry (no risk per unit). */
+export function sizeForRisk(balance, riskPct, entry, sl, k = 1, step = 1) {
+  if (![balance, riskPct, entry, sl, k].every(Number.isFinite)) return 0;
+  const risk = balance * riskPct / 100, per = Math.abs(entry - sl) * k;
+  if (!(risk > 0) || !(per > 0)) return 0;
+  const s = Number.isFinite(step) && step > 0 ? step : 1;
+  const q = Math.floor(risk / per / s + 1e-9) * s;
+  const out = +q.toFixed(Math.min(10, dec(s)));
+  return out > 0 ? out : 0;
+}
 
 export function newPos() { return { qty: 0, avg: 0, realized: 0, charges: 0, open_charges: 0, opened: null, fills: 0 }; }
 
@@ -53,17 +93,31 @@ export function applyFill(p, side, qty, price, chg = 0, k = 1, ts = 0) {
 }
 
 export class ReplayBook {
-  constructor({ ins = {}, capital = 1_000_000, ccy = 'INR', product = 'MIS' } = {}) {
-    this.ins = { key: ins.key, display: ins.display, type: ins.type || 'EQ', exch: ins.exch || 'NSE', tick: ins.tick || 0.05, contract: ins.contract };
+  /** costs: {spread (price units), commissionPerLot, commissionPct} - when a commission is set it replaces the
+   *  charges.js tariff on every fill (commissionPerLot * qty + commissionPct/100 * price * qty).
+   *  autoBreakeven: {atR} (or null) - park the initial stop at breakeven once price is atR x initial risk in favour. */
+  constructor({ ins = {}, capital = 1_000_000, ccy = 'INR', product = 'MIS', costs = {}, autoBreakeven = null } = {}) {
+    this.ins = { key: ins.key, display: ins.display, type: ins.type || 'EQ', exch: ins.exch || 'NSE', tick: ins.tick || 0.05, contract: ins.contract, lot: ins.lot, step: ins.step };
     this.product = product; this.ccy = ccy;
     this.k = this.ins.exch === 'MT5' ? (+ins.contract || 1) : 1;
     this.seg = segmentFor(this.ins.type, product, this.ins.exch);
+    this.costs = normCosts(costs);
+    const atR = typeof autoBreakeven === 'number' ? autoBreakeven : autoBreakeven?.atR;
+    this.autoBE = +atR > 0 ? { atR: +atR } : null;
     this.reset(capital);
   }
   reset(capital = this.initial || 1_000_000) {
     this.initial = capital; this.pos = newPos(); this.orders = []; this.fills = []; this.trades = []; this.nextId = 1; this.events = [];
+    this.roundTrips = []; this._trip = null; this._seq = 1; this.be = null;
   }
-  charge(side, qty, px) { return leg(side, qty, px, this.seg, this.k).total; }
+  charge(side, qty, px) {
+    const c = this.costs;
+    if (c.commissionPerLot || c.commissionPct) {                       // session tariff, in place of charges.js
+      const q = Math.abs(qty) || 0;
+      return +(c.commissionPerLot * q + c.commissionPct / 100 * px * q).toFixed(8);
+    }
+    return leg(side, qty, px, this.seg, this.k).total;
+  }
 
   // ------------------------------------------------------------ orders
   /** o: {side, qty, otype: MARKET|LIMIT|SL-M|SL (STOP = SL-M), price?, trigger?, tp?, sl?}. px = current replay price. */
@@ -72,7 +126,7 @@ export class ReplayBook {
     const tick = this.ins.tick;
     const x = { id: this.nextId++, side: o.side, qty: +o.qty, otype: o.otype === 'STOP' ? 'SL-M' : o.otype, price: o.price != null && o.price !== '' ? rt(+o.price, tick) : null,
       trigger: o.trigger != null && o.trigger !== '' ? rt(+o.trigger, tick) : null, tp: o.tp ? rt(+o.tp, tick) : null, sl: o.sl ? rt(+o.sl, tick) : null,
-      parent_id: o.parent_id || null, status: 'OPEN', created: t, updated: t, note: o.note || null };
+      parent_id: o.parent_id || null, status: 'OPEN', created: t, updated: t, note: o.note || null, fill_reason: o.fill_reason || null };
     const err = this._validate(x, px);
     if (err) { x.status = 'REJECTED'; x.reject_reason = err; this.orders.push(x); return x; }
     if (x.otype === 'MARKET') { x.price = x.trigger = null; }
@@ -135,28 +189,51 @@ export class ReplayBook {
     const P = this.pos.qty; if (!P) return null;
     return this.place({ side: P > 0 ? 'SELL' : 'BUY', qty: Math.abs(P), otype: 'MARKET', note: 'close position' }, px, t);
   }
+  /** Close `frac` (0 < frac <= 1) of the open position at market, reduce-only and rounded down to the lot step.
+   *  The OCO brackets keep following the remainder (_sync shrinks them). Returns the fill order, null when flat. */
+  closePartial(frac, px, t) {
+    const P = this.pos.qty; if (!P) return null;
+    const f = +frac;
+    if (!Number.isFinite(f) || f <= 0) return { error: 'Fraction must be greater than 0' };
+    const q = floorQty(Math.abs(P) * Math.min(f, 1), this.ins);
+    if (!(q > 0)) return { error: 'Nothing to close: the quantity rounds down to zero at this instrument step' };
+    return this.place({ side: P > 0 ? 'SELL' : 'BUY', qty: q, otype: 'MARKET', note: 'close partial', fill_reason: q < Math.abs(P) ? 'PARTIAL' : 'MANUAL' }, px, t);
+  }
 
   // ------------------------------------------------------------ fills
   _fill(o, px, t, reason) {
     if (!OPEN_ST.includes(o.status)) return;
     px = rt(px, this.ins.tick);
+    const sp = this.costs.spread;
+    if (sp > 0) px = rt(px + (o.side === 'BUY' ? sp / 2 : -sp / 2), this.ins.tick);   // buys pay half the spread, sells give it back
     let qty = o.qty;
     if (o.parent_id) {                                            // bracket exit: reduce-only
       const P = this.pos.qty, reduces = (P > 0 && o.side === 'SELL') || (P < 0 && o.side === 'BUY');
       if (!reduces) { o.status = 'CANCELLED'; o.note = 'position already closed'; return; }
       qty = Math.min(qty, Math.abs(P));
     }
+    const P0 = this.pos.qty, signed = (o.side === 'BUY' ? 1 : -1) * qty;
+    const reduces = P0 !== 0 && (P0 > 0) !== (signed > 0);
     const chg = this.charge(o.side, qty, px);
     o.status = 'FILLED'; o.fill_price = px; o.qty = qty; o.updated = t; if (reason) o.note = reason;
+    // what the fill was for: the round trip records it as its exit_reason
+    const why = o.parent_id
+      ? (o.otype === 'LIMIT' ? 'TP' : (this.be && this.be.id === o.id && this.be.done ? 'BREAKEVEN' : 'SL'))
+      : !reduces ? null
+        : o.fill_reason || (Math.abs(signed) > Math.abs(P0) ? 'REVERSAL' : Math.abs(signed) < Math.abs(P0) ? 'PARTIAL' : 'MANUAL');
     const segs = applyFill(this.pos, o.side, qty, px, chg, this.k, t);
     const realized = segs.reduce((s, x) => s + x.gross, 0);
     this.trades.push(...segs);
-    const f = { id: o.id, order_id: o.id, side: o.side, qty, price: px, charges: chg, ts: t, realized: segs.length ? realized : null, bracket: !!o.parent_id, otype: o.otype };
+    const f = { id: o.id, order_id: o.id, side: o.side, qty, price: px, charges: chg, ts: t, realized: segs.length ? realized : null, bracket: !!o.parent_id, otype: o.otype, reason: why };
     this.fills.push(f); this.events.push({ event: 'fill', ...f });
+    this._trackTrip(o, P0, segs, why, t);                        // round trip + auto-breakeven arming
     if ((o.sl || o.tp) && !o.parent_id) {                          // bracket exits for an entry with sl / tp
       const exitSide = o.side === 'BUY' ? 'SELL' : 'BUY';
-      for (const [otype, p] of [['SL-M', o.sl], ['LIMIT', o.tp]]) if (p)
-        this.orders.push({ id: this.nextId++, side: exitSide, qty, otype, price: otype === 'LIMIT' ? p : null, trigger: otype === 'SL-M' ? p : null, tp: null, sl: null, parent_id: o.id, status: 'OPEN', created: t, updated: t, note: 'bracket exit' });
+      for (const [otype, p] of [['SL-M', o.sl], ['LIMIT', o.tp]]) if (p) {
+        const kid = { id: this.nextId++, side: exitSide, qty, otype, price: otype === 'LIMIT' ? p : null, trigger: otype === 'SL-M' ? p : null, tp: null, sl: null, parent_id: o.id, status: 'OPEN', created: t, updated: t, note: 'bracket exit' };
+        this.orders.push(kid);
+        if (this.be && this.be.id == null && otype === 'SL-M') this.be.id = kid.id;   // the stop auto-breakeven follows
+      }
     }
     if (!o.parent_id) this._lastEntryId = o.id;
     if (o.parent_id) for (const s of this.orders) if (s.parent_id === o.parent_id && s.id !== o.id && OPEN_ST.includes(s.status)) { s.status = 'CANCELLED'; s.note = 'OCO sibling filled'; }
@@ -171,6 +248,65 @@ export class ReplayBook {
       else if (k.qty > Math.abs(P)) k.qty = Math.abs(P);
     }
   }
+  /** Round-trip grouping + auto-breakeven arming, run for every fill. A trip runs from the fill that takes the
+   *  position off zero to the fill that flattens it (or reverses it). */
+  _trackTrip(o, P0, segs, why, t) {
+    const P1 = this.pos.qty;
+    if (this._trip && P0 === 0) this._trip = null;                 // inconsistent save: flat position, trip still open
+    const reversed = P0 !== 0 && P1 !== 0 && (P0 > 0) !== (P1 > 0);
+    if (!this._trip && P0 === 0 && P1 !== 0) this._openTrip(o, t, P1);
+    if (this._trip && segs.length) this._accrueTrip(segs, why, t);
+    if (this._trip && (P1 === 0 || reversed)) this._closeTrip(why, t);
+    if (reversed) this._openTrip(o, t, P1);                        // the overshoot opens a fresh trip at the fill price
+    if (this._trip) {
+      if (Math.abs(P1) > this._trip.qty) this._trip.qty = Math.abs(P1);
+      if (P1 !== 0 && (P0 === 0 || (P0 > 0) === (P1 > 0))) this._trip.entry_price = this.pos.avg;
+    }
+    if (P1 === 0) this.be = null;                                  // auto-breakeven only follows a live position
+    else if (P0 === 0 || reversed) this.be = !o.parent_id && o.sl ? { id: null, dist: Math.abs(this.pos.avg - o.sl), done: false } : null;
+    else if (!o.parent_id && o.sl && !this.be) this.be = { id: null, dist: Math.abs(this.pos.avg - o.sl), done: false };
+  }
+  /** seq: this.seqAlloc (set by a SessionAccount) numbers trips across all of a session's books. */
+  _openTrip(o, t, qty) {
+    const dist = o.sl ? Math.abs(this.pos.avg - o.sl) : null;      // initial risk: |entry - first SL| * qty * k
+    this._trip = {
+      seq: this.seqAlloc ? this.seqAlloc() : this._seq++, symbol_key: this.ins.key, side: qty > 0 ? 'LONG' : 'SHORT',
+      qty: Math.abs(qty), entry_price: this.pos.avg, exit_price: null,
+      entry_time: this.pos.opened != null ? this.pos.opened : t, exit_time: null,
+      gross: 0, charges: 0, net: 0,
+      initial_risk: dist != null ? dist * Math.abs(qty) * this.k : null, r_multiple: null,
+      mae: 0, mfe: 0, exit_reason: null, legs: [], _xs: 0, _xq: 0,
+    };
+  }
+  _accrueTrip(segs, why, t) {
+    const tr = this._trip;
+    for (const s of segs) { tr.legs.push(s); tr.gross += s.gross; tr.charges += s.charges; tr.net += s.net; tr._xs += s.exit * s.qty; tr._xq += s.qty; }
+    tr.exit_price = tr._xq ? tr._xs / tr._xq : null;                // qty-weighted average of the exits
+    tr.exit_time = t;
+    if (why) tr.exit_reason = why;
+  }
+  _closeTrip(why, t) {
+    const tr = this._trip; if (!tr) return;
+    tr.exit_time = t; if (why) tr.exit_reason = why;
+    tr.r_multiple = tr.initial_risk ? tr.net / tr.initial_risk : null;
+    delete tr._xs; delete tr._xq;
+    this.roundTrips.push(tr); this._trip = null;
+  }
+  /** autoBreakeven: once the price has moved atR x initial risk in favour, park the initial stop at the average
+   *  entry price - once. Runs after the stop checks in _check, so a stop this bar already touched still fills first. */
+  _breakeven(e) {
+    const be = this.be;
+    if (!this.autoBE || !be || be.done || be.id == null || !this.pos.qty) return;
+    const o = this.orders.find(x => x.id === be.id && OPEN_ST.includes(x.status));
+    if (!o) return;
+    const long = this.pos.qty > 0, avg = this.pos.avg;
+    const hit = long ? e.h >= avg + this.autoBE.atR * be.dist : e.l <= avg - this.autoBE.atR * be.dist;
+    if (!hit) return;
+    const p = rt(avg, this.ins.tick);
+    o.trigger = p; o.updated = e.t; o.note = 'breakeven';
+    be.done = true;
+    this.events.push({ event: 'breakeven', side: long ? 'SELL' : 'BUY', qty: Math.abs(this.pos.qty), price: p, t: e.t, atR: this.autoBE.atR, order_id: o.id, bracket: true, otype: 'SL-M', note: 'breakeven' });
+  }
   /** One replay update entry {t, o, h, l, c}: check every working order against it. Returns the fills it made. */
   onEntry(e) { const n = this.fills.length; this._check(e); return this.fills.slice(n); }
   _check(e) {
@@ -178,6 +314,11 @@ export class ReplayBook {
     // e.g. overnight) is a gap: the order fills at the first price after it, like an exchange opening auction.
     const prev = this.lastT != null && e.t - this.lastT > 60 ? null : this.last;
     this.last = e.c; this.lastT = e.t;
+    if (this._trip && this.pos.qty) {                              // MAE / MFE of the open trip, on every price update
+      const u1 = this.unrealized(e.l), u2 = this.unrealized(e.h);
+      this._trip.mae = Math.min(this._trip.mae, u1, u2);
+      this._trip.mfe = Math.max(this._trip.mfe, u1, u2);
+    }
     const rows = this.working().slice().sort((a, b) => a.id - b.id);
     for (const o of rows) {
       if (!OPEN_ST.includes(o.status)) continue;                 // cancelled by an OCO fill earlier in this loop
@@ -199,15 +340,34 @@ export class ReplayBook {
         }
       }
     }
+    this._breakeven(e);                                            // after the stops: an untouched original stop wins
   }
 
   // ------------------------------------------------------------ figures
   unrealized(px) { const p = this.pos; return p.qty && px != null ? (px - p.avg) * p.qty * this.k : 0; }
+  /** Risk-based size for this instrument: qty so that |entry - sl| * qty * k = balance * riskPct / 100, floored
+   *  down to the lot step. 0 when the inputs are invalid or sl sits on the entry. */
+  sizeForRisk(balance, riskPct, entry, sl) { return sizeForRisk(balance, riskPct, entry, sl, this.k, qtyStep(this.ins)); }
   summary(px) {
     const realized = this.pos.realized, charges = this.pos.charges, unrealized = this.unrealized(px);
     const balance = this.initial + realized - charges;
     return { initial: this.initial, balance: r2(balance), equity: r2(balance + unrealized), realized: r2(realized), unrealized: r2(unrealized), charges: r2(charges), net: r2(realized - charges) };
   }
-  toJSON() { return { initial: this.initial, product: this.product, ccy: this.ccy, pos: this.pos, orders: this.orders, fills: this.fills, trades: this.trades, nextId: this.nextId, lastEntry: this._lastEntryId || null }; }
-  load(j) { if (!j) return this; this.initial = j.initial; this.pos = { ...newPos(), ...j.pos }; this.orders = j.orders || []; this.fills = j.fills || []; this.trades = j.trades || []; this.nextId = j.nextId || 1; this._lastEntryId = j.lastEntry; return this; }
+  toJSON() {
+    return { initial: this.initial, product: this.product, ccy: this.ccy, pos: this.pos, orders: this.orders, fills: this.fills, trades: this.trades, nextId: this.nextId, lastEntry: this._lastEntryId || null,
+      costs: { ...this.costs }, autoBE: this.autoBE ? { ...this.autoBE } : null, be: this.be ? { ...this.be } : null,
+      roundTrips: this.roundTrips, openTrip: this._trip, nextSeq: this._seq };
+  }
+  load(j) {
+    if (!j) return this;
+    this.initial = j.initial; this.pos = { ...newPos(), ...j.pos }; this.orders = j.orders || []; this.fills = j.fills || []; this.trades = j.trades || [];
+    this.nextId = j.nextId || 1; this._lastEntryId = j.lastEntry;
+    this.costs = normCosts(j.costs);                                // old saves: zero costs -> charges.js as before
+    const atR = typeof j.autoBE === 'number' ? j.autoBE : j.autoBE?.atR;
+    this.autoBE = +atR > 0 ? { atR: +atR } : null;
+    this.be = j.be || null;
+    this.roundTrips = j.roundTrips || []; this._trip = j.openTrip || null;
+    this._seq = j.nextSeq || this.roundTrips.length + 1;
+    return this;
+  }
 }

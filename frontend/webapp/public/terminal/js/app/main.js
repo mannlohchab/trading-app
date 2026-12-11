@@ -141,7 +141,7 @@ class App extends Emitter {
     ({
       symbol: async () => { const i = await D.symbolSearch(); if (i) this.openSymbol(i); },
       addsym: () => D.compare(c), interval: () => D.interval(c, anchor), type: () => D.chartType(c, anchor), indicators: () => D.indicators(c),
-      templates: () => this.templatesMenu(anchor), alert: () => D.alert(c), replay: () => this.toggleReplay(),
+      templates: () => this.templatesMenu(anchor), alert: () => D.alert(c), replay: () => this.toggleReplay(anchor),
       undo: () => this.doUndo(), redo: () => this.doRedo(), layout: () => this.layoutMenu(anchor), save: () => this.workspaceMenu(anchor),
       palette: () => D.palette(), trade: () => this.openRight('trade'),
       snap: () => this.snapshot(anchor), theme: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark'), settings: () => D.chartSettings(c),
@@ -620,6 +620,7 @@ class App extends Emitter {
     this.emit('paper', m);
   }
   fillNotice(o) {
+    if (o?.breakeven || o?.event === 'breakeven') return toast('Stop moved to breakeven', 'ok', 4000);   // replay auto-breakeven, not a fill
     const what = o.note === 'MIS auto square-off' ? ' (MIS auto square-off)' : o.bracket ? (o.otype === 'LIMIT' ? ' (take profit)' : ' (stop loss)') : '';
     toast(`Order filled: ${o.side === 'BUY' ? 'Buy' : 'Sell'} ${fmtQty(o.qty)} ${o.symbol} @ ${fmtPrice(o.fill_price, o.fill_price < 10 ? 4 : 2)}${what}`, 'ok', 5000);
     try {                                                                          // short two-tone chime, like TradingView
@@ -660,12 +661,38 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- replay (web/js/app/replay.js)
-  toggleReplay() {
+  /** Toolbar button / command palette entry: exits a running replay, otherwise offers the replay menu. */
+  toggleReplay(anchor) {
     if (this.replay) return this.replay.exit();
+    const el = anchor || document.querySelector('#topbar [data-a="replay"]') || document.body;
+    menu(el, [
+      { label: 'Quick replay', icon: 'replay', action: () => this.quickReplay() },
+      { sep: 1 },
+      { label: 'New backtesting session…', icon: 'trade', action: () => this.dialogs.backtestSession() },
+      { label: 'Open backtesting session…', icon: 'watchlist', action: () => this.dialogs.openBacktestSession() },
+    ]);
+  }
+  /** Bar replay: pick a bar on the chart, then replay from there (unchanged Quick replay). */
+  quickReplay() {
     const c = this.activeCell; if (!c?.chart.raw.time.length || !c.ins) return;
     this.replay = new Replay(this, c);
     toast('Bar replay: click a bar on the chart to start from there', 'info');
     this.renderTop();
+  }
+  /** Open a backtesting session (Phase 1): first symbol on the active chart, clock from the session. */
+  async startSessionReplay(session) {
+    if (!session?.id) return;
+    if (this.replay) this.replay.destroy();
+    const c = this.activeCell; if (!c) return;
+    const key = session.symbols?.[0];
+    if (key && c.ins?.key !== key) {
+      try { await this._applySymbol(c, key, c.tf); } catch (_) { /* _applySymbol already toasted */ }
+      if (c.ins?.key !== key) return toast(`Could not load ${key} for this session`, 'error');
+    }
+    if (!c.chart.raw.time.length) return toast('No history is available for this session\'s symbol', 'warn');
+    this.replay = new Replay(this, c, session);
+    this.renderTop();
+    await this.replay.startSession();
   }
   stopReplay() { this.replay?.destroy(); }
 
@@ -807,6 +834,7 @@ class App extends Emitter {
       if (k === 'Delete' || k === 'Backspace') { if (c.drawings.selected()) { this.history(c); c.drawings.deleteSelected(); } return; }
       if (this.replay && (k === ' ' || (e.shiftKey && k === 'ArrowDown'))) { e.preventDefault(); return this.replay.togglePlay(); }
       if (this.replay && e.shiftKey && k === 'ArrowRight') { e.preventDefault(); return this.replay.stepForward(); }
+      if (this.replay?.session && e.shiftKey && k === 'ArrowLeft') { e.preventDefault(); return this.replay.rewindBar(); }
       if (k === 'ArrowLeft' || k === 'ArrowRight') { c.chart.view.end += (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1); c.chart._userView?.(); c.chart.invalidate(); return; }
       if (k === 'ArrowUp' || k === 'ArrowDown') { c.chart.view.spacing = util.clamp(c.chart.view.spacing * (k === 'ArrowUp' ? 1.15 : 0.87), 0.5, 80); c.chart.invalidate(); e.preventDefault(); return; }
       if (k === '/') { e.preventDefault(); return this.dialogs.indicators(c); }
