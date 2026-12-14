@@ -223,7 +223,8 @@ export const config = {
         ? { apiKey: env.CRYPTOPANIC_API_KEY.trim(), intervalMinutes: Number(env.NEWS_CRYPTOPANIC_INTERVAL_MINUTES ?? 60), baseUrl: env.CRYPTOPANIC_API_URL?.trim() || undefined }
         : undefined,
       // Free plans: Alpha Vantage 25 requests/day (shared with the earnings calendar), Marketaux 100/day.
-      alphaVantage: env.ALPHAVANTAGE_API_KEY?.trim() ? { apiKey: env.ALPHAVANTAGE_API_KEY.trim(), intervalMinutes: Number(env.NEWS_ALPHAVANTAGE_INTERVAL_MINUTES ?? 120) } : undefined,
+      // NEWS_SENTIMENT is a premium endpoint on Alpha Vantage's free key, so news from it is opt-in; earnings still work.
+      alphaVantage: env.ALPHAVANTAGE_API_KEY?.trim() && env.NEWS_ALPHAVANTAGE_ENABLED === 'true' ? { apiKey: env.ALPHAVANTAGE_API_KEY.trim(), intervalMinutes: Number(env.NEWS_ALPHAVANTAGE_INTERVAL_MINUTES ?? 120) } : undefined,
       marketaux: env.MARKETAUX_API_KEY?.trim() ? { apiKey: env.MARKETAUX_API_KEY.trim(), intervalMinutes: Number(env.NEWS_MARKETAUX_INTERVAL_MINUTES ?? 30) } : undefined,
     },
   },
