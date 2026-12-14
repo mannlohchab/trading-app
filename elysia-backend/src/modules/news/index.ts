@@ -9,6 +9,8 @@ import { newsPollJobHandler } from './application/news-poll.job';
 import { NewsQueryService } from './application/news-query.service';
 import type { Clock, Log, NewsSource } from './application/ports';
 import { newsRoutes } from './http/news.routes';
+import { AlphaVantageNewsSource } from './infrastructure/alphavantage.source';
+import { MarketauxSource } from './infrastructure/marketaux.source';
 import { CryptocurrencyCvSource } from './infrastructure/cryptocurrency-cv.source';
 import { CryptoPanicSource } from './infrastructure/cryptopanic.source';
 import { DrizzleNewsRepository } from './infrastructure/drizzle-news.repository';
@@ -34,6 +36,8 @@ export type NewsSourcesConfig = {
   rss: { enabled: boolean; intervalMinutes: number };
   cryptocurrencyCv: { enabled: boolean; intervalMinutes: number; topics: string[] };
   cryptoPanic?: { apiKey: string; intervalMinutes: number; baseUrl?: string };
+  alphaVantage?: { apiKey: string; intervalMinutes: number };
+  marketaux?: { apiKey: string; intervalMinutes: number };
 };
 
 /** The real sources from configuration. CryptoPanic is only added when an API key is set. */
@@ -44,6 +48,12 @@ export function newsSourcesFromConfig(config: NewsSourcesConfig, options: FetchO
   }
   if (config.cryptoPanic) {
     sources.push(new CryptoPanicSource({ apiKey: config.cryptoPanic.apiKey, baseUrl: config.cryptoPanic.baseUrl, intervalMs: config.cryptoPanic.intervalMinutes * MINUTE }, options));
+  }
+  if (config.alphaVantage) {
+    sources.push(new AlphaVantageNewsSource({ apiKey: config.alphaVantage.apiKey, intervalMs: config.alphaVantage.intervalMinutes * MINUTE }, options));
+  }
+  if (config.marketaux) {
+    sources.push(new MarketauxSource({ apiKey: config.marketaux.apiKey, intervalMs: config.marketaux.intervalMinutes * MINUTE }, options));
   }
   if (config.rss.enabled) {
     for (const feed of DEFAULT_RSS_FEEDS) sources.push(new RssNewsSource({ ...feed, intervalMs: config.rss.intervalMinutes * MINUTE }, options));

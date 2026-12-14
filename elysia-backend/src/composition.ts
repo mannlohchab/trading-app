@@ -36,7 +36,7 @@ export function composeModules() {
     clientIp: clientIpResolver(config.http.trustedProxyIpHeader),
   });
   const profiles = createProfilesModule({ db, requireActiveUser: identity.requireActiveUser });
-  const calendar = createCalendarModule({ db, requireActiveUser: identity.requireActiveUser });
+  const calendar = createCalendarModule({ db, requireActiveUser: identity.requireActiveUser, earnings: { apiKey: config.dataProviders.alphaVantage?.apiKey } });
   const market = createMarketModule({
     db,
     requireActiveUser: identity.requireActiveUser,

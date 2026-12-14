@@ -202,6 +202,11 @@ export const config = {
       jobConcurrency: Number(env.BACKGROUND_JOBS_CONCURRENCY ?? 1),
     };
   })(),
+  /** Earnings calendar and news data providers; each is undefined when its key is not set. */
+  dataProviders: {
+    alphaVantage: env.ALPHAVANTAGE_API_KEY?.trim() ? { apiKey: env.ALPHAVANTAGE_API_KEY.trim() } : undefined,
+    marketaux: env.MARKETAUX_API_KEY?.trim() ? { apiKey: env.MARKETAUX_API_KEY.trim() } : undefined,
+  },
   news: {
     /** Delete stored articles older than this. */
     retentionDays: Number(env.NEWS_RETENTION_DAYS ?? 30),
@@ -217,6 +222,9 @@ export const config = {
       cryptoPanic: env.CRYPTOPANIC_API_KEY?.trim()
         ? { apiKey: env.CRYPTOPANIC_API_KEY.trim(), intervalMinutes: Number(env.NEWS_CRYPTOPANIC_INTERVAL_MINUTES ?? 60), baseUrl: env.CRYPTOPANIC_API_URL?.trim() || undefined }
         : undefined,
+      // Free plans: Alpha Vantage 25 requests/day (shared with the earnings calendar), Marketaux 100/day.
+      alphaVantage: env.ALPHAVANTAGE_API_KEY?.trim() ? { apiKey: env.ALPHAVANTAGE_API_KEY.trim(), intervalMinutes: Number(env.NEWS_ALPHAVANTAGE_INTERVAL_MINUTES ?? 120) } : undefined,
+      marketaux: env.MARKETAUX_API_KEY?.trim() ? { apiKey: env.MARKETAUX_API_KEY.trim(), intervalMinutes: Number(env.NEWS_MARKETAUX_INTERVAL_MINUTES ?? 30) } : undefined,
     },
   },
   market: {
