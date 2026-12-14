@@ -75,6 +75,7 @@ export class DrizzleNewsRepository implements NewsRepository {
     // Raw SQL bypasses column mapping, and postgres.js rejects Date parameters: pass ISO strings.
     if (query.before) conditions.push(sql`(${A.publishedAt}, ${A.id}) < (${query.before.publishedAt.toISOString()}::timestamptz, ${query.before.id}::uuid)`);
     if (query.asset) conditions.push(sql`${A.assets} @> ARRAY[${query.asset}]::text[]`);
+    if (query.assets?.length) conditions.push(sql`${A.assets} && ARRAY[${sql.join(query.assets.map(a => sql`${a}`), sql`, `)}]::text[]`);
     if (query.publisherKey) conditions.push(eq(A.publisherKey, query.publisherKey));
     if (query.search) conditions.push(sql`${A.search} @@ websearch_to_tsquery('english', ${query.search})`);
     if (query.breakingSince) conditions.push(gte(A.breakingAt, query.breakingSince));

@@ -33,6 +33,8 @@ export type ArticleQuery = {
   /** Keyset cursor: articles strictly older than this (published_at, id). */
   before?: { publishedAt: Date; id: string };
   asset?: string;
+  /** Matches articles tagged with ANY of these codes. */
+  assets?: string[];
   publisherKey?: string;
   /** Full-text search over title and summary. */
   search?: string;

@@ -4,7 +4,7 @@ import { humanizeApiError, useAuth } from "../../lib/auth";
 import { useChats } from "../../lib/ai/conversations";
 import type { Conversation } from "../../lib/ai/api";
 import { useTheme } from "../../lib/theme";
-import { CloseIcon, LogoutIcon, MoonIcon, MoreIcon, PlusIcon, ResultsIcon, SearchIcon, SidebarIcon, SunIcon, TerminalIcon, UserIcon } from "./icons";
+import { CalendarIcon, CloseIcon, LogoutIcon, MoonIcon, MoreIcon, PlusIcon, ResultsIcon, SearchIcon, SidebarIcon, SunIcon, TerminalIcon, UserIcon } from "./icons";
 
 const navItem =
   "flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-control text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium";
@@ -49,6 +49,10 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
         <NavLink to="/backtests" onClick={onNavigate} title="Backtest results" className={navItem}>
           <ResultsIcon className="shrink-0 text-ex-muted" />
           {label("Backtest results")}
+        </NavLink>
+        <NavLink to="/calendar" onClick={onNavigate} title="Calendar" className={navItem}>
+          <CalendarIcon className="shrink-0 text-ex-muted" />
+          {label("Calendar")}
         </NavLink>
       </nav>
 

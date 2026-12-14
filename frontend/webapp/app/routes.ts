@@ -12,5 +12,6 @@ export default [
     route("c/:id", "routes/chat.tsx"),
     route("backtests", "routes/backtests.tsx"),
     route("backtests/:id", "routes/backtest-detail.tsx"),
+    route("calendar", "routes/calendar.tsx"),
   ]),
 ] satisfies RouteConfig;

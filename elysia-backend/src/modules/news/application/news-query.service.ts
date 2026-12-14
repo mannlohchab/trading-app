@@ -51,13 +51,14 @@ export class NewsQueryService {
   constructor(private readonly deps: { repository: NewsRepository; sources: NewsSource[]; clock: Clock }) {}
 
   /** Newest first. Filters combine: coin (e.g. "BTC"), publisher key (e.g. "coindesk") and search text. */
-  async list(input: { limit?: number; cursor?: string; asset?: string; publisher?: string; q?: string }): Promise<ArticlePage> {
+  async list(input: { limit?: number; cursor?: string; asset?: string; assets?: string[]; publisher?: string; q?: string }): Promise<ArticlePage> {
     const limit = Math.min(input.limit ?? PAGE.default, PAGE.max);
     const search = input.q?.trim();
     const rows = await this.deps.repository.list({
       limit: limit + 1,
       before: input.cursor ? decodeCursor(input.cursor) : undefined,
       asset: input.asset?.trim().toUpperCase() || undefined,
+      assets: input.assets?.length ? [...new Set(input.assets.map(a => a.trim().toUpperCase()))].slice(0, 8) : undefined,
       publisherKey: input.publisher?.trim().toLowerCase() || undefined,
       search: search || undefined,
     });

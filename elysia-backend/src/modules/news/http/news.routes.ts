@@ -10,6 +10,8 @@ const listQuery = z.object({
   cursor: z.string().max(200).optional(),
   /** Coin code, e.g. BTC. */
   asset: z.string().regex(/^[A-Za-z0-9]{2,10}$/, 'Use a coin code such as BTC.').optional(),
+  /** Comma-separated codes; matches any, e.g. EUR,USD,EURUSD. */
+  assets: z.string().regex(/^[A-Za-z0-9]{2,10}(,[A-Za-z0-9]{2,10}){0,7}$/, 'Use up to 8 comma-separated codes.').optional(),
   publisher: z.string().regex(/^[A-Za-z0-9]{1,50}$/, 'Use a publisher key such as coindesk.').optional(),
   q: z.string().trim().min(2).max(100).optional(),
 });
@@ -36,7 +38,8 @@ export function newsRoutes(deps: { service: NewsQueryService; requireActiveUser:
     const q = parse(listQuery, c.query);
     if ('fields' in q) return validationError(q.fields);
     c.set.headers['Cache-Control'] = 'private, max-age=30';
-    return await service.list(q.data);
+    const { assets, ...rest } = q.data;
+    return await service.list({ ...rest, assets: assets?.split(',') });
   }, { parse: 'none' });
 
   routes.get('/breaking', async c => {

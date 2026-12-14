@@ -1,5 +1,5 @@
 import { CALENDAR_SOURCE, CALENDAR_SOURCE_URL, CalendarUnavailableError, normalizeWeek, type CalendarEvent, type CalendarFeed } from '../domain/calendar';
-import type { EconomicEventRepository, EconomicEventUpsert } from './ports';
+import type { EconomicEventFilter, EconomicEventRepository, EconomicEventUpsert } from './ports';
 
 export type CalendarRequest = (url: string, init?: RequestInit) => Promise<Response>;
 export type CalendarOptions = { request?: CalendarRequest; now?: () => number; events?: EconomicEventRepository };
@@ -23,6 +23,20 @@ export function toStoredEvent(item: CalendarEvent): EconomicEventUpsert | null {
   };
 }
 
+export type StoredEventView = {
+  id: string; time: string; /** True when only the day is known (holidays, estimates): no clock time. */ allDay: boolean;
+  currency: string; event: string; impact: string | null; actual: string | null; forecast: string | null; previous: string | null;
+};
+
+const viewOf = (e: { eventTime: number; currency: string; title: string; impact: string | null; actual: string | null; forecast: string | null; previous: string | null; source: string }): StoredEventView => ({
+  id: JSON.stringify([e.source, e.eventTime, e.currency, e.title]), time: new Date(e.eventTime).toISOString(),
+  allDay: e.impact === 'holiday' || e.eventTime % DAY === 0, currency: e.currency, event: e.title, impact: e.impact,
+  actual: e.actual, forecast: e.forecast, previous: e.previous,
+});
+
+const matches = (e: StoredEventView, f: EconomicEventFilter) =>
+  (!f.currencies?.length || f.currencies.includes(e.currency)) && (!f.impact?.length || (e.impact !== null && (f.impact as string[]).includes(e.impact)));
+
 /** One shared weekly fetch per API process. User filters never multiply upstream requests. */
 export class CalendarService {
   private readonly now: () => number;
@@ -44,6 +58,19 @@ export class CalendarService {
     if (this.now() < this.retryAt) return this.staleOrThrow();
     this.pending = this.load().finally(() => { this.pending = undefined; });
     return this.pending;
+  }
+
+  /** Events between two instants from the store, filling it from the weekly feed first. Without a store, this week's feed. */
+  async range(filter: EconomicEventFilter): Promise<{ items: StoredEventView[]; stale: boolean }> {
+    let stale = false;
+    try { stale = (await this.getWeek()).stale; } catch { stale = true; }
+    if (!this.events) {
+      const items = (this.saved?.feed.items ?? []).map(toStoredEvent).filter((e): e is EconomicEventUpsert => e !== null)
+        .filter(e => e.eventTime >= filter.from && e.eventTime <= filter.to);
+      return { items: items.map(viewOf).filter(e => matches(e, filter)), stale };
+    }
+    const rows = await this.events.query(filter);
+    return { items: rows.map(viewOf), stale };
   }
 
   private staleOrThrow(): CalendarFeed {

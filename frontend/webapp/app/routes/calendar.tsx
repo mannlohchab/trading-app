@@ -1,0 +1,220 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Route } from "./+types/calendar";
+import { humanizeApiError } from "../lib/auth";
+import { addDays, istDay, istTime, listEarnings, listEvents, weekStart, type EarningsItem, type EconomicEvent, type Impact } from "../lib/calendar/api";
+
+export function meta({}: Route.MetaArgs) {
+  return [{ title: "Calendar — TradingGurukul" }];
+}
+
+const IMPACTS: { id: Impact; label: string; dot: string }[] = [
+  { id: "high", label: "High", dot: "bg-ex-down" },
+  { id: "medium", label: "Medium", dot: "bg-amber-500" },
+  { id: "low", label: "Low", dot: "bg-yellow-400" },
+];
+const dot = (impact: Impact | null) => IMPACTS.find((i) => i.id === impact)?.dot ?? "bg-ex-muted";
+const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
+const chip = (on: boolean) =>
+  `h-8 rounded-full border px-3 text-body ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
+
+export default function CalendarPage() {
+  const today = istDay(Date.now());
+  const [tab, setTab] = useState<"economic" | "earnings">("economic");
+  const [week, setWeek] = useState(weekStart(today));
+  const [selected, setSelected] = useState(today);
+  const [events, setEvents] = useState<EconomicEvent[] | null>(null);
+  const [earnings, setEarnings] = useState<EarningsItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [impacts, setImpacts] = useState<Set<Impact>>(new Set(["high", "medium", "low"]));
+  const [currency, setCurrency] = useState<string>("");
+  const [symbol, setSymbol] = useState("");
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
+
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    setEvents(null);
+    // Pad the UTC range by a day each side so IST evenings and early mornings are not cut off.
+    listEvents(addDays(week, -1), addDays(week, 7))
+      .then((r) => live && (setEvents(r.items), setStale(r.stale)))
+      .catch((e) => live && setError(humanizeApiError(e)));
+    return () => {
+      live = false;
+    };
+  }, [week]);
+
+  useEffect(() => {
+    if (tab !== "earnings") return;
+    let live = true;
+    const id = setTimeout(() => {
+      setError(null);
+      listEarnings(symbol.trim() || undefined)
+        .then((r) => live && (setEarnings(r.items), setStale(r.stale)))
+        .catch((e) => live && setError(humanizeApiError(e)));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+  }, [tab, symbol]);
+
+  const inWeek = useMemo(() => (events ?? []).map((e) => ({ ...e, day: istDay(Date.parse(e.time)) })).filter((e) => days.includes(e.day)), [events, days]);
+  const currencies = useMemo(() => [...new Set(inWeek.map((e) => e.currency))].sort(), [inWeek]);
+  const visible = useMemo(
+    () => inWeek.filter((e) => (e.impact === "holiday" || (e.impact && impacts.has(e.impact)) || e.impact === null) && (!currency || e.currency === currency)),
+    [inWeek, impacts, currency],
+  );
+  const byDay = (day: string) => visible.filter((e) => e.day === day);
+  const dayEvents = byDay(selected).sort((a, b) => (a.allDay === b.allDay ? a.time.localeCompare(b.time) : a.allDay ? -1 : 1));
+  const dayEarnings = (earnings ?? []).filter((e) => e.reportDate === selected);
+  const toggle = (i: Impact) =>
+    setImpacts((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+  const go = (nextWeek: string, pick?: string) => {
+    setWeek(nextWeek);
+    setSelected(pick ?? nextWeek);
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-5xl px-5 py-6 md:px-2">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[26px] font-semibold tracking-tight text-ex-text">Calendar</h1>
+          <p className="mt-1 text-body text-ex-muted">Economic releases and company earnings, day by day. Times are in IST.</p>
+        </div>
+        <div className="flex gap-2" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "economic"} onClick={() => setTab("economic")} className={chip(tab === "economic")}>
+            Economic events
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "earnings"} onClick={() => setTab("earnings")} className={chip(tab === "earnings")}>
+            Earnings
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => go(addDays(week, -7))} aria-label="Previous week" className="h-8 w-8 rounded-full border border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2">
+            ‹
+          </button>
+          <button type="button" onClick={() => go(weekStart(today), today)} className={chip(false)}>
+            Today
+          </button>
+          <button type="button" onClick={() => go(addDays(week, 7))} aria-label="Next week" className="h-8 w-8 rounded-full border border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2">
+            ›
+          </button>
+        </div>
+        <div className="text-control font-medium text-ex-text">
+          {fmt(week, { day: "numeric", month: "short" })} – {fmt(addDays(week, 6), { day: "numeric", month: "short", year: "numeric" })}
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-7 gap-2">
+        {days.map((d) => {
+          const list = tab === "economic" ? byDay(d) : (earnings ?? []).filter((e) => e.reportDate === d);
+          const high = tab === "economic" && list.some((e) => (e as EconomicEvent).impact === "high");
+          const on = d === selected;
+          return (
+            <button
+              key={d}
+              type="button"
+              onClick={() => setSelected(d)}
+              aria-pressed={on}
+              className={`flex flex-col items-center rounded-2xl border px-1 py-2.5 ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"} ${d === today && !on ? "ring-1 ring-ex-accent" : ""}`}
+            >
+              <span className={`text-micro uppercase tracking-wide ${on ? "text-white/80" : "text-ex-muted"}`}>{fmt(d, { weekday: "short" })}</span>
+              <span className="text-[20px] font-semibold leading-tight">{fmt(d, { day: "numeric" })}</span>
+              <span className={`mt-0.5 flex items-center gap-1 text-micro ${on ? "text-white/80" : "text-ex-muted"}`}>
+                {high && <span className="size-1.5 rounded-full bg-ex-down" />}
+                {list.length ? `${list.length} event${list.length === 1 ? "" : "s"}` : "—"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {tab === "economic" ? (
+          <>
+            {IMPACTS.map((i) => (
+              <button key={i.id} type="button" aria-pressed={impacts.has(i.id)} onClick={() => toggle(i.id)} className={`${chip(impacts.has(i.id))} flex items-center gap-1.5`}>
+                <span className={`size-2 rounded-full ${i.dot}`} />
+                {i.label}
+              </button>
+            ))}
+            <select value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency" className="h-8 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none focus:border-ex-accent">
+              <option value="">All currencies</option>
+              {currencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : (
+          <input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Filter by symbol, e.g. AAPL" aria-label="Symbol" maxLength={20} className="h-8 w-64 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent" />
+        )}
+      </div>
+
+      <h2 className="mt-5 text-control font-semibold text-ex-text">
+        {fmt(selected, { weekday: "long", day: "numeric", month: "long" })}
+        {selected === today && <span className="ml-2 rounded-full bg-ex-accent px-2 py-0.5 text-micro font-medium text-white">Today</span>}
+      </h2>
+
+      <div className="mt-2">
+        {error && (
+          <p role="alert" className="text-body text-ex-down">
+            {error}
+          </p>
+        )}
+        {!error && ((tab === "economic" && !events) || (tab === "earnings" && !earnings)) && <p className="text-body text-ex-muted">Loading…</p>}
+
+        {tab === "economic" && events && !error && (
+          <div className="overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
+            {!dayEvents.length && <p className="p-6 text-center text-body text-ex-muted">No events on this day for the current filters.</p>}
+            {dayEvents.map((e) => (
+              <div key={e.id} className="grid grid-cols-[56px_44px_1fr] items-start gap-3 border-t border-ex-border px-4 py-3 first:border-t-0 md:grid-cols-[64px_52px_1fr_auto]">
+                <span className="text-body tabular-nums text-ex-muted">{e.allDay ? "All day" : istTime(e.time)}</span>
+                <span className="flex items-center gap-1.5 text-body font-semibold text-ex-text">
+                  <span className={`size-2 rounded-full ${dot(e.impact)}`} title={`${e.impact ?? "unrated"} impact`} />
+                  {e.currency}
+                </span>
+                <span className={`text-body text-ex-text ${e.impact === "holiday" ? "italic" : ""}`}>{e.event}</span>
+                <span className="col-span-3 flex gap-4 text-label tabular-nums text-ex-muted md:col-span-1">
+                  {([["Actual", e.actual], ["Forecast", e.forecast], ["Previous", e.previous]] as const).map(([k, v]) => (
+                    <span key={k} className="flex flex-col">
+                      <span className="text-micro uppercase tracking-wide">{k}</span>
+                      <span className={k === "Actual" && v ? "font-semibold text-ex-text" : ""}>{v ?? "—"}</span>
+                    </span>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "earnings" && earnings && !error && (
+          <div className="overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
+            {!dayEarnings.length && <p className="p-6 text-center text-body text-ex-muted">No earnings reports on this day{symbol ? " for that symbol" : ""}.</p>}
+            {dayEarnings.map((e) => (
+              <div key={`${e.symbol}-${e.reportDate}`} className="flex items-center gap-3 border-t border-ex-border px-4 py-3 first:border-t-0">
+                <span className="w-20 text-body font-semibold text-ex-text">{e.symbol}</span>
+                <span className="min-w-0 flex-1 truncate text-body text-ex-text">{e.name ?? ""}</span>
+                <span className="text-label tabular-nums text-ex-muted">{e.epsEstimate != null ? `EPS est. ${e.epsEstimate}${e.currency ? ` ${e.currency}` : ""}` : "No estimate"}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 text-label text-ex-muted">
+          {tab === "economic" ? "Source: Forex Factory weekly schedule. Times may change; events appear here once published." : "Source: Alpha Vantage. Report dates are company-announced and may change."}
+          {stale && " Showing the last saved copy."}
+        </p>
+      </div>
+    </div>
+  );
+}

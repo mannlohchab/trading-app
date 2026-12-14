@@ -15,6 +15,7 @@ export const SidebarIcon = icon(<><rect x="3" y="4" width="18" height="16" rx="2
 export const TerminalIcon = icon(<><path d="M4 17l5-5-5-5" /><path d="M12 19h8" /></>);
 export const ChartIcon = icon(<><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 15l4-5 3 3 5-6" /></>);
 export const ResultsIcon = icon(<><path d="M5 20V10M12 20V4M19 20v-7" /></>);
+export const CalendarIcon = icon(<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>);
 export const ChatIcon = icon(<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />);
 export const SunIcon = icon(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>);
 export const MoonIcon = icon(<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z" />);

@@ -77,3 +77,12 @@ test('malformed payloads are errors, and a genuinely empty feed stays empty', as
   }
   expect((await setup([]).service.getWeek()).items).toEqual([]);
 });
+
+test('range filters the week by time, impact and currency', async () => {
+  const { service } = setup([release, { ...release, title: 'Retail', country: 'EUR', impact: 'Low', date: '2026-11-25T04:00:00-05:00' }]);
+  const all = await service.range({ from: Date.parse('2026-11-23T00:00:00Z'), to: Date.parse('2026-11-30T00:00:00Z') });
+  expect(all.items.map(e => e.event)).toEqual(['CPI y/y', 'Retail']);
+  const high = await service.range({ from: Date.parse('2026-11-23T00:00:00Z'), to: Date.parse('2026-11-30T00:00:00Z'), impact: ['high'], currencies: ['USD'] });
+  expect(high.items).toHaveLength(1);
+  expect(high.items[0]).toMatchObject({ currency: 'USD', impact: 'high', allDay: false });
+});
