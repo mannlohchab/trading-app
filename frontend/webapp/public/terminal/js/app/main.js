@@ -121,6 +121,7 @@ class App extends Emitter {
     const scrollX = tb.querySelector('.tb-scroll')?.scrollLeft || 0, fs = !!document.fullscreenElement;
     const typeIcon = { line: ICON.tLine, area: ICON.tArea, bars: ICON.tBars, hlc: ICON.tBars, baseline: ICON.tArea, heikinashi: ICON.candles }[s?.type] || ICON.candles;
     tb.innerHTML = `<div class="tb-brand" data-a="user" title="${esc(BRAND.name)} · ${esc(this.user.email)}">${brandIcon()}${brandText()}</div><div class="tb-scroll">
+      <button class="tb-btn round" data-a="home" title="Back to home (AI chat and results)">${ICON.home}</button><div class="tb-sep"></div>
       <button class="tb-btn pill" data-a="symbol" title="Symbol search">${ICON.search}<span>${esc(c?.ins?.display || 'Symbol')}</span></button>
       <button class="tb-btn round" data-a="addsym" title="Compare or add symbol">${ICON.plusCircle}</button><div class="tb-sep"></div>
       ${favT.map(tf => `<button class="tb-btn tf${c?.tf === tf ? ' on' : ''}" data-tf="${tf}" title="${tfLabel(tf)}">${tfShort(tf)}</button>`).join('')}
@@ -152,6 +153,7 @@ class App extends Emitter {
   topAction(a, anchor) {
     const c = this.activeCell, D = this.dialogs;
     ({
+      home: () => { location.assign('/'); },
       symbol: async () => { const i = await D.symbolSearch(); if (i) this.openSymbol(i); },
       addsym: () => D.compare(c), interval: () => D.interval(c, anchor), type: () => D.chartType(c, anchor), indicators: () => D.indicators(c),
       templates: () => this.templatesMenu(anchor), alert: () => D.alert(c), replay: () => this.toggleReplay(anchor),

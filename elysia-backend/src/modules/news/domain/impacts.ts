@@ -81,3 +81,7 @@ export function impactsForArticle(text: string, assets: string[]): NewsImpact[] 
     return order[a.kind] - order[b.kind] || a.code.localeCompare(b.code);
   });
 }
+
+/** Whether a stored asset code is a known coin / a known currency, FX pair or commodity (unlike `classifyAssetCode`, unknown tickers are neither). */
+export const isKnownCryptoCode = (code: string) => CRYPTO_CODES.has(code.trim().toUpperCase());
+export const isKnownMacroCode = (code: string) => MACRO_BY_CODE.has(code.trim().toUpperCase());

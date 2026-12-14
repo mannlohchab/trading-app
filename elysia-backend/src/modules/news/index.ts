@@ -30,6 +30,11 @@ export const DEFAULT_RSS_FEEDS: Omit<RssFeedConfig, 'intervalMs'>[] = [
   { id: 'theblock', name: 'The Block', url: 'https://www.theblock.co/rss.xml' },
   { id: 'decrypt', name: 'Decrypt', url: 'https://decrypt.co/feed' },
   { id: 'cryptoslate', name: 'CryptoSlate', url: 'https://cryptoslate.com/feed/' },
+  // Indian markets and forex, so the calendar can group a day's news by market.
+  { id: 'economictimes', name: 'Economic Times', url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms' },
+  { id: 'livemint', name: 'Mint', url: 'https://www.livemint.com/rss/markets' },
+  { id: 'fxstreet', name: 'FXStreet', url: 'https://www.fxstreet.com/rss/news' },
+  { id: 'forexlive', name: 'ForexLive', url: 'https://www.forexlive.com/feed/news' },
 ];
 
 export type NewsSourcesConfig = {

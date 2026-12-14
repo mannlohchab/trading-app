@@ -39,6 +39,9 @@ export type ArticleQuery = {
   /** Full-text search over title and summary. */
   search?: string;
   breakingSince?: Date;
+  /** Published at or after / before these instants. */
+  publishedFrom?: Date;
+  publishedTo?: Date;
 };
 
 export interface NewsRepository {

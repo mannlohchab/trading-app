@@ -78,6 +78,8 @@ export class DrizzleNewsRepository implements NewsRepository {
     if (query.assets?.length) conditions.push(sql`${A.assets} && ARRAY[${sql.join(query.assets.map(a => sql`${a}`), sql`, `)}]::text[]`);
     if (query.publisherKey) conditions.push(eq(A.publisherKey, query.publisherKey));
     if (query.search) conditions.push(sql`${A.search} @@ websearch_to_tsquery('english', ${query.search})`);
+    if (query.publishedFrom) conditions.push(gte(A.publishedAt, query.publishedFrom));
+    if (query.publishedTo) conditions.push(lt(A.publishedAt, query.publishedTo));
     if (query.breakingSince) conditions.push(gte(A.breakingAt, query.breakingSince));
     return this.db.select(articleColumns).from(A)
       .where(conditions.length ? and(...conditions) : undefined)

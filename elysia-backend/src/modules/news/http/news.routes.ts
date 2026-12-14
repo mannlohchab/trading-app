@@ -42,6 +42,14 @@ export function newsRoutes(deps: { service: NewsQueryService; requireActiveUser:
     return await service.list({ ...rest, assets: assets?.split(',') });
   }, { parse: 'none' });
 
+  // One IST day's stories grouped by market: ?date=YYYY-MM-DD
+  routes.get('/day', async c => {
+    const q = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.') }), c.query);
+    if ('fields' in q) return validationError(q.fields);
+    c.set.headers['Cache-Control'] = 'private, max-age=30';
+    return await service.day(q.data.date);
+  }, { parse: 'none' });
+
   routes.get('/breaking', async c => {
     const q = parse(breakingQuery, c.query);
     if ('fields' in q) return validationError(q.fields);

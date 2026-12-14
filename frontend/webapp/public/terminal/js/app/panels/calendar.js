@@ -42,15 +42,17 @@ export default {
   icon: ICON,
   mount(el) {
     el.classList.add('calendar');
-    let tab = 'economic', impact = 0, visible = false, timer = null, token = 0;
+    let tab = 'economic', market = 'forex', impact = 0, visible = false, timer = null, token = 0;
     const tabs = h('div', { class: 'calendar-tabs' },
-      ...[['economic', 'Economic'], ['earnings', 'Earnings']].map(([id, label]) => h('button', { class: 'btn calendar-tab', type: 'button', 'data-tab': id, text: label })));
+      ...[['economic', 'Economic'], ['earnings', 'Earnings'], ['news', 'News']].map(([id, label]) => h('button', { class: 'btn calendar-tab', type: 'button', 'data-tab': id, text: label })));
     const filter = h('select', { class: 'calendar-impact', 'aria-label': 'Minimum impact' },
       h('option', { value: '0', text: 'All impact' }), h('option', { value: '2', text: 'Medium + high' }), h('option', { value: '3', text: 'High only' }));
     const symbol = h('input', { class: 'calendar-symbol', type: 'search', placeholder: 'Symbol, e.g. AAPL', 'aria-label': 'Earnings symbol', maxlength: '20', hidden: '' });
+    const marketSel = h('select', { class: 'calendar-impact', 'aria-label': 'Market', hidden: '' },
+      h('option', { value: 'forex', text: 'Forex' }), h('option', { value: 'indian', text: 'Indian' }), h('option', { value: 'crypto', text: 'Crypto' }));
     const status = h('div', { class: 'muted calendar-status', hidden: '' });
     const body = h('div', { class: 'calendar-body' });
-    el.append(h('div', { class: 'calendar-bar' }, tabs, filter, symbol), status, body);
+    el.append(h('div', { class: 'calendar-bar' }, tabs, filter, symbol, marketSel), status, body);
 
     const say = (t) => { status.hidden = !t; status.textContent = t || ''; };
 
@@ -92,12 +94,27 @@ export default {
       body.append(h('div', { class: 'muted calendar-note', text: `${feed.source}. Report dates are company-announced and may change.${feed.stale ? ' Showing the last saved copy.' : ''}` }));
     }
 
+    function renderNews(n) {
+      body.replaceChildren();
+      const list = n.groups[market] || [];
+      body.append(h('div', { class: 'calendar-day today', text: `Today's news · ${n.counts.forex} forex · ${n.counts.indian} Indian · ${n.counts.crypto} crypto` }));
+      for (const a of list) {
+        let href = null; try { const u = new URL(a.url); if (u.protocol === 'https:' || u.protocol === 'http:') href = u.href; } catch (_) { /* */ }
+        body.append(h(href ? 'a' : 'div', { class: 'calendar-ev calendar-news', ...(href ? { href, target: '_blank', rel: 'noopener noreferrer' } : {}) },
+          h('span', { class: 'calendar-time muted', text: istTime(a.publishedAt) }),
+          h('span', { class: 'calendar-name', text: a.title }),
+          h('span', { class: 'calendar-nums muted', text: a.publisher?.name || '' })));
+      }
+      say(list.length ? '' : 'No news in this market today.');
+    }
+
     async function load() {
       const my = ++token;
       for (const b of tabs.children) b.classList.toggle('active', b.dataset.tab === tab);
-      filter.hidden = tab !== 'economic'; symbol.hidden = tab !== 'earnings';
+      filter.hidden = tab !== 'economic'; symbol.hidden = tab !== 'earnings'; marketSel.hidden = tab !== 'news';
       try {
         if (tab === 'economic') { const f = await getJson('/api/v1/calendar'); if (my === token) renderEconomic(f); }
+        else if (tab === 'news') { const n = await getJson('/api/v1/news/day?date=' + istDay(Date.now())); if (my === token) renderNews(n); }
         else {
           const q = new URLSearchParams(); const s = symbol.value.trim(); if (s) q.set('symbol', s);
           const f = await getJson('/api/v1/calendar/earnings' + (q.size ? '?' + q : '')); if (my === token) renderEarnings(f);
@@ -106,6 +123,7 @@ export default {
     }
 
     tabs.addEventListener('click', (ev) => { const b = ev.target.closest('[data-tab]'); if (b && b.dataset.tab !== tab) { tab = b.dataset.tab; load(); } });
+    marketSel.addEventListener('change', () => { market = marketSel.value; load(); });
     filter.addEventListener('change', () => { impact = Number(filter.value); load(); });
     let deb = null;
     symbol.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(load, 400); });

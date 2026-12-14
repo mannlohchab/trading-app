@@ -29,3 +29,9 @@ export const weekStart = (day: string) => {
   const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
   return addDays(day, -((dow + 6) % 7));
 };
+
+export type Market = "forex" | "indian" | "crypto";
+export type DayArticle = { id: string; title: string; summary: string | null; url: string; imageUrl: string | null; publisher: { key: string; name: string }; publishedAt: string; assets: string[]; breaking: boolean };
+export type DayNews = { date: string; groups: Record<Market, DayArticle[]>; counts: Record<Market, number> };
+/** All stories published on one IST day, grouped by market. */
+export const dayNews = (date: string) => apiFetch<DayNews>(`/api/v1/news/day?date=${date}`);

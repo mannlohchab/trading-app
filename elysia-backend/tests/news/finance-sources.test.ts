@@ -58,3 +58,19 @@ describe('earnings calendar', () => {
     await expect(bad.get()).rejects.toThrow();
   });
 });
+
+import { marketOf } from '../../src/modules/news/domain/markets';
+describe('market grouping', () => {
+  const a = (o: Partial<Parameters<typeof marketOf>[0]>) => ({ providers: [], title: 'x', summary: null, assets: [], ...o });
+  test('feed decides when it covers one market', () => {
+    expect(marketOf(a({ providers: ['economictimes'], title: 'Bitcoin rallies' }))).toBe('indian');
+    expect(marketOf(a({ providers: ['fxstreet'] }))).toBe('forex');
+    expect(marketOf(a({ providers: ['coindesk'] }))).toBe('crypto');
+  });
+  test('aggregator stories are sorted by content', () => {
+    expect(marketOf(a({ providers: ['marketaux'], title: 'Sensex and Nifty close higher' }))).toBe('indian');
+    expect(marketOf(a({ providers: ['marketaux'], assets: ['EURUSD'], title: 'Euro slips' }))).toBe('forex');
+    expect(marketOf(a({ providers: ['marketaux'], assets: ['BTC'] }))).toBe('crypto');
+    expect(marketOf(a({ providers: ['marketaux'], assets: ['AAPL'], title: 'Apple ships phones' }))).toBeNull();
+  });
+});

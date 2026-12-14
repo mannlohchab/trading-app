@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Route } from "./+types/calendar";
 import { humanizeApiError } from "../lib/auth";
-import { addDays, istDay, istTime, listEarnings, listEvents, weekStart, type EarningsItem, type EconomicEvent, type Impact } from "../lib/calendar/api";
+import { addDays, dayNews, istDay, istTime, listEarnings, listEvents, weekStart, type DayNews, type EarningsItem, type EconomicEvent, type Impact, type Market } from "../lib/calendar/api";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Calendar — TradingGurukul" }];
@@ -16,6 +16,72 @@ const dot = (impact: Impact | null) => IMPACTS.find((i) => i.id === impact)?.dot
 const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
 const chip = (on: boolean) =>
   `h-8 rounded-full border px-3 text-body ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
+
+const MARKETS: { id: Market; label: string }[] = [
+  { id: "forex", label: "Forex" },
+  { id: "indian", label: "Indian" },
+  { id: "crypto", label: "Crypto" },
+];
+const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : undefined);
+
+function DayNewsSection({ date }: { date: string }) {
+  const [news, setNews] = useState<DayNews | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [market, setMarket] = useState<Market>("forex");
+  useEffect(() => {
+    let live = true;
+    setNews(null);
+    setError(null);
+    dayNews(date)
+      .then((n) => live && setNews(n))
+      .catch((e) => live && setError(humanizeApiError(e)));
+    return () => {
+      live = false;
+    };
+  }, [date]);
+  const list = news?.groups[market] ?? [];
+  return (
+    <section className="mt-8" aria-label="News on this day">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-control font-semibold text-ex-text">News on {fmt(date, { day: "numeric", month: "short" })}</h2>
+        <div className="flex gap-2" role="tablist">
+          {MARKETS.map((m) => (
+            <button key={m.id} type="button" role="tab" aria-selected={market === m.id} onClick={() => setMarket(m.id)} className={chip(market === m.id)}>
+              {m.label}
+              <span className={`ml-1.5 text-label ${market === m.id ? "text-white/80" : "text-ex-muted"}`}>{news?.counts[m.id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p role="alert" className="mt-2 text-body text-ex-down">{error}</p>}
+      {!error && !news && <p className="mt-2 text-body text-ex-muted">Loading…</p>}
+      {news && !error && (
+        <div className="mt-2 overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
+          {!list.length && <p className="p-6 text-center text-body text-ex-muted">No {MARKETS.find((m) => m.id === market)?.label.toLowerCase()} news was published on this day.</p>}
+          {list.map((a) => (
+            <a key={a.id} href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" className="flex items-start gap-3 border-t border-ex-border px-4 py-3 first:border-t-0 hover:bg-ex-panel-2/60">
+              <span className="w-12 shrink-0 pt-0.5 text-body tabular-nums text-ex-muted">{istTime(a.publishedAt)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-body font-medium text-ex-text">
+                  {a.breaking && <span className="mr-2 rounded bg-ex-down px-1.5 py-px text-micro font-bold text-white">BREAKING</span>}
+                  {a.title}
+                </span>
+                {a.summary && <span className="mt-0.5 line-clamp-2 block text-label text-ex-muted">{a.summary}</span>}
+                <span className="mt-1 flex flex-wrap items-center gap-1.5 text-micro text-ex-muted">
+                  <span className="font-medium">{a.publisher.name}</span>
+                  {a.assets.slice(0, 4).map((c) => (
+                    <span key={c} className="rounded-full bg-ex-panel-2 px-1.5 py-px">{c}</span>
+                  ))}
+                </span>
+              </span>
+            </a>
+          ))}
+          {news.counts[market] > list.length && <p className="border-t border-ex-border px-4 py-2 text-label text-ex-muted">Showing the latest {list.length} of {news.counts[market]}.</p>}
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function CalendarPage() {
   const today = istDay(Date.now());
@@ -215,6 +281,7 @@ export default function CalendarPage() {
           {stale && " Showing the last saved copy."}
         </p>
       </div>
+      <DayNewsSection date={selected} />
     </div>
   );
 }
