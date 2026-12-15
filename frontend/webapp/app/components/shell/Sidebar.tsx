@@ -46,9 +46,9 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
           <TerminalIcon className="shrink-0 text-ex-muted" />
           {label("Open terminal")}
         </a>
-        <NavLink to="/backtests" onClick={onNavigate} title="Backtest results" className={navItem}>
+        <NavLink to="/backtests" onClick={onNavigate} title="Backtest" className={navItem}>
           <ResultsIcon className="shrink-0 text-ex-muted" />
-          {label("Backtest results")}
+          {label("Backtest")}
         </NavLink>
         <NavLink to="/calendar" onClick={onNavigate} title="Calendar" className={navItem}>
           <CalendarIcon className="shrink-0 text-ex-muted" />
