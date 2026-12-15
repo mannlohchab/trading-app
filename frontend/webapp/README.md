@@ -6,6 +6,7 @@ The web client for the TradingGurukul backend ([`../../elysia-backend`](../../el
 |---|---|---|
 | **Terminal** | The charting and trading terminal. Plain JavaScript (native ES modules, no build step), served as static files at `/terminal/`. The AI home page is at `/`. | `public/terminal/` |
 | **Sign-in pages** | `/login`, `/signup` and `/verify-phone` (phone OTP). A small React Router 8 app in SPA mode (`ssr: false`) with Tailwind 4 and Better Auth's React client. | `app/` |
+| **Landing page** | What a signed-out visitor sees at `/` (`app/routes/app-layout.tsx` renders it instead of redirecting to `/login`). Static marketing with local sample data; the price tape reads Binance's public ticker from the browser and falls back to labelled sample prices. Coin renders are copied from the mobile app's assets into `public/landing/`. | `app/components/landing/` |
 
 The mobile app (`../../app`) is a separate client of the same backend.
 

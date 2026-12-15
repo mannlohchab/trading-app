@@ -38,9 +38,12 @@
 
 /* `static` so every token is emitted on :root, where the chart canvas reads them (chart-theme.ts). */
 @theme static {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
-  /* Numbers use the same face; `.font-mono` below turns on tabular figures so columns line up. */
-  --font-mono: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  /* Inter / Space Grotesk / JetBrains Mono are loaded after first paint (lib/fonts.ts); the stacks fall back to
+     system faces until then. */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  --font-display: "Space Grotesk", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  /* `.font-mono` below also turns on tabular figures so columns line up. */
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* One type scale for the whole terminal: badges, captions, labels, body, controls, prices. */
   --text-tiny: 10px;
@@ -62,33 +65,37 @@
    * text 14.2 / 10.8, muted 6.5 / 4.9, white on up-strong 5.3, white on down-strong 5.2,
    * field borders 3.4 on black.
    */
-  --color-ex-bg: #0e0e0e;
-  --color-ex-panel: #181818;
-  --color-ex-panel-2: #222222;
-  --color-ex-hover: #2c2c2c;
-  --color-ex-border: #272727;
-  --color-ex-border-strong: #383838;
+  --color-ex-bg: #07080c;
+  --color-ex-panel: #0e1016;
+  --color-ex-panel-2: #171a23;
+  --color-ex-hover: #1e2230;
+  --color-ex-border: #1d212c;
+  --color-ex-border-strong: #2b3042;
   /* Input outlines: must reach 3:1 against the background to be seen as a control. */
-  --color-ex-field: #5d606b;
-  --color-ex-text: #e8e8e6;
-  --color-ex-muted: #8f8f8a;
-  --color-ex-up: #089981;
-  --color-ex-down: #f23645;
+  --color-ex-field: #525868;
+  --color-ex-text: #eef0f6;
+  --color-ex-muted: #8a8f9e;
+  --color-ex-up: #10c39e;
+  --color-ex-down: #ff4d5e;
   /* Solid fills that carry white text (submit buttons, countdown). */
-  --color-ex-up-strong: #067a68;
-  --color-ex-down-strong: #cf2c3a;
-  --color-ex-up-dim: #082621;
-  --color-ex-down-dim: #2a1215;
-  --color-ex-accent: #1f8f5a;
-  --color-ex-accent-hover: #187a4c;
+  --color-ex-up-strong: #0a9a7c;
+  --color-ex-down-strong: #d9353f;
+  --color-ex-up-dim: #0b2a24;
+  --color-ex-down-dim: #2c1217;
+  /* Electric blue accent; the primary button is the cyan→mint gradient (.btn-primary). */
+  --color-ex-accent: #2962ff;
+  --color-ex-accent-hover: #2152d9;
   /* Accent as text or an icon on black (links, the AI mark). */
-  --color-ex-accent-soft: #4fd08a;
-  --color-ex-buy: #1f8f5a;
+  --color-ex-accent-soft: #8fb6ff;
+  --color-ex-buy: #10c39e;
   /* Starred pairs. */
   --color-ex-star: #f7a600;
+  /* Gradient stops shared with the landing page. */
+  --color-ex-cyan: #22d3ee;
+  --color-ex-mint: #4fd08a;
 
   /* Canvas-only colours (chart-theme.ts). */
-  --color-ex-grid: #242424;
+  --color-ex-grid: #181b24;
   --color-ex-crosshair: #758696;
 }
 
@@ -168,9 +175,9 @@ html[data-theme="light"] {
   --color-ex-down: #d6523f;
   --color-ex-up-dim: #e0f3e8;
   --color-ex-down-dim: #f8e5e0;
-  --color-ex-accent: #0e3a2b;
-  --color-ex-accent-hover: #082a1f;
-  --color-ex-accent-soft: #1c7a4f;
+  --color-ex-accent: #2962ff;
+  --color-ex-accent-hover: #1e53e5;
+  --color-ex-accent-soft: #1c4fd6;
   --color-ex-grid: #ecebe4;
   --color-ex-crosshair: #8a8f86;
 }
@@ -381,4 +388,230 @@ body {
 /* Cards sit on the canvas with a faint lift. */
 @utility shadow-card {
   box-shadow: 0 1px 2px rgb(20 30 25 / 0.05), 0 8px 24px -16px rgb(20 30 25 / 0.14);
+}
+
+
+/* ---------------------------------------------------------------- signed-in shell: shared pieces */
+@layer components {
+  /* Backdrop behind the whole app: two soft glows and a faint grid, fixed so pages scroll over it. */
+  .app-bg {
+    position: relative;
+    isolation: isolate;
+  }
+  .app-bg::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    background:
+      radial-gradient(60% 50% at 0% 0%, rgba(41, 98, 255, 0.22), transparent 60%),
+      radial-gradient(45% 40% at 100% 100%, rgba(34, 211, 238, 0.12), transparent 60%),
+      radial-gradient(40% 35% at 70% 10%, rgba(124, 92, 255, 0.1), transparent 60%);
+  }
+  .app-bg::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    background-size: 72px 72px;
+    mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 0%, transparent 70%);
+  }
+  html[data-theme="light"] .app-bg::before {
+    background:
+      radial-gradient(60% 50% at 0% 0%, rgba(41, 98, 255, 0.14), transparent 60%),
+      radial-gradient(45% 40% at 100% 100%, rgba(34, 211, 238, 0.1), transparent 60%);
+  }
+  html[data-theme="light"] .app-bg::after {
+    background-image:
+      linear-gradient(rgba(20, 30, 25, 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(20, 30, 25, 0.05) 1px, transparent 1px);
+  }
+
+  /* Card surface: a hair of gradient so panels read as glass, not flat boxes. */
+  .surface {
+    border-radius: 1rem;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.01)),
+      var(--color-ex-panel);
+    box-shadow:
+      inset 0 0 0 1px var(--color-ex-border),
+      0 24px 60px -40px rgba(0, 0, 0, 0.8);
+  }
+  html[data-theme="light"] .surface {
+    background: var(--color-ex-panel);
+    box-shadow:
+      inset 0 0 0 1px var(--color-ex-border),
+      0 1px 2px rgb(20 30 25 / 0.05),
+      0 12px 30px -20px rgb(20 30 25 / 0.18);
+  }
+  .glass {
+    background: color-mix(in srgb, var(--color-ex-panel) 72%, transparent);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
+
+  /* Primary action: the landing page's cyan→mint gradient with dark text. */
+  .btn-primary {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: 999px;
+    font-weight: 600;
+    color: #06070a;
+    background: linear-gradient(135deg, #e6fbff 0%, #7fe0ff 42%, var(--color-ex-mint) 100%);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+      0 8px 24px -10px rgba(34, 211, 238, 0.6);
+    overflow: hidden;
+    isolation: isolate;
+    transition:
+      transform 0.25s cubic-bezier(0.2, 0.7, 0.1, 1),
+      box-shadow 0.25s,
+      opacity 0.2s;
+  }
+  .btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+      0 12px 30px -10px rgba(34, 211, 238, 0.75);
+  }
+  .btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .btn-primary::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, 0.7) 50%, transparent 68%);
+    transform: translateX(-160%);
+    transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.1, 1);
+  }
+  .btn-primary:hover:not(:disabled)::after {
+    transform: translateX(160%);
+  }
+  .btn-primary:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  /* Secondary action: quiet glass pill. */
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: 999px;
+    color: var(--color-ex-text);
+    background: var(--color-ex-panel-2);
+    box-shadow: inset 0 0 0 1px var(--color-ex-border-strong);
+    transition:
+      background-color 0.2s,
+      transform 0.25s cubic-bezier(0.2, 0.7, 0.1, 1);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--color-ex-hover);
+    transform: translateY(-1px);
+  }
+  .btn-secondary:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  /* Text in the landing gradient. */
+  .grad-text {
+    background: linear-gradient(92deg, #8fb6ff 0%, var(--color-ex-cyan) 48%, var(--color-ex-mint) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* The composer: a glowing ring appears when it has focus. */
+  .glow-focus {
+    position: relative;
+    transition: box-shadow 0.3s;
+  }
+  .glow-focus:focus-within {
+    box-shadow:
+      inset 0 0 0 1px rgba(127, 224, 255, 0.55),
+      0 0 0 4px rgba(34, 211, 238, 0.12),
+      0 20px 60px -30px rgba(34, 211, 238, 0.45);
+  }
+
+  /* Sidebar items: icon chip, active state with a gradient tint and a left bar. */
+  .nav-item {
+    position: relative;
+    display: flex;
+    height: 2.5rem;
+    width: 100%;
+    align-items: center;
+    gap: 0.625rem;
+    border-radius: 0.75rem;
+    padding: 0 0.625rem;
+    color: var(--color-ex-text);
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+  }
+  .nav-item:hover {
+    background: var(--color-ex-panel-2);
+  }
+  .nav-item[aria-current="page"] {
+    background: linear-gradient(90deg, rgba(41, 98, 255, 0.18), rgba(34, 211, 238, 0.06));
+    font-weight: 500;
+  }
+  .nav-item[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 25%;
+    bottom: 25%;
+    width: 2px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, var(--color-ex-cyan), var(--color-ex-mint));
+  }
+  .nav-icon {
+    display: flex;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    background: var(--color-ex-panel-2);
+    color: var(--color-ex-muted);
+    box-shadow: inset 0 0 0 1px var(--color-ex-border);
+    transition: color 0.2s, background-color 0.2s;
+  }
+  .nav-item:hover .nav-icon,
+  .nav-item[aria-current="page"] .nav-icon {
+    color: var(--color-ex-accent-soft);
+  }
+
+  /* Page enter: a short rise so route changes feel alive. */
+  .page-in {
+    animation: page-in 0.45s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+  }
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .page-in {
+      animation: none;
+    }
+    .btn-primary,
+    .btn-primary::after,
+    .btn-secondary {
+      transition: none;
+    }
+  }
 }

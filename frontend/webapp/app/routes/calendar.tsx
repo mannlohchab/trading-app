@@ -14,8 +14,9 @@ const IMPACTS: { id: Impact; label: string; dot: string }[] = [
 ];
 const dot = (impact: Impact | null) => IMPACTS.find((i) => i.id === impact)?.dot ?? "bg-ex-muted";
 const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
-const chip = (on: boolean) =>
-  `h-8 rounded-full border px-3 text-body ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
+/** Selected chips and days carry the blue→cyan gradient; the rest are quiet glass pills. */
+const selectedBg = "border-transparent bg-gradient-to-r from-ex-accent to-[#1fa9d6] text-white shadow-[0_10px_24px_-12px_rgba(41,98,255,0.9)]";
+const chip = (on: boolean) => `h-8 rounded-full border px-3 text-body transition-colors ${on ? selectedBg : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
 
 const MARKETS: { id: Market; label: string }[] = [
   { id: "forex", label: "Forex" },
@@ -56,7 +57,7 @@ function DayNewsSection({ date }: { date: string }) {
       {error && <p role="alert" className="mt-2 text-body text-ex-down">{error}</p>}
       {!error && !news && <p className="mt-2 text-body text-ex-muted">Loading…</p>}
       {news && !error && (
-        <div className="mt-2 overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
+        <div className="mt-2 overflow-hidden surface">
           {!list.length && <p className="p-6 text-center text-body text-ex-muted">No {MARKETS.find((m) => m.id === market)?.label.toLowerCase()} news was published on this day.</p>}
           {list.map((a) => (
             <a key={a.id} href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" className="flex items-start gap-3 border-t border-ex-border px-4 py-3 first:border-t-0 hover:bg-ex-panel-2/60">
@@ -147,10 +148,10 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-5 py-6 md:px-2">
+    <div className="mx-auto w-full max-w-5xl px-5 py-6 md:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-semibold tracking-tight text-ex-text">Calendar</h1>
+          <h1 className="font-display text-[28px] font-semibold tracking-tight text-ex-text">Calendar</h1>
           <p className="mt-1 text-body text-ex-muted">Economic releases and company earnings, day by day. Times are in IST.</p>
         </div>
         <div className="flex gap-2" role="tablist">
@@ -165,13 +166,13 @@ export default function CalendarPage() {
 
       <div className="mt-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => go(addDays(week, -7))} aria-label="Previous week" className="h-8 w-8 rounded-full border border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2">
+          <button type="button" onClick={() => go(addDays(week, -7))} aria-label="Previous week" className="btn-secondary h-8 w-8">
             ‹
           </button>
           <button type="button" onClick={() => go(weekStart(today), today)} className={chip(false)}>
             Today
           </button>
-          <button type="button" onClick={() => go(addDays(week, 7))} aria-label="Next week" className="h-8 w-8 rounded-full border border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2">
+          <button type="button" onClick={() => go(addDays(week, 7))} aria-label="Next week" className="btn-secondary h-8 w-8">
             ›
           </button>
         </div>
@@ -191,10 +192,10 @@ export default function CalendarPage() {
               type="button"
               onClick={() => setSelected(d)}
               aria-pressed={on}
-              className={`flex flex-col items-center rounded-2xl border px-1 py-2.5 ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"} ${d === today && !on ? "ring-1 ring-ex-accent" : ""}`}
+              className={`flex flex-col items-center rounded-2xl border px-1 py-2.5 transition ${on ? selectedBg : "border-ex-border bg-ex-panel text-ex-text hover:-translate-y-0.5 hover:bg-ex-panel-2"} ${d === today && !on ? "ring-1 ring-ex-accent/70" : ""}`}
             >
               <span className={`text-micro uppercase tracking-wide ${on ? "text-white/80" : "text-ex-muted"}`}>{fmt(d, { weekday: "short" })}</span>
-              <span className="text-[20px] font-semibold leading-tight">{fmt(d, { day: "numeric" })}</span>
+              <span className="font-display text-[22px] font-semibold leading-tight">{fmt(d, { day: "numeric" })}</span>
               <span className={`mt-0.5 flex items-center gap-1 text-micro ${on ? "text-white/80" : "text-ex-muted"}`}>
                 {high && <span className="size-1.5 rounded-full bg-ex-down" />}
                 {list.length ? `${list.length} event${list.length === 1 ? "" : "s"}` : "—"}
@@ -229,7 +230,7 @@ export default function CalendarPage() {
 
       <h2 className="mt-5 text-control font-semibold text-ex-text">
         {fmt(selected, { weekday: "long", day: "numeric", month: "long" })}
-        {selected === today && <span className="ml-2 rounded-full bg-ex-accent px-2 py-0.5 text-micro font-medium text-white">Today</span>}
+        {selected === today && <span className="ml-2 rounded-full bg-gradient-to-r from-ex-accent to-[#1fa9d6] px-2 py-0.5 text-micro">Today</span>}
       </h2>
 
       <div className="mt-2">
@@ -241,7 +242,7 @@ export default function CalendarPage() {
         {!error && ((tab === "economic" && !events) || (tab === "earnings" && !earnings)) && <p className="text-body text-ex-muted">Loading…</p>}
 
         {tab === "economic" && events && !error && (
-          <div className="overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
+          <div className="overflow-hidden surface">
             {!dayEvents.length && <p className="p-6 text-center text-body text-ex-muted">No events on this day for the current filters.</p>}
             {dayEvents.map((e) => (
               <div key={e.id} className="grid grid-cols-[56px_44px_1fr] items-start gap-3 border-t border-ex-border px-4 py-3 first:border-t-0 md:grid-cols-[64px_52px_1fr_auto]">
@@ -265,7 +266,7 @@ export default function CalendarPage() {
         )}
 
         {tab === "earnings" && earnings && !error && (
-          <div className="overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
+          <div className="overflow-hidden surface">
             {!dayEarnings.length && <p className="p-6 text-center text-body text-ex-muted">No earnings reports on this day{symbol ? " for that symbol" : ""}.</p>}
             {dayEarnings.map((e) => (
               <div key={`${e.symbol}-${e.reportDate}`} className="flex items-center gap-3 border-t border-ex-border px-4 py-3 first:border-t-0">

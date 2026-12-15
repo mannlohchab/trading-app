@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/home";
 import { Composer } from "../components/ai/Composer";
-import { BookIcon, ChatIcon, ResultsIcon } from "../components/shell/icons";
+import { useBinanceQuotes } from "../components/landing/Ticker";
+import { fmtPrice, signed } from "../components/landing/hooks";
+import { BookIcon, CalendarIcon, ChatIcon, ChevronIcon, ResultsIcon, TerminalIcon } from "../components/shell/icons";
+import { terminalKey } from "../lib/ai/actions";
 import { humanizeApiError, useAuth } from "../lib/auth";
 import { createConversation } from "../lib/ai/api";
 import { useComposerSettings, useUsageBlock } from "../lib/ai/composer";
@@ -53,14 +56,20 @@ export default function HomePage() {
     box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
+  const hour = new Date().getHours();
+  const greet = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+
   return (
-    <div className="home-glow min-h-full">
-      <div className="mx-auto flex w-full max-w-4xl flex-col px-5 pb-10 pt-10 md:pt-16">
-        <div className="text-label text-ex-muted" suppressHydrationWarning>
+    <div className="min-h-full">
+      <div className="mx-auto flex w-full max-w-4xl flex-col px-5 pb-12 pt-10 md:pt-14">
+        <div className="flex items-center gap-2 font-mono text-label text-ex-muted" suppressHydrationWarning>
+          <span className="inline-block size-1.5 rounded-full bg-ex-mint shadow-[0_0_10px_var(--color-ex-mint)]" />
           {now}
         </div>
-        <h1 className="mt-4 text-[30px] font-medium leading-tight tracking-tight text-ex-text md:text-[38px]">Hello {first}…</h1>
-        <p className="mt-1 text-control text-ex-muted">What would you like to look into today?</p>
+        <h1 className="mt-4 font-display text-[34px] font-semibold leading-[1.05] tracking-tight text-ex-text md:text-[44px]">
+          {greet}, <span className="grad-text">{first}</span>.
+        </h1>
+        <p className="mt-2 text-control text-ex-muted">What would you like to look into today?</p>
 
         <div ref={box} className="mt-7">
           <Composer settings={settings} value={draft} onChange={setDraft} onSend={() => void submit()} busy={sending} disabledReason={usageBlock} large autoFocus />
@@ -71,8 +80,16 @@ export default function HomePage() {
           )}
         </div>
 
-        <div className="mt-12 flex flex-col gap-4 md:flex-row md:gap-8">
-          <div className="flex gap-1 md:w-44 md:shrink-0 md:flex-col" role="tablist" aria-label="Help">
+        <MarketStrip />
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          <QuickCard href="/terminal/" icon={<TerminalIcon size={16} />} title="Open the terminal" body="Charts, paper orders, 29 indicators." />
+          <QuickCard to="/backtests/new" icon={<ResultsIcon size={16} />} title="New backtest" body="Replay any range bar by bar." />
+          <QuickCard to="/calendar" icon={<CalendarIcon size={16} />} title="Today's calendar" body="Events, earnings and the news." />
+        </div>
+
+        <div className="mt-10 flex flex-col gap-4 md:flex-row md:gap-6">
+          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:w-52 md:shrink-0 md:flex-col" role="tablist" aria-label="Help">
             {(
               [
                 ["guide", "Prompt guide", BookIcon],
@@ -80,20 +97,21 @@ export default function HomePage() {
                 ["backtests", "Recent backtests", ResultsIcon],
               ] as const
             ).map(([id, label, Icon]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex h-9 items-center gap-2 rounded-xl px-3 text-body ${tab === id ? "bg-ex-panel font-medium text-ex-text shadow-card" : "text-ex-muted hover:bg-ex-panel/60 hover:text-ex-text"}`}>
-                <Icon size={15} />
+              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 text-body transition-colors ${tab === id ? "bg-ex-panel-2 font-medium text-ex-text shadow-[inset_0_0_0_1px_var(--color-ex-border-strong)]" : "text-ex-muted hover:bg-ex-panel-2/60 hover:text-ex-text"}`}>
+                <Icon size={15} className={tab === id ? "text-ex-accent-soft" : ""} />
                 {label}
               </button>
             ))}
           </div>
-          <div className="min-w-0 flex-1 rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card" role="tabpanel">
+          <div className="surface min-w-0 flex-1 p-5" role="tabpanel">
             {tab === "guide" && <Guide onUse={fill} />}
             {tab === "suggested" && (
               <ul className="space-y-1">
                 {SUGGESTED.map((p) => (
                   <li key={p}>
-                    <button type="button" onClick={() => fill(p)} className="w-full rounded-lg px-3 py-2.5 text-left text-body text-ex-text hover:bg-ex-panel-2">
+                    <button type="button" onClick={() => fill(p)} className="group flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-body text-ex-text hover:bg-ex-panel-2">
                       {p}
+                      <ChevronIcon size={14} className="shrink-0 text-ex-muted opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
                     </button>
                   </li>
                 ))}
@@ -104,6 +122,49 @@ export default function HomePage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Live Binance prices as a scrollable row of chips; each opens the pair in the terminal. */
+function MarketStrip() {
+  const { quotes, live } = useBinanceQuotes();
+  return (
+    <div className="mt-5 flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+      <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-ex-panel-2 px-2.5 py-1 text-micro font-semibold uppercase tracking-wider text-ex-muted">
+        {live && <span className="size-1.5 rounded-full bg-ex-mint pulse-soft" />}
+        {live ? "Live" : "Sample"}
+      </span>
+      {quotes.slice(0, 7).map((q) => (
+        <a key={q.sym} href={`/terminal/?symbol=${encodeURIComponent(terminalKey("BINANCE", q.sym))}`} title={`Open ${q.sym} in the terminal`} className="surface flex shrink-0 items-center gap-2 px-3 py-1.5 text-label transition hover:-translate-y-0.5">
+          <span className="font-semibold text-ex-text">{q.sym.replace("USDT", "")}</span>
+          <span className="font-mono text-ex-text">{fmtPrice(q.price)}</span>
+          <span className={`font-mono ${q.change >= 0 ? "text-ex-up" : "text-ex-down"}`}>{signed(q.change, 2, "%")}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function QuickCard({ to, href, icon, title, body }: { to?: string; href?: string; icon: React.ReactNode; title: string; body: string }) {
+  const inner = (
+    <>
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-ex-accent/30 to-ex-cyan/20 text-ex-accent-soft shadow-[inset_0_0_0_1px_rgba(143,182,255,0.25)]">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-body font-medium text-ex-text">{title}</span>
+        <span className="block truncate text-label text-ex-muted">{body}</span>
+      </span>
+      <ChevronIcon size={14} className="shrink-0 text-ex-muted transition group-hover:translate-x-0.5 group-hover:text-ex-text" />
+    </>
+  );
+  const cls = "surface group flex items-center gap-3 p-3.5 transition hover:-translate-y-0.5";
+  return href ? (
+    <a href={href} className={cls}>
+      {inner}
+    </a>
+  ) : (
+    <Link to={to ?? "/"} className={cls}>
+      {inner}
+    </Link>
   );
 }
 
@@ -133,7 +194,7 @@ function Guide({ onUse }: { onUse: (prompt: string) => void }) {
                 {step.examples.map((ex) => {
                   const on = choice[step.key] === ex;
                   return (
-                    <button key={ex} type="button" aria-pressed={on} onClick={() => setChoice((c) => ({ ...c, [step.key]: on ? undefined : ex }))} className={`rounded-full border px-3 py-1 text-label ${on ? "border-ex-accent bg-ex-accent/10 text-ex-accent-soft" : "border-ex-border text-ex-muted hover:border-ex-border-strong hover:text-ex-text"}`}>
+                    <button key={ex} type="button" aria-pressed={on} onClick={() => setChoice((c) => ({ ...c, [step.key]: on ? undefined : ex }))} className={`rounded-full border px-3 py-1 text-label transition-colors ${on ? "border-ex-accent/60 bg-ex-accent/15 text-ex-accent-soft" : "border-ex-border text-ex-muted hover:border-ex-border-strong hover:text-ex-text"}`}>
                       {ex}
                     </button>
                   );
@@ -145,7 +206,7 @@ function Guide({ onUse }: { onUse: (prompt: string) => void }) {
       </div>
       <div>
         <div className="mb-3 text-micro font-semibold uppercase tracking-wide text-ex-muted">Preview</div>
-        <div className="rounded-xl bg-ex-panel-2 p-3.5">
+        <div className="rounded-xl bg-ex-bg/60 p-3.5 shadow-[inset_0_0_0_1px_var(--color-ex-border)]">
           {GUIDE.map((s) => (
             <div key={s.key} className="mb-2.5 last:mb-0">
               <div className="text-micro text-ex-muted">{s.title}</div>
@@ -153,7 +214,7 @@ function Guide({ onUse }: { onUse: (prompt: string) => void }) {
             </div>
           ))}
         </div>
-        <button type="button" disabled={!prompt} onClick={() => onUse(prompt)} className="mt-3 h-9 w-full rounded-full bg-ex-accent text-body font-medium text-white hover:bg-ex-accent-hover disabled:cursor-not-allowed disabled:opacity-40">
+        <button type="button" disabled={!prompt} onClick={() => onUse(prompt)} className="btn-primary mt-3 h-9 w-full text-body">
           Use this prompt
         </button>
       </div>

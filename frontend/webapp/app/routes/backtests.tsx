@@ -4,6 +4,8 @@ import type { Route } from "./+types/backtests";
 import { humanizeApiError } from "../lib/auth";
 import { listSessions } from "../lib/backtests/api";
 import { money, pct, rFmt, shortDate, symbolName, type ReplayPhase, type ReplaySession } from "../lib/backtests/stats";
+import { equityPath } from "../components/landing/Features";
+import { ResultsIcon } from "../components/shell/icons";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Backtest results — TradingGurukul" }];
@@ -51,17 +53,44 @@ export default function BacktestsPage() {
     return [...list].sort((a, b) => key[sort](b) - key[sort](a));
   }, [sessions, sort, archived]);
 
+  const summary = useMemo(() => {
+    const done = rows.filter((s) => s.stats && s.stats.trades);
+    const net = done.reduce((a, s) => a + (s.stats?.net ?? 0), 0);
+    const trades = done.reduce((a, s) => a + (s.stats?.trades ?? 0), 0);
+    const wins = done.reduce((a, s) => a + (s.stats?.wins ?? 0), 0);
+    return { sessions: rows.length, net, trades, winRate: trades ? (wins / trades) * 100 : null, currency: done[0]?.currency ?? rows[0]?.currency ?? "USD" };
+  }, [rows]);
+
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-2">
+    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-semibold tracking-tight text-ex-text">Backtest results</h1>
+          <p className="text-micro font-semibold uppercase tracking-[0.14em] text-ex-accent-soft">Backtesting lab</p>
+          <h1 className="mt-1 font-display text-[28px] font-semibold tracking-tight text-ex-text">Backtest sessions</h1>
           <p className="mt-1 text-body text-ex-muted">Set up a session, replay the market bar by bar, then review how you traded.</p>
         </div>
-        <Link to="/backtests/new" className="flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
+        <Link to="/backtests/new" className="btn-primary h-10 px-4 text-body">
           New session
         </Link>
       </div>
+
+      {rows.length > 0 && (
+        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {(
+            [
+              ["Sessions", String(summary.sessions), "text-ex-text"],
+              ["Net P&L", money(summary.net, summary.currency, true), toneOf(summary.net)],
+              ["Win rate", pct(summary.winRate, 0), "text-ex-text"],
+              ["Trades", String(summary.trades), "text-ex-text"],
+            ] as const
+          ).map(([k, v, cls]) => (
+            <div key={k} className="surface px-4 py-3.5">
+              <div className="text-micro font-medium uppercase tracking-wide text-ex-muted">{k}</div>
+              <div className={`mt-1 font-display text-[24px] font-semibold leading-none tabular-nums ${cls}`}>{v}</div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3 text-body">
         <label className="flex items-center gap-2 text-ex-muted">
@@ -90,17 +119,9 @@ export default function BacktestsPage() {
           </p>
         )}
         {!error && !sessions && <p className="text-body text-ex-muted">Loading…</p>}
-        {sessions && !rows.length && (
-          <div className="rounded-lg border border-dashed border-ex-border-strong p-8 text-center">
-            <p className="text-control text-ex-text">No backtesting sessions yet.</p>
-            <p className="mt-1 text-body text-ex-muted">Choose symbols, a date range and a balance, then replay the market bar by bar.</p>
-            <Link to="/backtests/new" className="mt-4 inline-flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
-              New session
-            </Link>
-          </div>
-        )}
+        {sessions && !rows.length && <EmptyState />}
         {rows.length > 0 && (
-          <div className="overflow-x-auto rounded-2xl border border-ex-border bg-ex-panel shadow-card">
+          <div className="surface overflow-x-auto">
             <table className="w-full min-w-[760px] text-body tabular-nums">
               <thead>
                 <tr className="border-b border-ex-border text-micro uppercase tracking-wide text-ex-muted">
@@ -137,7 +158,7 @@ export default function BacktestsPage() {
                     <td className="px-3 py-3 text-right">{rFmt(s.stats?.avg_r ?? null)}</td>
                     <td className={`px-3 py-3 text-right font-semibold ${toneOf(s.stats?.net)}`}>{money(s.stats?.net ?? 0, s.currency, true)}</td>
                     <td className="px-3 py-3 text-right">
-                      <Link to={`/backtests/${s.id}`} onClick={(e) => e.stopPropagation()} className="rounded-full border border-ex-border px-3 py-1 text-label text-ex-text hover:bg-ex-hover">
+                      <Link to={`/backtests/${s.id}`} onClick={(e) => e.stopPropagation()} className="btn-secondary px-3 py-1 text-label">
                         {PHASE[s.phase].action}
                       </Link>
                     </td>
@@ -147,6 +168,35 @@ export default function BacktestsPage() {
             </table>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** First visit: a sample curve and the one action that matters. */
+function EmptyState() {
+  const curve = equityPath(80, 21, 600, 140, 8);
+  return (
+    <div className="surface relative overflow-hidden px-8 pb-24 pt-8 text-center sm:px-12 sm:pb-28 sm:pt-12">
+      <svg viewBox="0 0 600 140" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 h-[38%] w-full opacity-60" aria-hidden>
+        <defs>
+          <linearGradient id="btEmpty" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--color-ex-cyan)" stopOpacity="0.28" />
+            <stop offset="1" stopColor="var(--color-ex-cyan)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={curve.area} fill="url(#btEmpty)" />
+        <path d={curve.line} fill="none" stroke="var(--color-ex-cyan)" strokeWidth={1.6} strokeLinecap="round" />
+      </svg>
+      <div className="relative">
+        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-ex-accent/30 to-ex-cyan/20 text-ex-accent-soft shadow-[inset_0_0_0_1px_rgba(143,182,255,0.25)]">
+          <ResultsIcon size={20} />
+        </span>
+        <p className="mt-4 font-display text-[20px] font-semibold text-ex-text">No backtesting sessions yet</p>
+        <p className="mx-auto mt-1 max-w-[46ch] text-body text-ex-muted">Choose symbols, a date range and a balance, then replay the market bar by bar in the terminal.</p>
+        <Link to="/backtests/new" className="btn-primary mt-5 h-10 px-5 text-body">
+          Create your first session
+        </Link>
       </div>
     </div>
   );

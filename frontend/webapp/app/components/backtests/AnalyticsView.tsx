@@ -3,7 +3,7 @@ import { EquityChart } from "../charts/EquityChart";
 import type { Analytics, BreakdownKind } from "../../lib/backtests/insights";
 import { money, pct, rFmt } from "../../lib/backtests/stats";
 
-const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
+const card = "surface p-5";
 const tone = (n: number) => (n > 0 ? "text-ex-up" : n < 0 ? "text-ex-down" : "text-ex-text");
 
 const KINDS: [BreakdownKind, string][] = [
@@ -36,7 +36,7 @@ export function AnalyticsView({ analytics: a, currency, startingBalance, playboo
     <div className="mt-4 grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map(([k, v, t]) => (
-          <div key={k} className="rounded-2xl border border-ex-border bg-ex-panel p-4 shadow-card">
+          <div key={k} className="surface p-4">
             <div className="text-micro uppercase tracking-wide text-ex-muted">{k}</div>
             <div className={`mt-1.5 text-[18px] font-semibold tabular-nums ${t ?? "text-ex-text"}`}>{v}</div>
           </div>

@@ -3,7 +3,7 @@ import { humanizeApiError } from "../../lib/auth";
 import { createPlaybook, deletePlaybook, patchTrade, type Playbook } from "../../lib/backtests/insights";
 import { money, rFmt, symbolName, type ReplayTrade } from "../../lib/backtests/stats";
 
-const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
+const card = "surface p-5";
 const field = "w-full rounded-xl border border-ex-border bg-ex-panel-2 px-3 py-2 text-body text-ex-text outline-none focus:border-ex-accent";
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -116,7 +116,7 @@ function TradeEditor({ sessionId, trade, currency, playbooks, onSaved }: { sessi
         </fieldset>
       )}
       <div className="mt-4 flex items-center gap-3">
-        <button type="button" onClick={save} disabled={state === "saving"} className="h-9 rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60">
+        <button type="button" onClick={save} disabled={state === "saving"} className="btn-primary h-9 px-5 text-body font-medium ">
           {state === "saving" ? "Saving…" : "Save"}
         </button>
         {state === "saved" && <span className="text-label text-ex-up">Saved</span>}

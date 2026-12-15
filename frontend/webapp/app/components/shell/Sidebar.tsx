@@ -4,10 +4,16 @@ import { humanizeApiError, useAuth } from "../../lib/auth";
 import { useChats } from "../../lib/ai/conversations";
 import type { Conversation } from "../../lib/ai/api";
 import { useTheme } from "../../lib/theme";
-import { CalendarIcon, CloseIcon, LogoutIcon, MoonIcon, MoreIcon, PlusIcon, ResultsIcon, SearchIcon, SidebarIcon, SunIcon, TerminalIcon, UserIcon } from "./icons";
+import { CalendarIcon, CloseIcon, LogoutIcon, MoonIcon, MoreIcon, PlusIcon, ResultsIcon, SearchIcon, SidebarIcon, SunIcon, TerminalIcon } from "./icons";
 
-const navItem =
-  "flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-control text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium";
+/** Up to two initials for the avatar disc. */
+const initials = (name: string) =>
+  name
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("") || "?";
 
 export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle: () => void; onNavigate: () => void }) {
   const { user, logout } = useAuth();
@@ -17,13 +23,14 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
   const query = filter.trim().toLowerCase();
   const shown = query ? chats.items.filter((c) => (c.title ?? "New chat").toLowerCase().includes(query)) : chats.items;
   const label = (text: string) => (collapsed ? <span className="sr-only">{text}</span> : <span className="truncate">{text}</span>);
+  const who = user?.name || user?.email || "Account";
 
   return (
-    <aside className={`flex h-full flex-col border-ex-border bg-ex-panel md:rounded-2xl md:border md:shadow-card ${collapsed ? "w-14" : "w-64"} transition-[width] duration-150`} aria-label="Sidebar">
+    <aside className={`glass flex h-full flex-col border-ex-border md:rounded-2xl md:border md:shadow-card ${collapsed ? "w-16" : "w-68"} transition-[width] duration-200`} aria-label="Sidebar">
       <div className={`flex h-14 shrink-0 items-center ${collapsed ? "justify-center" : "justify-between px-3"}`}>
         {!collapsed && (
-          <NavLink to="/" onClick={onNavigate} className="flex items-center gap-2 text-control font-semibold text-ex-text">
-            <img src="/terminal/img/icon.png" alt="" width={24} height={24} className="rounded-md" />
+          <NavLink to="/" onClick={onNavigate} className="flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight text-ex-text">
+            <img src="/terminal/img/icon.png" alt="" width={26} height={26} className="rounded-lg" />
             TradingGurukul
           </NavLink>
         )}
@@ -35,33 +42,43 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
         </button>
       </div>
 
-      <nav className="flex flex-col gap-0.5 px-2" aria-label="Main">
-        <NavLink to="/" end onClick={onNavigate} title="New chat" className={navItem}>
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-ex-accent text-white">
-            <PlusIcon size={13} />
-          </span>
+      <div className="px-2.5">
+        <NavLink to="/" end onClick={onNavigate} title="New chat" className={`btn-primary h-10 w-full text-body ${collapsed ? "px-0" : "px-3"}`}>
+          <PlusIcon size={15} />
           {label("New chat")}
         </NavLink>
-        <a href="/terminal/" title="Open terminal" className={navItem}>
-          <TerminalIcon className="shrink-0 text-ex-muted" />
-          {label("Open terminal")}
+      </div>
+
+      <nav className="mt-2.5 flex flex-col gap-0.5 px-2.5" aria-label="Main">
+        <a href="/terminal/" title="Open terminal" className={`nav-item text-control ${collapsed ? "justify-center px-0" : ""}`}>
+          <span className="nav-icon">
+            <TerminalIcon size={15} />
+          </span>
+          {label("Terminal")}
         </a>
-        <NavLink to="/backtests" onClick={onNavigate} title="Backtest" className={navItem}>
-          <ResultsIcon className="shrink-0 text-ex-muted" />
-          {label("Backtest")}
+        <NavLink to="/backtests" onClick={onNavigate} title="Backtests" className={`nav-item text-control ${collapsed ? "justify-center px-0" : ""}`}>
+          <span className="nav-icon">
+            <ResultsIcon size={15} />
+          </span>
+          {label("Backtests")}
         </NavLink>
-        <NavLink to="/calendar" onClick={onNavigate} title="Calendar" className={navItem}>
-          <CalendarIcon className="shrink-0 text-ex-muted" />
+        <NavLink to="/calendar" onClick={onNavigate} title="Calendar" className={`nav-item text-control ${collapsed ? "justify-center px-0" : ""}`}>
+          <span className="nav-icon">
+            <CalendarIcon size={15} />
+          </span>
           {label("Calendar")}
         </NavLink>
       </nav>
 
       {!collapsed ? (
-        <div className="mt-4 flex min-h-0 flex-1 flex-col px-2">
-          <div className="flex items-center justify-between px-2.5 pb-1.5 text-micro font-semibold uppercase tracking-wide text-ex-muted">Chats</div>
-          <label className="relative mb-1.5 block">
-            <SearchIcon size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ex-muted" />
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search chats" aria-label="Search chats" className="h-8 w-full rounded-full border border-ex-border bg-ex-panel-2 pl-8 pr-2 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent" />
+        <div className="mt-5 flex min-h-0 flex-1 flex-col px-2.5">
+          <div className="flex items-center justify-between px-1.5 pb-2 text-micro font-semibold uppercase tracking-[0.14em] text-ex-muted">
+            Chats
+            {chats.items.length > 0 && <span className="font-mono normal-case tracking-normal">{chats.items.length}</span>}
+          </div>
+          <label className="relative mb-2 block">
+            <SearchIcon size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-ex-muted" />
+            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search chats" aria-label="Search chats" className="h-9 w-full rounded-xl bg-ex-panel-2 pl-8 pr-2 text-body text-ex-text shadow-[inset_0_0_0_1px_var(--color-ex-border)] outline-none placeholder:text-ex-muted focus:shadow-[inset_0_0_0_1px_var(--color-ex-accent)]" />
           </label>
           <ChatList items={shown} filtered={!!query} onNavigate={onNavigate} />
         </div>
@@ -69,17 +86,24 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
         <div className="flex-1" />
       )}
 
-      <div className="flex flex-col gap-0.5 border-t border-ex-border p-2">
-        <div className={`flex h-9 items-center gap-2.5 px-2.5 text-control text-ex-text ${collapsed ? "justify-center" : ""}`} title={user?.email}>
-          <UserIcon className="shrink-0 text-ex-muted" />
-          {label(user?.name || user?.email || "Account")}
+      <div className="flex flex-col gap-0.5 border-t border-ex-border p-2.5">
+        <div className={`flex h-11 items-center gap-2.5 px-1.5 ${collapsed ? "justify-center" : ""}`} title={user?.email}>
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-ex-accent to-ex-cyan text-[11px] font-semibold text-white shadow-[0_0_14px_-4px_var(--color-ex-cyan)]">{initials(who)}</span>
+          {!collapsed && (
+            <span className="min-w-0">
+              <span className="block truncate text-body font-medium text-ex-text">{user?.name || "Account"}</span>
+              <span className="block truncate text-micro text-ex-muted">{user?.email}</span>
+            </span>
+          )}
         </div>
-        <button type="button" onClick={toggleTheme} title={theme === "dark" ? "Light mode" : "Dark mode"} className={navItem}>
-          {theme === "dark" ? <SunIcon className="shrink-0 text-ex-muted" /> : <MoonIcon className="shrink-0 text-ex-muted" />}
+        <button type="button" onClick={toggleTheme} title={theme === "dark" ? "Light mode" : "Dark mode"} className={`nav-item text-control ${collapsed ? "justify-center px-0" : ""}`}>
+          <span className="nav-icon">{theme === "dark" ? <SunIcon size={15} /> : <MoonIcon size={15} />}</span>
           {label(theme === "dark" ? "Light mode" : "Dark mode")}
         </button>
-        <button type="button" onClick={() => void logout()} title="Sign out" className={navItem}>
-          <LogoutIcon className="shrink-0 text-ex-muted" />
+        <button type="button" onClick={() => void logout()} title="Sign out" className={`nav-item text-control ${collapsed ? "justify-center px-0" : ""}`}>
+          <span className="nav-icon">
+            <LogoutIcon size={15} />
+          </span>
           {label("Sign out")}
         </button>
       </div>
@@ -171,7 +195,7 @@ function ChatRow({ chat, onNavigate }: { chat: Conversation; onNavigate: () => v
 
   return (
     <li ref={root} className="group relative">
-      <NavLink to={`/c/${chat.id}`} onClick={onNavigate} title={problem ?? title0} className="flex h-8 items-center gap-2 rounded-xl pl-2.5 pr-8 text-body text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium">
+      <NavLink to={`/c/${chat.id}`} onClick={onNavigate} title={problem ?? title0} className="flex h-8 items-center gap-2 rounded-lg pl-2.5 pr-8 text-body text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium aria-[current=page]:text-ex-text">
         <span className="truncate">{title0}</span>
         {streaming && <span className="size-1.5 shrink-0 rounded-full bg-ex-accent pulse-soft" role="status" aria-label="Answering" />}
         {problem && <span className="size-1.5 shrink-0 rounded-full bg-ex-down" aria-label={problem} />}

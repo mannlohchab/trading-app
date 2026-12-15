@@ -10,7 +10,7 @@ export function meta({}: Route.MetaArgs) {
   return [{ title: "New backtest session — TradingGurukul" }];
 }
 
-const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
+const card = "surface p-5";
 const field = "w-full rounded-xl border border-ex-border bg-ex-panel-2 px-3 py-2 text-body text-ex-text outline-none focus:border-ex-accent";
 const iso = (ms: number) => {
   const x = new Date(ms);
@@ -93,14 +93,14 @@ export default function NewBacktestPage() {
   const err = (k: string) => errors[k] && <p className="mt-1 text-label text-ex-down">{errors[k]}</p>;
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-5 py-6 md:px-2">
+    <div className="mx-auto w-full max-w-3xl px-5 py-6 md:px-6">
       <div className="text-label text-ex-muted">
         <Link to="/backtests" className="hover:text-ex-text">
           Backtest results
         </Link>{" "}
         / New session
       </div>
-      <h1 className="mt-2 text-[26px] font-semibold tracking-tight text-ex-text">New backtest session</h1>
+      <h1 className="mt-2 font-display text-[28px] font-semibold tracking-tight text-ex-text">New backtest session</h1>
       <p className="mt-1 text-body text-ex-muted">Set up what you will replay. You can start trading it right after.</p>
 
       <form onSubmit={submit} noValidate className="mt-5 space-y-4">
@@ -207,10 +207,10 @@ export default function NewBacktestPage() {
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Link to="/backtests" className="flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2">
+          <Link to="/backtests" className="btn-secondary h-10 px-4 text-body">
             Cancel
           </Link>
-          <button type="submit" disabled={saving} className="flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60">
+          <button type="submit" disabled={saving} className="btn-primary h-10 px-5 text-body font-medium ">
             {saving ? "Creating…" : "Create session"}
           </button>
         </div>
