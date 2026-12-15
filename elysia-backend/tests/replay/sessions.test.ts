@@ -44,7 +44,8 @@ const tradeBody = (seq: number, over: Record<string, unknown> = {}) => ({
 const SESSION_KEYS = [
   'clock_time', 'costs', 'created_at', 'currency', 'id', 'mode', 'name', 'prop_rules',
   'range_end', 'range_start', 'risk', 'share_token', 'starting_balance', 'status', 'symbols', 'updated_at',
-];
+  'phase', 'started_at', 'finished_at', 'attempt_of', 'attempt_no',
+].sort();
 
 describe('replay sessions', () => {
   test('create, get, patch and delete', async () => {
@@ -64,7 +65,9 @@ describe('replay sessions', () => {
 
     const fetched = await c.get(`${M}/sessions/${id}`);
     expect(fetched.status).toBe(200);
-    expect(fetched.body).toEqual(created.body);
+    const { attempts, ...rest } = fetched.body;
+    expect(rest).toEqual(created.body);
+    expect(attempts).toEqual([{ id, attempt_no: 1, phase: 'ready', started_at: null, finished_at: null, stats: { trades: 0, wins: 0, net: 0, avg_r: null } }]);
 
     const patched = await c.patch(`${M}/sessions/${id}`, { name: 'Renamed', costs: { commissionPct: 0.05 }, risk: { autoBreakevenR: 1.5 }, status: 'ARCHIVED' });
     expect(patched.status).toBe(200);

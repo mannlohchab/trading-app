@@ -17,6 +17,7 @@ import { ReplayBook } from './replay-account.js';
 import { sessionBookOpts, sessionClock, pendingTrades, chunkTrades, maxSeq, nextSessionOpen, newsCurrencies, rewindTarget } from './replay-session.js';
 import { SessionAccount, SnapshotRing } from './replay-session-account.js';
 import { SymbolTrack } from './replay-track.js';
+import { liveTrades, reviewFills, openTradeAt, reviewSummary, closedBy, eventTimes, nextEventTime, prevEventTime } from './replay-review.js';
 
 const SV = (d, w = 18) => `<svg viewBox="0 0 18 18" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const IC = {
@@ -55,10 +56,12 @@ function quoteCcy(ins) {
 }
 
 export class Replay {
-  /** session: a backtesting session record (Phase 1) — null for Quick replay, which behaves as before. */
-  constructor(app, cell, session = null) {
+  /** session: a backtesting session record (Phase 1) — null for Quick replay, which behaves as before.
+   *  opts.review: read-only playback of a finished session's stored trades (no orders, nothing saved). */
+  constructor(app, cell, session = null, { review = false } = {}) {
     this.app = app; this.cell = cell; this.ins = cell.ins; this.tf = cell.tf; this.tfSec = tfSeconds(cell.tf);
     this.session = session || null;
+    this.review = !!(session && review); this.reviewTrades = []; this.reviewTimes = [];
     this.picking = true; this.started = false; this.playing = false; this.realtime = false; this.gen = 0;
     this.speed = +lsGet('terminal.replay.speed', 1) || 1;
     this.auto = lsGet('terminal.replay.auto', '1') === '1'; this.interval = lsGet('terminal.replay.interval', 'bar');
@@ -84,7 +87,7 @@ export class Replay {
     this._offs.push(app.on('symbol', c => this.onSymbol(c)));
     if (session) this._offs.push(app.on('active', c => this.onActive(c)));
     this._offs.push(app.on('bars', c => { if (this.started && (c === this.cell || this.app.cells.includes(c))) this.apply(); }));
-    if (this.session) { this._unload = () => this._saveUnload(); window.addEventListener('beforeunload', this._unload); }
+    if (this.session && !this.review) { this._unload = () => this._saveUnload(); window.addEventListener('beforeunload', this._unload); }
     this.buildUI(); this.bindPick();
   }
 
@@ -97,14 +100,19 @@ export class Replay {
    *  saved clock_time (or the range start) and the saved account comes back as it was. */
   async startSession() {
     const s = this.session; if (!s) return;
-    const t = sessionClock(s) / 1000;
+    if (this.review) {                                        // review: the stored trades, from the start of the range
+      try { this.reviewTrades = liveTrades(await get(`/api/replay/sessions/${s.id}/trades`)); }
+      catch (e) { this.reviewTrades = []; toast('Could not load this session\'s trades: ' + e.message, 'error', 6000); }
+      this.reviewTimes = eventTimes(this.reviewTrades);
+    }
+    const t = (this.review ? s.range_start : sessionClock(s)) / 1000;
     if (!(await this.ensureHistory(t))) toast('The session start is before the available history: opening the earliest bar', 'warn', 6000);
     const raw = this.cell.chart.raw;
     let k = E.lastLE(raw.time, t);
     if (k < 0) { k = 0; toast('The session start is before the available history: opening the earliest bar', 'warn', 6000); }
     if (k > raw.time.length - 2) k = Math.max(0, raw.time.length - 2);
     this.started = false;                                     // no flatten: the saved account comes back as it was
-    const st = s.state || {};
+    const st = this.review ? {} : s.state || {};               // review: an empty account, the trades come from the server
     if (st.account) this.account.load(st.account);
     else if (st.book) this.account.load({ book: st.book }, this.ins);   // Phase 1 state: one book, the first symbol's
     this._lastSeq = Number(st.lastSeq) || 0;
@@ -116,6 +124,7 @@ export class Replay {
     this.apply(); this.renderAll();
     this._snap();
     this._scheduleSave();
+    if (this.review) toast(this.reviewTrades.length ? `Replaying ${this.reviewTrades.length} trade${this.reviewTrades.length === 1 ? '' : 's'}: press play, or use Go to → Next trade` : 'This session has no trades to replay', 'info', 6000);
   }
   /** range_end (unix ms) reached: pause and say so (rather than "latest available data"). this.T is seconds. */
   _pastSessionEnd() {
@@ -129,7 +138,7 @@ export class Replay {
   // ---------------------------------------------------------------- session persistence
   /** Debounced save: ~3 s after the account changes, and immediately on pause / exit / unload. */
   _scheduleSave() {
-    if (!this.session) return;
+    if (!this.session || this.review || this._finished) return;
     clearTimeout(this._saveT);
     this._saveT = setTimeout(() => { this._saveT = 0; this._saveState(); }, 3000);
   }
@@ -140,7 +149,7 @@ export class Replay {
   }
   /** Uploads new round trips (idempotent by seq) then the clock + account. Failures toast and retry on the next save. */
   async _saveState() {
-    if (!this.session) return;
+    if (!this.session || this.review || this._finished) return;
     if (this._moving) { this._scheduleSave(); return; }    // repositioning: the clock is not settled yet
     clearTimeout(this._saveT); this._saveT = 0;
     if (this._saving) { this._saveAgain = true; return; }
@@ -165,7 +174,7 @@ export class Replay {
   }
   /** beforeunload: fire-and-forget saves that outlive the page (keepalive). */
   _saveUnload() {
-    if (!this.session || this._unloaded) return;
+    if (!this.session || this.review || this._finished || this._unloaded) return;
     this._unloaded = true;
     clearTimeout(this._saveT); this._saveT = 0;
     try {
@@ -354,7 +363,11 @@ export class Replay {
   }
   reachedEnd() {
     this.atEnd = true; this.pause();
-    if (this._pastSessionEnd()) { this._scheduleSave(); return toast('Session end reached', 'info', 6000); }
+    if (this._pastSessionEnd()) {
+      if (this.review) return toast('End of the session replay', 'info', 5000);
+      toast('Session end reached: finishing the session…', 'info', 4000);
+      return this.finish({ auto: true });
+    }
     toast('Replay reached the latest available data. Use Jump to real time, or select another bar.', 'info', 5000);
   }
   setSpeed(x) { this.speed = x; lsSet('terminal.replay.speed', x); if (this.playing) { this._t0 = performance.now(); this._n = 0; clearTimeout(this._timer); this._loop(); } this.renderBar(); }
@@ -411,6 +424,7 @@ export class Replay {
     return (v < 0 ? '-' : signed && v > 0 ? '+' : '') + s + ' ' + this.ccy;
   }
   canTrade() {
+    if (this.review) { toast('This is a replay of a finished session: trading is off. Re-attempt it from the results page to trade it again.', 'info', 5000); return false; }
     if (this.realtime) { toast('Replay is showing real time: select a bar to continue replay trading', 'info'); return false; }
     if (!this.started) { toast('Select a starting bar first', 'info'); return false; }
     if (this.price == null) return false;
@@ -437,6 +451,7 @@ export class Replay {
     this.syncOverlay(); this.renderPanel(true);
   }
   _overlayData(b) {
+    if (this.review) return this._reviewOverlay(b);
     return { key: b.ins.key, pos: b.pos.qty ? { qty: b.pos.qty, avg: b.pos.avg, mult: b.k, fx: 1 } : null, orders: b.working().map(o => ({ ...o })),
       fills: b.fills.map(f => ({ ...f })), meta: { mult: b.k, fx: 1 }, fmtMoney: v => this.money(v, true) };
   }
@@ -456,6 +471,7 @@ export class Replay {
   actions() { return this._actionsFor(this.book, () => this.price); }
   /** Chart overlay actions (drag TP/SL, cancel, close) for one book at its own replay price. */
   _actionsFor(b, px) {
+    if (this.review) { const off = () => { }; return { closePosition: off, cancelOrder: off, modifyOrder: off, setBrackets: off, openAccount: () => this.setPanel('open') }; }
     const res = r => { if (r?.error) toast(r.error, 'error', 5000); this.drainEvents(); };
     return {
       closePosition: () => { if (!this.canTrade()) return; this._snap(); b.closePosition(px(), this.T); this.drainEvents(); },
@@ -467,6 +483,7 @@ export class Replay {
   }
   /** "+" menu / chart menu items at a price (main.js tradeMenuItems routes here while replay owns the chart). */
   menuItems(price) {
+    if (this.review) return [{ label: 'Replay of a finished session: trading is off', icon: 'trade', disabled: true }];
     if (!this.started || this.price == null) return [{ label: 'Replay trading: select a starting bar first', icon: 'trade', disabled: true }];
     const tick = this.ins.tick || 0.05, px = roundTick(price, tick), P = fmtPrice(px, this.dec), q = this.qty;
     const mk = side => { const t = orderTypeAt(side, px, this.price); return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${fmtQty(q)} ${this.ins.display} @ ${P} ${t.toLowerCase()} (replay)`, icon: 'trade', action: () => this.order({ side, otype: t === 'STOP' ? 'SL-M' : 'LIMIT', price: t === 'LIMIT' ? px : null, trigger: t === 'STOP' ? px : null }) }; };
@@ -615,8 +632,63 @@ export class Replay {
     return +lsGet('terminal.replay.qty.' + i.key, 0) || this.app.tradeQty(i) || (i.exch === 'BINANCE' ? 0.01 : isGlobal(i) ? 1 : qtyStep(i));
   }
 
+  // ---------------------------------------------------------------- review of a finished session
+  /** Overlay data for one symbol at the replay clock: the fills so far and the position open then (read-only). */
+  _reviewOverlay(b) {
+    const key = b.ins.key, T = this.T ?? -Infinity, open = openTradeAt(this.reviewTrades, key, T);
+    return { key, pos: open ? { qty: open.qty, avg: open.avg, mult: b.k, fx: 1 } : null, orders: [], fills: reviewFills(this.reviewTrades, key, T),
+      meta: { mult: b.k, fx: 1 }, fmtMoney: v => this.money(v, true), readonly: true };
+  }
+  async gotoNextTrade() {
+    if (!this.started) return;
+    const t = nextEventTime(this.reviewTimes, this.T);
+    if (t == null) return toast(this.reviewTimes.length ? 'No more trades after this point' : 'This session has no trades', 'info');
+    if (t >= this.session.range_end / 1000) return toast('No more trades after this point', 'info');
+    return this.fastForward(T => T >= t, `${util.fmtDate(t)} ${util.fmtTime(t, true)}`, t);
+  }
+  async gotoPrevTrade() {
+    if (!this.started) return;
+    const t = prevEventTime(this.reviewTimes, this.T);
+    if (t == null) return toast('No earlier trades', 'info');
+    await this._reposition(t);
+    this.syncOverlay();
+  }
+  _renderReviewPanel() {
+    if (this.panel.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;   // keep an open dropdown
+    const el = this.panel, T = this.T ?? -Infinity, col = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+    const sum = reviewSummary(this.reviewTrades, T, this.session.starting_balance);
+    const opens = this.session.symbols.map(k => [k, openTradeAt(this.reviewTrades, k, T)]).filter(([, o]) => o);
+    const unr = opens.reduce((s, [k, o]) => { const px = this._priceOf(k), b = this.account.get(k); return px == null ? s : s + (px - o.avg) * o.qty * (b?.k || 1); }, 0);
+    const tm = t => `${util.fmtDate(t)} ${util.fmtTime(t, true)}`;
+    const P = (v, key) => v == null ? '' : fmtPrice(v, key === this.ins.key ? this.dec : util.decimalsFor(this.account.get(key)?.ins.tick || 0.05));
+    const head = `<div class="rt-head">
+        <button class="rt-title" data-a="toggle" title="${this.panelOpen ? 'Minimise' : 'Expand'}">Reviewing ${esc(this.session.name)} <span class="rt-chev${this.panelOpen ? ' open' : ''}">${IC.chev}</span></button>
+        ${this.session.symbols.length > 1 ? `<label class="rt-qty" title="Session symbol (the active chart follows it)">Symbol <select class="select" data-a="sym">${this.session.symbols.map(k => `<option value="${esc(k)}" ${k === this.ins.key ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>` : ''}
+        <span class="rt-bal" title="Balance at this point of the replay">${esc(this.money(sum.balance))}</span>
+        <span class="rt-kv"><small>Unrealized PnL</small><b class="${col(unr)}">${esc(this.money(unr, true))}</b></span>
+        <span class="rt-kv"><small>Realized PnL</small><b class="${col(sum.realized)}">${esc(this.money(sum.realized, true))}</b></span>
+        <span class="rt-kv"><small>Equity</small><b>${esc(this.money(sum.balance + unr))}</b></span>
+        <span class="rt-kv"><small>Trades closed</small><b>${sum.closed} of ${sum.total}</b></span>
+        <span style="flex:1"></span>
+        <button class="btn sm" data-a="rv-prev" title="Previous trade entry or exit">Previous trade</button><button class="btn sm" data-a="rv-next" title="Next trade entry or exit">Next trade</button>
+        <span class="rt-win">${this.panelState === 'min' ? `<button data-a="pmin" title="Restore panel">${IC.pup}</button>` : `<button data-a="pmin" title="Minimise panel">${IC.pmin}</button>`}${this.panelState === 'max' ? `<button data-a="pmax" title="Restore panel size">${IC.prestore}</button>` : `<button data-a="pmax" title="Maximise panel">${IC.pmax}</button>`}<button data-a="phide" title="Hide panel (bring it back with the panel button on the replay toolbar)">${IC.pclose}</button></span>
+      </div>`;
+    let body = '';
+    if (this.panelOpen) {
+      const rows = closedBy(this.reviewTrades, T);
+      const openRows = opens.map(([k, o]) => { const px = this._priceOf(k), u = px == null ? null : (px - o.avg) * o.qty * (this.account.get(k)?.k || 1);
+        return `<tr><td>Open since ${tm(o.trade.entry_time / 1000)}</td><td>${esc(this._display(k))}</td><td class="${o.qty > 0 ? 'buy' : 'sell'}">${o.qty > 0 ? 'Long' : 'Short'}</td><td>${fmtQty(Math.abs(o.qty))}</td><td>${P(o.avg, k)}</td><td>${P(px, k)}</td><td class="${col(u)}">${u == null ? '—' : esc(this.money(u, true))}</td><td>open</td></tr>`; });
+      const closedRows = rows.map(t => `<tr><td>${tm(t.exit_time / 1000)}</td><td>${esc(this._display(t.symbol_key))}</td><td class="${t.side === 'LONG' ? 'buy' : 'sell'}">${t.side === 'LONG' ? 'Long' : 'Short'}</td><td>${fmtQty(Number(t.qty))}</td><td>${P(Number(t.entry_price), t.symbol_key)}</td><td>${P(Number(t.exit_price), t.symbol_key)}</td><td class="${col(Number(t.net))}">${esc(this.money(Number(t.net), true))}</td><td>${esc(t.exit_reason || '')}</td></tr>`);
+      body = openRows.length || closedRows.length
+        ? `<div class="rt-body"><table class="rt-t"><thead><tr><th>Closed (replay time)</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit / last</th><th>Net PnL</th><th>Reason</th></tr></thead><tbody>${openRows.join('')}${closedRows.join('')}</tbody></table></div>`
+        : `<div class="rt-body"><div class="rt-none">${this.reviewTrades.length ? 'No trades yet at this point: press play or Next trade' : 'This session has no trades'}</div></div>`;
+    }
+    el.innerHTML = head + body;
+    el.classList.toggle('collapsed', this.panelState === 'min'); el.classList.toggle('max', this.panelState === 'max'); el.classList.toggle('hidden', this.panelState === 'hidden');
+  }
+
   // ---------------------------------------------------------------- session: tracks, snapshots, rewind, go-to
-  _snap() { if (this.session && this.started && this.T != null) this.snaps.push(this.T, this.account.toJSON()); }
+  _snap() { if (this.session && !this.review && this.started && this.T != null) this.snaps.push(this.T, this.account.toJSON()); }
   _hasEvents() { for (const b of this.account.books.values()) if (b.events.length) return true; return false; }
   _display(key) { return key === this.ins.key ? this.ins.display : this.tracks?.get(key)?.ins.display || this.account?.get(key)?.ins.display || key.split(':').pop(); }
   _prices() { const p = { [this.ins.key]: this.price }; for (const [k, x] of this.tracks || []) p[k] = x.track.price; return p; }
@@ -687,6 +759,7 @@ export class Replay {
   }
   rewindBar() {
     if (!this.session || !this.started) return;
+    if (this.review) return this.gotoPrevTrade();
     const t = rewindTarget(this.cell.chart.raw.time, this.T);
     if (t == null) return toast('Nothing to rewind to', 'info');
     return this.rewindTo(t);
@@ -732,6 +805,13 @@ export class Replay {
     if (r === 'end') this.reachedEnd();
   }
   gotoMenu(anchor) {
+    if (this.review) {
+      const el = menu(anchor, [{ head: 'Go to' },
+        { label: 'Next trade entry or exit', icon: IC.step, action: () => this.gotoNextTrade() },
+        { label: 'Previous trade entry or exit', icon: IC.rewind, action: () => this.gotoPrevTrade() },
+        { label: 'Date…', icon: IC.date, action: () => this.gotoDate() }]);
+      return this._up(el, anchor);
+    }
     const prop = this.session.mode === 'prop';
     const items = [{ head: 'Go to' },
       { label: 'Next session open', icon: IC.step, action: () => this.gotoSessionOpen() },
@@ -778,7 +858,7 @@ export class Replay {
     const tz = util.getTimezone(), off = tz === 'UTC' || tz === 'Etc/UTC' ? '+00:00' : '+05:30';
     const t = Date.parse(`${dd}T${tt}:00${off}`) / 1000;
     if (!isFinite(t)) return toast('Date not understood', 'warn');
-    if (t < this.T) return this.rewindTo(t);
+    if (t < this.T) return this.review ? this._reposition(t) : this.rewindTo(t);
     if (t >= this.session.range_end / 1000) toast('That is after the session end: going to the end', 'info');
     return this.fastForward(T => T >= t, `${util.fmtDate(t)} ${util.fmtTime(t, true)}`, t);
   }
@@ -792,12 +872,15 @@ export class Replay {
   }
   async exit() {
     this.pause();
+    if (this.review) { this.destroy(); return this._toResults(); }
     if (this.session) {                                                   // sessions autosave: no /api/docs/replay prompt
-      const v = await modal({ title: 'Exit backtesting session?', body: `<p style="margin:0">Your progress is saved automatically. Reopen it from Replay → Open backtesting session.</p>`,
-        buttons: [{ label: 'Cancel', value: null }, { label: 'Exit', primary: true, value: 1 }] });
+      const v = await modal({ title: 'Leave this session?', body: `<p style="margin:0">Your progress is saved, so you can continue later from the session page. To end the session and see your results, use Finish instead.</p>`,
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Finish session', value: 'finish' }, { label: 'Leave', primary: true, value: 'leave' }] });
       if (!v) return;
+      if (v === 'finish') return this.finish({ auto: true });
       await this._saveState();
-      return this.destroy();
+      this.destroy();
+      return this._toResults();
     }
     const body = document.createElement('div');
     body.innerHTML = `<p style="margin:0 0 12px">Save the replay to continue it later. Otherwise, your progress will be lost.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="save"${this.started ? '' : ' disabled'}> Save this replay</label>`;
@@ -806,6 +889,52 @@ export class Replay {
     if (body.querySelector('[name=save]').checked && this.started) await this.save();
     this.destroy();
   }
+  /** Back to the session's page in the web app. */
+  _toResults() { if (this.session) location.href = '/backtests/' + encodeURIComponent(this.session.id); }
+
+  /**
+   * Finish the session (Finish button, or the range end when auto): working orders are cancelled and
+   * open positions close at the replay price (exit reason SESSION_END), everything is saved, the
+   * server locks the session and the page goes to the results. On a failed save nothing is locked.
+   */
+  async finish({ auto = false } = {}) {
+    if (!this.session || this.review || this._finishing || this._finished) return;
+    this.pause();
+    if (!auto) {
+      const open = [...this.account.books.values()].some(b => b.pos.qty || b.working().length);
+      const v = await modal({ title: 'Finish this session?', body: `<p style="margin:0">${open ? 'Open positions close at the current replay price and working orders are cancelled. ' : ''}A finished session can no longer be traded. You will see its results, and can replay it or re-attempt the same setup.</p>`,
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Finish session', primary: true, value: 1 }] });
+      if (!v) return;
+    }
+    this._finishing = true;
+    try {
+      if (this.started && this.T != null) {
+        for (const [key, b] of this.account.books) {
+          for (const o of b.working()) b.cancel(o.id, 'session finished');
+          if (b.pos.qty) {
+            const px = this._priceOf(key) ?? b.pos.avg;
+            b.place({ side: b.pos.qty > 0 ? 'SELL' : 'BUY', qty: Math.abs(b.pos.qty), otype: 'MARKET', note: 'session finished', fill_reason: 'SESSION_END' }, px, this.T);
+          }
+        }
+        this.drainEvents(true);
+      }
+      clearTimeout(this._saveT); this._saveT = 0; clearTimeout(this._retryT); this._retryT = 0;
+      for (let i = 0; this._saving && i < 200; i++) await new Promise(r => setTimeout(r, 50));   // let a save in flight land first
+      const id = this.session.id, pending = pendingTrades(this.account.roundTrips(), this._lastSeq);
+      for (const chunk of chunkTrades(pending)) await post(`/api/replay/sessions/${id}/trades`, { trades: chunk });
+      this._lastSeq = maxSeq(pending, this._lastSeq);
+      await put(`/api/replay/sessions/${id}/state`, this._stateBody());
+      await post(`/api/replay/sessions/${id}/finish`, {});
+    } catch (e) {
+      this._finishing = false;
+      return toast('Could not finish the session: ' + e.message + '. Nothing was lost; try Finish again.', 'error', 8000);
+    }
+    this._finished = true; this._finishing = false;          // no more saves: the server would refuse them anyway
+    this.destroy();
+    toast('Session finished: opening your results…', 'ok', 3000);
+    this._toResults();
+  }
+
   destroy() {
     this.pause(); this.gen++; clearTimeout(this._panelT);
     if (this.session) { clearTimeout(this._saveT); this._saveT = 0; clearTimeout(this._retryT); this._retryT = 0; if (this._unload) { window.removeEventListener('beforeunload', this._unload); this._unload = null; } this._saveState(); }
@@ -855,6 +984,7 @@ export class Replay {
       if (a === 'jump') return this.jumpToRealtime();
       if (a === 'panel') return this.setPanel(this.panelState === 'hidden' ? 'open' : 'hidden');
       if (a === 'exit') return this.exit();
+      if (a === 'finish') return this.finish();
     };
     this.panel.onclick = e => this.onPanelClick(e);
     this.panel.onchange = e => {
@@ -902,20 +1032,22 @@ export class Replay {
     if (!this.bar) return;
     const live = this.started, iv = this.curInterval();
     const ivName = { tick: '1 tick', '1s': '1 second', '1m': '1 minute', bar: tfLabel(this.tf) }[iv];
-    this.bar.innerHTML = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="Backtesting session" style="font-weight:600;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis">${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
+    this.bar.innerHTML = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="${this.review ? 'Replay of a finished session' : 'Backtesting session'}" style="font-weight:600;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis">${this.review ? 'Replay · ' : ''}${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
       <div class="rb-m">
         ${this.session ? '' : `<button class="rb-btn rb-sel${this.picking ? ' on' : ''}" data-a="select" title="Select starting point">${IC.select}<span>Select bar</span>${IC.chev}</button>
         <span class="rb-sep"></span>`}
-        ${this.session ? `<button class="rb-btn" data-a="rewind" title="${this.session.mode === 'prop' ? 'Rewind is not allowed in prop firm challenges' : 'Rewind one bar (Shift+←)'}" ${live && this.session.mode !== 'prop' ? '' : 'disabled'}>${IC.rewind}</button>` : ''}
+        ${this.session ? (this.review
+          ? `<button class="rb-btn" data-a="rewind" title="Previous trade entry or exit (Shift+←)" ${live ? '' : 'disabled'}>${IC.rewind}</button>`
+          : `<button class="rb-btn" data-a="rewind" title="${this.session.mode === 'prop' ? 'Rewind is not allowed in prop firm challenges' : 'Rewind one bar (Shift+←)'}" ${live && this.session.mode !== 'prop' ? '' : 'disabled'}>${IC.rewind}</button>`) : ''}
         <button class="rb-btn" data-a="play" title="${this.playing ? 'Pause' : 'Play'} (Shift+↓)" ${live ? '' : 'disabled'}>${this.playing ? IC.pause : IC.play}</button>
         <button class="rb-btn" data-a="step" title="Forward (Shift+→)" ${live ? '' : 'disabled'}>${IC.step}</button>
         <span class="rb-sep"></span>
         <button class="rb-btn rb-txt" data-a="speed" title="Replay speed: ${esc(E.SPEEDS.find(s => s.x === this.speed)?.label || '')}">${this.speed}x</button>
         <button class="rb-btn rb-txt" data-a="interval" title="Update interval: ${esc(ivName)}${this.auto ? ' (auto)' : ''}">${this.ivShort(iv)}</button>
         <span class="rb-sep"></span>
-        ${this.session ? `<button class="rb-btn rb-txt" data-a="goto" title="Go to the next session open, trade close, news event or a date" ${live ? '' : 'disabled'}>Go to</button>` : `<button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>`}
+        ${this.session ? `<button class="rb-btn rb-txt" data-a="goto" title="${this.review ? 'Go to the next or previous trade, or a date' : 'Go to the next session open, trade close, news event or a date'}" ${live ? '' : 'disabled'}>Go to</button>` : `<button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>`}
       </div>
-      <div class="rb-r"><button class="rb-btn${this.panelState !== 'hidden' ? ' on' : ''}" data-a="panel" title="${this.panelState === 'hidden' ? 'Show' : 'Hide'} the Replay Trading panel">${IC.panel}</button><button class="rb-btn" data-a="exit" title="Exit Bar Replay">${IC.close}</button></div>`;
+      <div class="rb-r">${this.session && !this.review ? `<button class="rb-btn rb-txt" data-a="finish" title="Finish the session and see your results" ${live ? '' : 'disabled'} style="font-weight:600">Finish</button>` : ''}<button class="rb-btn${this.panelState !== 'hidden' ? ' on' : ''}" data-a="panel" title="${this.panelState === 'hidden' ? 'Show' : 'Hide'} the Replay Trading panel">${IC.panel}</button><button class="rb-btn" data-a="exit" title="${this.session ? 'Back to the session page' : 'Exit Bar Replay'}">${IC.close}</button></div>`;
   }
   clockText() {
     if (this.picking && !this.started) return 'Click a bar to start';
@@ -935,6 +1067,7 @@ export class Replay {
   renderPanelSoon() { if (this._panelT) return; this._panelT = setTimeout(() => { this._panelT = 0; this.renderPanel(); }, 200); }
   renderPanel(full = false) {
     const el = this.panel; if (!el) return;
+    if (this.review) return this._renderReviewPanel();
     const s = this.session ? this.account.summary(this._prices()) : this.book.summary(this.price), col = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
     const nFills = this.session ? [...this.account.books.values()].reduce((n, b) => n + b.fills.length, 0) : this.book.fills.length;
     const syms = this.session?.symbols || [];
@@ -1006,6 +1139,9 @@ export class Replay {
     if (a === 'pmin') return this.setPanel(this.panelState === 'min' ? 'open' : 'min');
     if (a === 'pmax') return this.setPanel(this.panelState === 'max' ? 'open' : 'max');
     if (a === 'phide') return this.setPanel('hidden');
+    if (a === 'rv-next') return this.gotoNextTrade();
+    if (a === 'rv-prev') return this.gotoPrevTrade();
+    if (this.review) return;
     if (a === 'buy' || a === 'sell') return this.market(a.toUpperCase());
     if (a === 'ticket') return this.ticket();
     const key = b.dataset.key, bk = key && this.session ? this.account.get(key) : this.book, px = key ? this._priceOf(key) : this.price;

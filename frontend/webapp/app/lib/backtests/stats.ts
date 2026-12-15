@@ -105,6 +105,19 @@ export function computeStats(all: ReplayTrade[], startingBalance: number): Sessi
   };
 }
 
+/** Where a session is in its life: set up, being traded, or finished (read-only). */
+export type ReplayPhase = "ready" | "running" | "finished";
+
+/** One attempt of a session's family (the first attempt and its re-attempts). */
+export interface ReplayAttempt {
+  id: string;
+  attempt_no: number;
+  phase: ReplayPhase;
+  started_at: number | null;
+  finished_at: number | null;
+  stats: { trades: number; wins: number; net: number; avg_r: number | null };
+}
+
 /** Session summary as the list endpoint returns it. */
 export interface ReplaySession {
   id: string;
@@ -119,8 +132,17 @@ export interface ReplaySession {
   clock_time: number;
   share_token?: string | null;
   prop_rules?: { profitTargetPct: number; maxDailyLossPct: number; maxTotalLossPct: number } | null;
+  costs?: { spread?: number; commissionPerLot?: number; commissionPct?: number };
+  risk?: { defaultRiskPct?: number; autoBreakevenR?: number };
+  phase: ReplayPhase;
+  started_at: number | null;
+  finished_at: number | null;
+  attempt_of: string | null;
+  attempt_no: number;
   created_at: number;
   updated_at: number;
+  /** From GET /sessions/:id only: every attempt of this session's family, oldest first. */
+  attempts?: ReplayAttempt[];
   /** From the list endpoint only. */
   stats?: { trades: number; wins: number; net: number; avg_r: number | null };
 }

@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import type { Route } from "./+types/backtest-detail";
 import { AnalyticsView } from "../components/backtests/AnalyticsView";
 import { Journal } from "../components/backtests/Journal";
 import { EquityChart } from "../components/charts/EquityChart";
 import { ApiError } from "../lib/api/client";
 import { humanizeApiError } from "../lib/auth";
-import { getSession, listSessionTrades, openInTerminal } from "../lib/backtests/api";
+import { deleteSession, getSession, listSessionTrades, openInTerminal, reattemptSession, reviewInTerminal, startSession } from "../lib/backtests/api";
 import { exportCsvUrl, getAnalytics, listPlaybooks, shareSession, shareUrl, unshareSession, type Analytics, type AnalyticsFilter, type Playbook } from "../lib/backtests/insights";
-import { computeStats, equityCurve, liveTrades, money, pct, rFmt, shortDate, symbolName, type ReplaySession, type ReplayTrade, type SessionStats } from "../lib/backtests/stats";
-import { toneOf } from "./backtests";
+import { computeStats, equityCurve, liveTrades, money, pct, rFmt, shortDate, symbolName, type ReplayAttempt, type ReplaySession, type ReplayTrade, type SessionStats } from "../lib/backtests/stats";
+import { PHASE, toneOf } from "./backtests";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Backtest session — TradingGurukul" }];
@@ -20,7 +20,7 @@ const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
 
 type Tab = "overview" | "trades" | "journal" | "analytics";
 const TABS: [Tab, string][] = [
-  ["overview", "Overview"],
+  ["overview", "Summary"],
   ["trades", "Trades"],
   ["journal", "Journal"],
   ["analytics", "Analytics"],
@@ -83,42 +83,47 @@ export default function BacktestDetailPage() {
             <div className="flex min-w-0 flex-wrap items-center gap-3">
               <h1 className="truncate text-[26px] font-semibold tracking-tight text-ex-text">{session.name}</h1>
               <span className="rounded-full border border-ex-border bg-ex-panel px-2.5 py-0.5 text-label text-ex-muted">
-                <span className={`mr-1.5 inline-block size-1.5 rounded-full ${session.status === "ACTIVE" ? "bg-ex-up" : "bg-ex-muted"}`} />
-                {session.mode === "prop" ? "Prop" : "Practice"} · {session.status.toLowerCase()}
+                <span className={`mr-1.5 inline-block size-1.5 rounded-full ${PHASE[session.phase].dot}`} />
+                {session.mode === "prop" ? "Prop" : "Practice"} · {PHASE[session.phase].label}
+                {session.attempt_no > 1 ? ` · attempt ${session.attempt_no}` : ""}
+                {session.status === "ARCHIVED" ? " · archived" : ""}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <ShareButton sessionId={session.id} initialToken={session.share_token ?? null} />
-              <a href={exportCsvUrl(session.id)} download className="flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2">
-                Export CSV
-              </a>
-              <a href={openInTerminal(session.id)} className="flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover">
-                Open in terminal
-              </a>
-            </div>
+            <Actions session={session} />
           </div>
-
-          <div className="mt-4 inline-flex rounded-full border border-ex-border bg-ex-panel p-1 shadow-card" role="tablist">
-            {TABS.map(([t, name]) => (
-              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`h-8 rounded-full px-4 text-body ${tab === t ? "bg-ex-panel-2 font-medium text-ex-text" : "text-ex-muted hover:text-ex-text"}`}>
-                {t === "trades" ? `Trades · ${stats.trades}` : name}
-              </button>
-            ))}
-          </div>
-
-          {tab === "overview" && <Overview session={session} stats={stats} curve={curve} rows={rows} onAllTrades={() => setTab("trades")} />}
-          {tab === "trades" && <TradeTable session={session} rows={rows} />}
-          {tab === "journal" && (
-            <Journal
-              sessionId={session.id}
-              currency={session.currency}
-              trades={rows}
-              playbooks={playbooks}
-              onTradeSaved={(t) => setTrades((all) => all && all.map((x) => (x.id === t.id ? { ...x, ...t } : x)))}
-              onPlaybooksChanged={reloadPlaybooks}
-            />
+          {session.phase === "finished" && session.finished_at && (
+            <p className="mt-2 text-body text-ex-muted">
+              Finished {when(session.finished_at)}. Replay it to watch your trades play back on the chart, or re-attempt the same setup from the start.
+            </p>
           )}
-          {tab === "analytics" && <AnalyticsTab session={session} rows={rows} playbooks={playbooks} />}
+
+          {session.phase === "ready" ? (
+            <Ready session={session} />
+          ) : (
+            <>
+              <div className="mt-4 inline-flex rounded-full border border-ex-border bg-ex-panel p-1 shadow-card" role="tablist">
+                {TABS.map(([t, name]) => (
+                  <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`h-8 rounded-full px-4 text-body ${tab === t ? "bg-ex-panel-2 font-medium text-ex-text" : "text-ex-muted hover:text-ex-text"}`}>
+                    {t === "trades" ? `Trades · ${stats.trades}` : name}
+                  </button>
+                ))}
+              </div>
+
+              {tab === "overview" && <Overview session={session} stats={stats} curve={curve} rows={rows} onAllTrades={() => setTab("trades")} />}
+              {tab === "trades" && <TradeTable session={session} rows={rows} />}
+              {tab === "journal" && (
+                <Journal
+                  sessionId={session.id}
+                  currency={session.currency}
+                  trades={rows}
+                  playbooks={playbooks}
+                  onTradeSaved={(t) => setTrades((all) => all && all.map((x) => (x.id === t.id ? { ...x, ...t } : x)))}
+                  onPlaybooksChanged={reloadPlaybooks}
+                />
+              )}
+              {tab === "analytics" && <AnalyticsTab session={session} rows={rows} playbooks={playbooks} />}
+            </>
+          )}
         </>
       )}
     </div>
@@ -208,7 +213,7 @@ function Overview({ session, stats, curve, rows, onAllTrades }: { session: Repla
             rows={[
               ["Symbols", session.symbols.map(symbolName).join(", ")],
               ["Range", `${shortDate(session.range_start)} – ${shortDate(session.range_end)}`],
-              ["Replay clock", shortDate(session.clock_time)],
+              session.phase === "finished" && session.finished_at ? ["Finished", shortDate(session.finished_at)] : ["Replay clock", shortDate(session.clock_time)],
               ["Starting balance", money(session.starting_balance, c)],
               ["Mode", session.mode === "prop" ? "Prop firm" : "Practice"],
             ]}
@@ -231,6 +236,8 @@ function Overview({ session, stats, curve, rows, onAllTrades }: { session: Repla
           )}
         </section>
 
+        {(session.attempts?.length ?? 0) > 1 && <Attempts session={session} />}
+
         <section className={card}>
           <Heading>Best and worst</Heading>
           {!stats.best && !stats.worst ? (
@@ -244,6 +251,159 @@ function Overview({ session, stats, curve, rows, onAllTrades }: { session: Repla
         </section>
       </div>
     </div>
+  );
+}
+
+/** Header buttons for each phase: Start (ready), Continue (running), Replay and Re-attempt (finished). */
+function Actions({ session }: { session: ReplaySession }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const run = (name: string, fn: () => Promise<void>) => async () => {
+    setBusy(name);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(humanizeApiError(e));
+      setBusy(null);
+    }
+  };
+  const start = run("start", async () => {
+    await startSession(session.id);
+    window.location.href = openInTerminal(session.id);
+  });
+  const reattempt = run("reattempt", async () => {
+    const next = await reattemptSession(session.id);
+    setBusy(null);
+    navigate(`/backtests/${next.id}`);
+  });
+  const remove = run("delete", async () => {
+    if (!window.confirm(`Delete "${session.name}"? This cannot be undone.`)) return setBusy(null);
+    await deleteSession(session.id);
+    navigate("/backtests");
+  });
+  const primary = "flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60";
+  const secondary = "flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2 disabled:opacity-60";
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {session.phase === "ready" && (
+          <>
+            <button type="button" onClick={remove} disabled={!!busy} className={secondary}>
+              Delete
+            </button>
+            <button type="button" onClick={start} disabled={!!busy} className={primary}>
+              {busy === "start" ? "Starting…" : "Start session"}
+            </button>
+          </>
+        )}
+        {session.phase !== "ready" && (
+          <>
+            <ShareButton sessionId={session.id} initialToken={session.share_token ?? null} />
+            <a href={exportCsvUrl(session.id)} download className={secondary}>
+              Export CSV
+            </a>
+          </>
+        )}
+        {session.phase === "running" && (
+          <a href={openInTerminal(session.id)} className={primary}>
+            Continue session
+          </a>
+        )}
+        {session.phase === "finished" && (
+          <>
+            <button type="button" onClick={reattempt} disabled={!!busy} className={secondary}>
+              {busy === "reattempt" ? "Creating…" : "Re-attempt"}
+            </button>
+            <a href={reviewInTerminal(session.id)} className={primary}>
+              Replay session
+            </a>
+          </>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-label text-ex-down">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Not started yet: the setup to check before pressing Start. */
+function Ready({ session }: { session: ReplaySession }) {
+  const c = session.currency;
+  const costs = session.costs ?? {};
+  const risk = session.risk ?? {};
+  const num = (v: number | undefined, suffix = "") => (v == null ? "—" : `${v}${suffix}`);
+  return (
+    <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <section className={`${card} lg:col-span-2`}>
+        <Heading>Ready to start</Heading>
+        <p className="mt-2 text-body text-ex-muted">
+          Start session opens the terminal at {shortDate(session.range_start)} with {money(session.starting_balance, c)}. Trade as the bars play forward; your progress saves as you go. Press Finish in the replay bar when you are done, or the session finishes on its own at {shortDate(session.range_end)}. You will come back here to see the result.
+        </p>
+        <Rows
+          rows={[
+            ["Symbols", session.symbols.map(symbolName).join(", ")],
+            ["Range", `${shortDate(session.range_start)} – ${shortDate(session.range_end)}`],
+            ["Starting balance", money(session.starting_balance, c)],
+            ["Mode", session.mode === "prop" ? "Prop firm challenge" : "Practice"],
+            ...(session.prop_rules
+              ? ([
+                  ["Profit target", `${session.prop_rules.profitTargetPct}%`],
+                  ["Max daily loss", `${session.prop_rules.maxDailyLossPct}%`],
+                  ["Max total loss", `${session.prop_rules.maxTotalLossPct}%`],
+                ] as [string, string][])
+              : []),
+          ]}
+        />
+      </section>
+      <div className="grid content-start gap-4">
+        <section className={card}>
+          <Heading>Costs and risk</Heading>
+          <Rows
+            rows={[
+              ["Spread", num(costs.spread)],
+              ["Commission per unit", num(costs.commissionPerLot)],
+              ["Commission", num(costs.commissionPct, "%")],
+              ["Default risk", num(risk.defaultRiskPct, "%")],
+              ["Auto-breakeven", risk.autoBreakevenR ? `${risk.autoBreakevenR}R` : "Off"],
+            ]}
+          />
+        </section>
+        {(session.attempts?.length ?? 0) > 1 && <Attempts session={session} />}
+      </div>
+    </div>
+  );
+}
+
+/** Every attempt of this setup, so re-attempts can be compared. */
+function Attempts({ session }: { session: ReplaySession }) {
+  const list: ReplayAttempt[] = session.attempts ?? [];
+  return (
+    <section className={card}>
+      <Heading>Attempts</Heading>
+      <ul className="mt-2 divide-y divide-ex-border">
+        {list.map((a) => {
+          const wr = a.stats.trades ? (a.stats.wins / a.stats.trades) * 100 : null;
+          const current = a.id === session.id;
+          return (
+            <li key={a.id}>
+              <Link to={`/backtests/${a.id}`} aria-current={current ? "page" : undefined} className={`-mx-2 flex items-center gap-3 rounded-xl px-2 py-2.5 ${current ? "bg-ex-panel-2" : "hover:bg-ex-panel-2/60"}`}>
+                <span className="w-20 shrink-0 text-body font-medium text-ex-text">Attempt {a.attempt_no}</span>
+                <span className="min-w-0 flex-1 truncate text-micro text-ex-muted">
+                  {PHASE[a.phase].label} · {a.stats.trades} trades{wr == null ? "" : ` · ${pct(wr, 0)} won`}
+                </span>
+                <span className={`text-body font-semibold tabular-nums ${toneOf(a.stats.net)}`}>{money(a.stats.net, session.currency, true)}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

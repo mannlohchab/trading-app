@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/backtests";
 import { humanizeApiError } from "../lib/auth";
-import { listSessions, openInTerminal } from "../lib/backtests/api";
-import { money, pct, rFmt, shortDate, symbolName, type ReplaySession } from "../lib/backtests/stats";
+import { listSessions } from "../lib/backtests/api";
+import { money, pct, rFmt, shortDate, symbolName, type ReplayPhase, type ReplaySession } from "../lib/backtests/stats";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Backtest results — TradingGurukul" }];
@@ -18,6 +18,13 @@ const SORTS: { id: SortKey; label: string }[] = [
 ];
 
 const winRate = (s: ReplaySession) => (s.stats && s.stats.trades ? (s.stats.wins / s.stats.trades) * 100 : null);
+/** Badge text and colour per lifecycle phase. */
+export const PHASE: Record<ReplayPhase, { label: string; dot: string; action: string }> = {
+  ready: { label: "Not started", dot: "bg-ex-muted", action: "Start" },
+  running: { label: "In progress", dot: "bg-ex-star", action: "Continue" },
+  finished: { label: "Finished", dot: "bg-ex-up", action: "Results" },
+};
+
 export const toneOf = (v: number | null | undefined) => (!v ? "text-ex-muted" : v > 0 ? "text-ex-up" : "text-ex-down");
 
 export default function BacktestsPage() {
@@ -49,11 +56,11 @@ export default function BacktestsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight text-ex-text">Backtest results</h1>
-          <p className="mt-1 text-body text-ex-muted">Your manual backtesting sessions from the terminal's replay.</p>
+          <p className="mt-1 text-body text-ex-muted">Set up a session, replay the market bar by bar, then review how you traded.</p>
         </div>
-        <a href="/terminal/" className="flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
-          New session in terminal
-        </a>
+        <Link to="/backtests/new" className="flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
+          New session
+        </Link>
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3 text-body">
@@ -86,10 +93,10 @@ export default function BacktestsPage() {
         {sessions && !rows.length && (
           <div className="rounded-lg border border-dashed border-ex-border-strong p-8 text-center">
             <p className="text-control text-ex-text">No backtesting sessions yet.</p>
-            <p className="mt-1 text-body text-ex-muted">Start one in the terminal: choose symbols, a date range and a balance, then replay the market bar by bar.</p>
-            <a href="/terminal/" className="mt-4 inline-flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
-              Open terminal
-            </a>
+            <p className="mt-1 text-body text-ex-muted">Choose symbols, a date range and a balance, then replay the market bar by bar.</p>
+            <Link to="/backtests/new" className="mt-4 inline-flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
+              New session
+            </Link>
           </div>
         )}
         {rows.length > 0 && (
@@ -115,6 +122,11 @@ export default function BacktestsPage() {
                       </Link>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-micro text-ex-muted">
                         <span>{s.symbols.map(symbolName).join(", ")}</span>
+                        <span className="inline-flex items-center gap-1 rounded bg-ex-panel-2 px-1.5 py-px">
+                          <span className={`inline-block size-1.5 rounded-full ${PHASE[s.phase].dot}`} />
+                          {PHASE[s.phase].label}
+                        </span>
+                        {s.attempt_no > 1 && <span className="rounded bg-ex-panel-2 px-1.5 py-px">Attempt {s.attempt_no}</span>}
                         {s.mode === "prop" && <span className="rounded bg-ex-panel-2 px-1.5 py-px">Prop</span>}
                         {s.status !== "ACTIVE" && <span className="rounded bg-ex-panel-2 px-1.5 py-px">{s.status.toLowerCase()}</span>}
                       </div>
@@ -125,9 +137,9 @@ export default function BacktestsPage() {
                     <td className="px-3 py-3 text-right">{rFmt(s.stats?.avg_r ?? null)}</td>
                     <td className={`px-3 py-3 text-right font-semibold ${toneOf(s.stats?.net)}`}>{money(s.stats?.net ?? 0, s.currency, true)}</td>
                     <td className="px-3 py-3 text-right">
-                      <a href={openInTerminal(s.id)} onClick={(e) => e.stopPropagation()} className="rounded-full border border-ex-border px-3 py-1 text-label text-ex-text hover:bg-ex-hover">
-                        Open
-                      </a>
+                      <Link to={`/backtests/${s.id}`} onClick={(e) => e.stopPropagation()} className="rounded-full border border-ex-border px-3 py-1 text-label text-ex-text hover:bg-ex-hover">
+                        {PHASE[s.phase].action}
+                      </Link>
                     </td>
                   </tr>
                 ))}

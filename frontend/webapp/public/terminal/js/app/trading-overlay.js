@@ -97,13 +97,13 @@ export class TradingOverlay {
     c.restore();
   }
   _label(c, L, right, y) {
-    const segs = [], tx = this._text(L);
-    if (L.canSL && !this.drag) segs.push({ t: 'SL', act: 'sl', bg: null, fg: C.sl, border: C.sl });
-    if (L.canTP && !this.drag) segs.push({ t: 'TP', act: 'tp', bg: null, fg: C.tp, border: C.tp });
+    const segs = [], tx = this._text(L), ro = !!this.data.readonly;   // readonly: a session review, nothing to edit
+    if (L.canSL && !this.drag && !ro) segs.push({ t: 'SL', act: 'sl', bg: null, fg: C.sl, border: C.sl });
+    if (L.canTP && !this.drag && !ro) segs.push({ t: 'TP', act: 'tp', bg: null, fg: C.tp, border: C.tp });
     const th = this.chart.theme;
     if (tx.t) segs.push({ t: tx.t, act: L.kind === 'pos' ? 'info' : 'body', bg: th.bg, fg: tx.col || th.textStrong, border: L.color });
     segs.push({ t: fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });
-    if (!L.kind.startsWith('n')) segs.push({ t: '×', act: 'x', bg: th.bg, fg: L.color, border: L.color });
+    if (!L.kind.startsWith('n') && !ro) segs.push({ t: '×', act: 'x', bg: th.bg, fg: L.color, border: L.color });
     for (const s of segs) s.w = Math.ceil(c.measureText(s.t).width) + (s.t === '×' ? 12 : 12);
     let x = right - segs.reduce((a, s) => a + s.w, 0); const left = x;
     const top = Math.round(y - H / 2) + 0.5;

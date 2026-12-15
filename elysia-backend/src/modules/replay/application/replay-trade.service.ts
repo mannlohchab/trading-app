@@ -1,7 +1,7 @@
 // Trade intake: the client simulates fills and the clock, the server stores what it receives and
 // keeps it inside the session's range. Idempotent by (session_id, seq), so a retried save updates
 // the row instead of adding a second trade. Framework-free: zod validation, ports for storage.
-import { notFound, ReplayError } from '../domain/errors';
+import { notFound, ReplayError, sessionFinished } from '../domain/errors';
 import { MAX_TRADES_PER_CALL, addReplayTradesSchema, parseBody, patchReplayTradeSchema, type ReplayTradeInput } from '../domain/replay-session';
 import type { ReplayPlaybookRepository, ReplaySessionRepository, ReplayTradeRecord, ReplayTradeRepository, ReplayTradeUpsert } from './ports';
 
@@ -60,6 +60,7 @@ export class ReplayTradeService {
     // Ownership first: someone else's session is a 404, whatever the body says.
     const session = await this.sessions.get(userId, sessionId);
     if (!session) throw notFound();
+    if (session.finishedAt) throw sessionFinished();
     const raw = body && typeof body === 'object' && Array.isArray((body as { trades?: unknown }).trades)
       ? (body as { trades: unknown[] }).trades
       : null;

@@ -8,7 +8,13 @@ export type ReplayMode = 'practice' | 'prop';
 export type ReplayStatus = 'ACTIVE' | 'PASSED' | 'FAILED' | 'ARCHIVED';
 export type ReplayTradeSide = 'LONG' | 'SHORT';
 
-export type ReplayCosts = { spread?: number; commissionPerLot?: number; commissionPct?: number };
+/** Where a session is in its life: set up but not started, being traded, or finished (read-only). */
+export type ReplayPhase = 'ready' | 'running' | 'finished';
+export function phaseOf(s: { startedAt: Date | null; finishedAt: Date | null }): ReplayPhase {
+  return s.finishedAt ? 'finished' : s.startedAt ? 'running' : 'ready';
+}
+
+export type ReplayCosts ={ spread?: number; commissionPerLot?: number; commissionPct?: number };
 export type ReplayRisk = { defaultRiskPct?: number; autoBreakevenR?: number };
 export type ReplayPropRules = { profitTargetPct: number; maxDailyLossPct: number; maxTotalLossPct: number };
 

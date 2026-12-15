@@ -20,6 +20,10 @@ export type ReplaySessionRecord = {
   clockTime: number;
   state: unknown;
   shareToken: string | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  attemptOf: string | null;
+  attemptNo: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -80,7 +84,14 @@ export type ReplaySessionRepository = {
     risk: ReplayRisk;
     propRules?: ReplayPropRules | null;
     clockTime: number;
+    attemptOf?: string | null;
+    attemptNo?: number;
   }): Promise<ReplaySessionRecord>;
+  /** Every attempt of a family: the first attempt `rootId` and the sessions whose attempt_of is it, by attempt_no. */
+  family(userId: string, rootId: string): Promise<ReplaySessionRecord[]>;
+  /** Sets started_at / finished_at where still null; returns the row (null when not this user's). */
+  markStarted(userId: string, id: string): Promise<ReplaySessionRecord | null>;
+  markFinished(userId: string, id: string): Promise<ReplaySessionRecord | null>;
   /** Null when the id does not exist for this user. */
   update(userId: string, id: string, patch: ReplaySessionPatch): Promise<ReplaySessionRecord | null>;
   /** False when nothing was deleted (unknown id or another user's session). */

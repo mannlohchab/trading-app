@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { check, index, jsonb, pgTable, text, uuid, varchar } from 'drizzle-orm/pg-core';
-import { amount, createdAt, id, unixMs, updatedAt } from '../columns';
+import { type AnyPgColumn, check, index, integer, jsonb, pgTable, text, uuid, varchar } from 'drizzle-orm/pg-core';
+import { amount, createdAt, id, timestamptz, unixMs, updatedAt } from '../columns';
 import { replayMode, replayStatus } from '../enums';
 import { users } from '../identity/users';
 
@@ -35,6 +35,13 @@ export const replaySessions = pgTable(
     /** Opaque client-side replay state; capped at 512 KB by the application layer. */
     state: jsonb().notNull().default({}),
     shareToken: text().unique(),
+    /** Set when the user presses Start session; null while the session is only set up. */
+    startedAt: timestamptz(),
+    /** Set when the session is finished (button or range end); a finished session is read-only. */
+    finishedAt: timestamptz(),
+    /** Re-attempts point at the first attempt of the family; null on the first attempt itself. */
+    attemptOf: uuid().references((): AnyPgColumn => replaySessions.id, { onDelete: 'set null' }),
+    attemptNo: integer().notNull().default(1),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -43,6 +50,7 @@ export const replaySessions = pgTable(
     check('replay_sessions_balance_chk', sql`${t.startingBalance} > 0`),
     check('replay_sessions_symbols_chk', sql`jsonb_array_length(${t.symbols}) BETWEEN 1 AND 6`),
     index('replay_sessions_user_idx').on(t.userId, t.updatedAt),
+    index('replay_sessions_attempt_idx').on(t.attemptOf),
   ],
 );
 

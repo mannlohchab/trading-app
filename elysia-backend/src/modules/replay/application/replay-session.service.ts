@@ -1,10 +1,11 @@
 // Session lifecycle: create, list, read, patch, delete and state saves. Framework-free — zod
 // validation from the domain, storage through ports; the HTTP layer only translates.
-import { notFound, ReplayError } from '../domain/errors';
+import { notFound, ReplayError, sessionFinished } from '../domain/errors';
 import {
   MAX_STATE_BYTES,
   createReplaySessionSchema,
   parseBody,
+  phaseOf,
   patchReplaySessionSchema,
   putReplayStateSchema,
   rewindReplaySchema,
@@ -28,6 +29,11 @@ const summary = (row: ReplaySessionRecord) => ({
   prop_rules: row.propRules ?? null,
   clock_time: row.clockTime,
   share_token: row.shareToken ?? null,
+  phase: phaseOf(row),
+  started_at: row.startedAt ? row.startedAt.getTime() : null,
+  finished_at: row.finishedAt ? row.finishedAt.getTime() : null,
+  attempt_of: row.attemptOf ?? null,
+  attempt_no: row.attemptNo,
   created_at: row.createdAt.getTime(),
   updated_at: row.updatedAt.getTime(),
 });
@@ -67,10 +73,80 @@ export class ReplaySessionService {
     return detail(row);
   }
 
+  /** The session with its state, plus every attempt of its family (re-attempts of the same setup). */
   async get(userId: string, id: string) {
     const row = await this.sessions.get(userId, id);
     if (!row) throw notFound();
+    const [family, stats] = await Promise.all([
+      this.sessions.family(userId, row.attemptOf ?? row.id),
+      this.sessions.tradeStats(userId),
+    ]);
+    const attempts = family.map(a => {
+      const s = stats.get(a.id);
+      return {
+        id: a.id,
+        attempt_no: a.attemptNo,
+        phase: phaseOf(a),
+        started_at: a.startedAt ? a.startedAt.getTime() : null,
+        finished_at: a.finishedAt ? a.finishedAt.getTime() : null,
+        stats: { trades: s?.trades ?? 0, wins: s?.wins ?? 0, net: s?.net ?? 0, avg_r: s?.avgR ?? null },
+      };
+    });
+    return { ...detail(row), attempts };
+  }
+
+  /** Start session: marks it started (idempotent). A finished session cannot start again. */
+  async start(userId: string, id: string) {
+    const row = await this.sessions.get(userId, id);
+    if (!row) throw notFound();
+    if (row.finishedAt) throw sessionFinished();
+    const started = await this.sessions.markStarted(userId, id);
+    if (!started) throw notFound();
+    return summary(started);
+  }
+
+  /** Finish session: from now on its trades, clock and state are read-only. Idempotent. */
+  async finish(userId: string, id: string) {
+    const row = await this.sessions.markFinished(userId, id);
+    if (!row) throw notFound();
+    return summary(row);
+  }
+
+  /**
+   * Re-attempt: a new, not yet started session with the same setup, linked to the family's first
+   * attempt and numbered after the newest one. The earlier attempts keep their results.
+   */
+  async reattempt(userId: string, id: string) {
+    const source = await this.sessions.get(userId, id);
+    if (!source) throw notFound();
+    const rootId = source.attemptOf ?? source.id;
+    const family = await this.sessions.family(userId, rootId);
+    const attemptNo = Math.max(source.attemptNo, ...family.map(a => a.attemptNo)) + 1;
+    const row = await this.sessions.create({
+      userId,
+      name: source.name,
+      mode: source.mode,
+      currency: source.currency,
+      startingBalance: Number(source.startingBalance),
+      rangeStart: source.rangeStart,
+      rangeEnd: source.rangeEnd,
+      symbols: source.symbols,
+      costs: source.costs,
+      risk: source.risk,
+      propRules: source.propRules ?? null,
+      clockTime: source.rangeStart,
+      attemptOf: rootId,
+      attemptNo,
+    });
     return detail(row);
+  }
+
+  /** The session, or 404; SESSION_FINISHED (409) when it is finished. For writes that change the replay. */
+  async writable(userId: string, id: string) {
+    const row = await this.sessions.get(userId, id);
+    if (!row) throw notFound();
+    if (row.finishedAt) throw sessionFinished();
+    return row;
   }
 
   async patch(userId: string, id: string, body: unknown) {
@@ -96,6 +172,7 @@ export class ReplaySessionService {
     if (new TextEncoder().encode(JSON.stringify(input.state)).length > MAX_STATE_BYTES) {
       throw new ReplayError('STATE_TOO_LARGE', 'State must be 512 KB or smaller.');
     }
+    await this.writable(userId, id);
     const saved = await this.sessions.saveState(userId, id, { clockTime: input.clock_time, state: input.state });
     if (!saved) throw notFound();
     return { ok: true };
@@ -107,8 +184,7 @@ export class ReplaySessionService {
    */
   async rewind(userId: string, id: string, body: unknown) {
     // Ownership first: someone else's session is a 404, whatever the body says.
-    const session = await this.sessions.get(userId, id);
-    if (!session) throw notFound();
+    const session = await this.writable(userId, id);
     if (session.mode === 'prop') {
       throw new ReplayError('REWIND_NOT_ALLOWED', 'Prop sessions cannot rewind: the clock only moves forward.');
     }

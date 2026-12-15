@@ -22,6 +22,7 @@ const STATUS: Record<ReplayErrorCode, 400 | 404 | 409 | 413> = {
   TOO_MANY_TRADES: 400,
   STATE_TOO_LARGE: 413,
   REWIND_NOT_ALLOWED: 409,
+  SESSION_FINISHED: 409,
 };
 
 export function replayRoutes(deps: {
@@ -69,6 +70,12 @@ export function replayRoutes(deps: {
   routes.get('/sessions/:id', async ({ user, params }) => await sessions.get(user.id, id(params.id)));
   routes.patch('/sessions/:id', async ({ user, params, body }) => await sessions.patch(user.id, id(params.id), body));
   routes.delete('/sessions/:id', async ({ user, params }) => await sessions.remove(user.id, id(params.id)));
+
+  // ---- lifecycle: start, finish (read-only from then on), re-attempt (a fresh copy of the setup)
+  routes.post('/sessions/:id/start', async ({ user, params }) => await sessions.start(user.id, id(params.id)));
+  routes.post('/sessions/:id/finish', async ({ user, params }) => await sessions.finish(user.id, id(params.id)));
+  routes.post('/sessions/:id/reattempt', async ({ user, params }) =>
+    Response.json(await sessions.reattempt(user.id, id(params.id)), { status: 201 }));
 
   // ---- replay clock and opaque client state
   routes.put('/sessions/:id/state', async ({ user, params, body }) =>

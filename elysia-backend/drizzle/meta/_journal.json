@@ -162,6 +162,13 @@
       "when": 1797015820467,
       "tag": "0022_great_night_thrasher",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797321461156,
+      "tag": "0023_cooing_silver_samurai",
+      "breakpoints": true
     }
   ]
 }

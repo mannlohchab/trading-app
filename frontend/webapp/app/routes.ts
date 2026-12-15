@@ -11,6 +11,7 @@ export default [
     index("routes/home.tsx"),
     route("c/:id", "routes/chat.tsx"),
     route("backtests", "routes/backtests.tsx"),
+    route("backtests/new", "routes/backtest-new.tsx"),
     route("backtests/:id", "routes/backtest-detail.tsx"),
     route("calendar", "routes/calendar.tsx"),
   ]),

@@ -93,14 +93,15 @@ class App extends Emitter {
     document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement); this.renderTop(); });
   }
 
-  /** Links from the AI home page: ?session=<id> resumes a backtesting session, ?symbol=<key> opens a symbol on the active chart. */
+  /** Links from the web app: ?session=<id> opens a backtesting session (&review=1: replay a finished one read-only),
+   *  ?symbol=<key> opens a symbol on the active chart. */
   async openFromUrl() {
     const q = new URLSearchParams(location.search);
-    const session = q.get('session'), symbol = q.get('symbol');
+    const session = q.get('session'), symbol = q.get('symbol'), review = q.get('review') === '1';
     if (!session && !symbol) return;
     history.replaceState(null, '', location.pathname);
     try {
-      if (session) this.startSessionReplay(await get('/api/replay/sessions/' + encodeURIComponent(session)));
+      if (session) this.startSessionReplay(await get('/api/replay/sessions/' + encodeURIComponent(session)), { review });
       else if (symbol) this.openSymbol(symbol);
     } catch (e) { toast(e.message || 'Could not open that link', 'warn'); }
   }
@@ -683,7 +684,7 @@ class App extends Emitter {
     menu(el, [
       { label: 'Quick replay', icon: 'replay', action: () => this.quickReplay() },
       { sep: 1 },
-      { label: 'New backtesting session…', icon: 'trade', action: () => this.dialogs.backtestSession() },
+      { label: 'New backtesting session…', icon: 'trade', action: () => { location.href = '/backtests/new'; } },
       { label: 'Open backtesting session…', icon: 'watchlist', action: () => this.dialogs.openBacktestSession() },
     ]);
   }
@@ -694,9 +695,15 @@ class App extends Emitter {
     toast('Bar replay: click a bar on the chart to start from there', 'info');
     this.renderTop();
   }
-  /** Open a backtesting session (Phase 1): first symbol on the active chart, clock from the session. */
-  async startSessionReplay(session) {
+  /** Open a backtesting session: first symbol on the active chart, clock from the session. A finished session (or
+   *  opts.review) opens as a read-only replay of its trades; one that was never started is marked started first. */
+  async startSessionReplay(session, opts = {}) {
     if (!session?.id) return;
+    const review = !!opts.review || session.phase === 'finished';
+    if (!review && session.phase === 'ready') {
+      try { Object.assign(session, await post(`/api/replay/sessions/${session.id}/start`, {})); }
+      catch (e) { return toast('Could not start this session: ' + e.message, 'error'); }
+    }
     if (this.replay) this.replay.destroy();
     const c = this.activeCell; if (!c) return;
     const key = session.symbols?.[0];
@@ -704,8 +711,10 @@ class App extends Emitter {
       try { await this._applySymbol(c, key, c.tf); } catch (_) { /* _applySymbol already toasted */ }
       if (c.ins?.key !== key) return toast(`Could not load ${key} for this session`, 'error');
     }
+    // Opened from a link, the chart may already show the symbol while its first history is still loading.
+    for (let i = 0; i < 150 && !c.chart.raw.time.length; i++) await new Promise(r => setTimeout(r, 100));
     if (!c.chart.raw.time.length) return toast('No history is available for this session\'s symbol', 'warn');
-    this.replay = new Replay(this, c, session);
+    this.replay = new Replay(this, c, session, { review });
     this.renderTop();
     await this.replay.startSession();
   }

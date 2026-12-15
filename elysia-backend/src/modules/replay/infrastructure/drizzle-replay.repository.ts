@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { replayPlaybooks, replaySessions, replayTrades, type NewReplaySessionRow } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type {
@@ -57,12 +57,46 @@ export class DrizzleReplaySessionRepository implements ReplaySessionRepository {
   }
 
   async create(input: NewSession) {
-    const { costs, risk, propRules, ...rest } = input;
+    const { costs, risk, propRules, attemptOf, attemptNo, ...rest } = input;
     const [row] = await this.db
       .insert(replaySessions)
-      .values({ ...rest, startingBalance: String(input.startingBalance), costs, risk, propRules: propRules ?? null })
+      .values({
+        ...rest,
+        startingBalance: String(input.startingBalance),
+        costs,
+        risk,
+        propRules: propRules ?? null,
+        attemptOf: attemptOf ?? null,
+        attemptNo: attemptNo ?? 1,
+      })
       .returning();
     return row as ReplaySessionRecord;
+  }
+
+  async family(userId: string, rootId: string) {
+    const rows = await this.db
+      .select()
+      .from(replaySessions)
+      .where(and(eq(replaySessions.userId, userId), or(eq(replaySessions.id, rootId), eq(replaySessions.attemptOf, rootId))))
+      .orderBy(asc(replaySessions.attemptNo), asc(replaySessions.createdAt));
+    return rows as ReplaySessionRecord[];
+  }
+
+  async markStarted(userId: string, id: string) {
+    await this.db
+      .update(replaySessions)
+      .set({ startedAt: new Date() })
+      .where(and(this.owner(userId, id), isNull(replaySessions.startedAt)));
+    return this.get(userId, id);
+  }
+
+  async markFinished(userId: string, id: string) {
+    // A session finished without a Start press (opened by an old link) counts as started then too.
+    await this.db
+      .update(replaySessions)
+      .set({ finishedAt: new Date(), startedAt: sql`coalesce(${replaySessions.startedAt}, now())` })
+      .where(and(this.owner(userId, id), isNull(replaySessions.finishedAt)));
+    return this.get(userId, id);
   }
 
   async update(userId: string, id: string, patch: ReplaySessionPatch) {
