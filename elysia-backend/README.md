@@ -495,7 +495,7 @@ not evidence that its position closed.
 
 **Providers.**
 - **Adding one:** implement `ChatModelProvider` (`application/ports.ts`) and add `ModelProfile`s, as `WorkersAiProvider` and `WORKERS_AI_MODELS` do.
-- **OpenRouter:** the default chat model is `nemotron-free` (`nvidia/nemotron-3-ultra-550b-a55b:free`) when `OPENROUTER_API_KEY` is set. The request pins that free id, sets a $0 price ceiling, and disables fallbacks. A reply is shown only when OpenRouter reports a cost of exactly zero and the served model is Nemotron. Hidden reasoning is sent back on the next tool round and is not shown to the user. The free endpoint is about 20 requests per minute and 50 per day, shared with web research and Morning Decode.
+- **OpenRouter:** the default chat model is `nemotron-free` (`nvidia/nemotron-3.5-super-vl:free`) when `OPENROUTER_API_KEY` is set. The request pins that free id, sets a $0 price ceiling, and disables fallbacks. A reply is shown only when OpenRouter reports a cost of exactly zero and the served model is Nemotron. Hidden reasoning is sent back on the next tool round and is not shown to the user. The free endpoint is about 20 requests per minute and 50 per day, shared with web research and Morning Decode.
 - **Workers AI:** `llama-4-scout`, then `mistral-small-3.1`, answer when free Nemotron fails before producing output. `gpt-oss-120b` stays selectable. It uses `reasoning_effort: low` and a 4096-token budget. In a live comparison on 2026-11-12 it was the only Workers Free model that called every tool correctly and refused to write code. GLM-5.3 and DeepSeek V4.1 need the Workers Paid plan.
 - **Persona:** the user's AI preferences (style, explanation level, language) and timezone shape the system prompt.
 
@@ -742,7 +742,7 @@ publishing atomically inserts or updates that UTC day's row. Neither command res
 
 The assistant can call `research_web` once per answer. That runs a separate agent: it searches and reads public pages through a private Firecrawl, then writes a short cited answer with OpenRouter's free Nemotron. Live prices still come from the market tools.
 
-The agent is off until both `OPENROUTER_API_KEY` and `FIRECRAWL_API_URL` are set. `RESEARCH_MODEL` defaults to `nvidia/nemotron-3-ultra-550b-a55b:free`. Startup refuses any other shape, including the paid Nemotron id and `openrouter/free`. Each completion also sends `provider.max_price` of zero for prompt, completion, request, and image tokens, with `allow_fallbacks: false` and no model fallback list. The request does not set `data_collection: deny`, because that policy removes the free Nemotron endpoint and OpenRouter returns a data-policy error. A response is kept only when OpenRouter reports a cost of exactly zero and the served model is a Nemotron. A 402 or a non-zero cost is discarded. Nothing in this path enables OpenRouter's paid web plugin.
+The agent is off until both `OPENROUTER_API_KEY` and `FIRECRAWL_API_URL` are set. `RESEARCH_MODEL` defaults to `nvidia/nemotron-3.5-super-vl:free`. Startup refuses any other shape, including the paid Nemotron id and `openrouter/free`. Each completion also sends `provider.max_price` of zero for prompt, completion, request, and image tokens, with `allow_fallbacks: false` and no model fallback list. The request does not set `data_collection: deny`, because that policy removes the free Nemotron endpoint and OpenRouter returns a data-policy error. A response is kept only when OpenRouter reports a cost of exactly zero and the served model is a Nemotron. A 402 or a non-zero cost is discarded. Nothing in this path enables OpenRouter's paid web plugin.
 
 Free `:free` models are rate-limited (about 20 requests per minute and 50 per day on an account that has not purchased credits). One question uses a few of those requests. The limit is shared with Morning Decode's script calls. The agent does not switch to a paid model when the free endpoint is busy.
 
@@ -793,4 +793,4 @@ RESEARCH_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 | `NEWS_RETENTION_DAYS` | `30` | |
 | `FIRECRAWL_API_URL` | unset | Private Firecrawl origin. Unset disables `research_web`. |
 | `FIRECRAWL_API_KEY` | unset | Optional bearer for Firecrawl. The Dokploy stack does not require one. |
-| `RESEARCH_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | Must match `nvidia/nemotron-…:free`. Any other value refuses startup. |
+| `RESEARCH_MODEL` | `nvidia/nemotron-3.5-super-vl:free` | Must match `nvidia/nemotron-…:free`. Any other value refuses startup. |

@@ -6,7 +6,7 @@
 // Nemotron endpoint, and OpenRouter answers with "No endpoints found matching
 // your data policy" before a model runs.
 
-export const FREE_NEMOTRON_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+export const FREE_NEMOTRON_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 
 const FREE_NEMOTRON_ID = /^nvidia\/nemotron-[a-z0-9]+(?:[.-][a-z0-9]+)*:free$/;
 

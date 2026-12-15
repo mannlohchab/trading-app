@@ -12,7 +12,7 @@ const persona = { responseStyle: 'CONCISE' as const, explanationLevel: 'ADVANCED
 describe('free Nemotron routing', () => {
   test('pins the free model and a zero price ceiling, with no fallback list', () => {
     const body = freeNemotronChatBody({
-      model: 'NVIDIA/Nemotron-3-Ultra-550B-A55B:free',
+      model: 'NVIDIA/Nemotron-3.5-Super-VL:free',
       messages: [{ role: 'user', content: 'hi' }],
       maxTokens: 100,
       tools: [{ name: 'search_web', description: 'search', parameters: { type: 'object' } }],

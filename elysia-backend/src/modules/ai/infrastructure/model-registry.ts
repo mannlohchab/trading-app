@@ -19,7 +19,7 @@ export const NEMOTRON_FREE_MODEL: ModelProfile = {
   id: 'nemotron-free',
   provider: 'openrouter',
   providerModel: FREE_NEMOTRON_MODEL,
-  label: 'Nemotron 3 Ultra',
+  label: 'Nemotron 3.5 Super',
   supportsTools: true,
   contextWindow: 128_000,
   maxOutputTokens: 4096,
