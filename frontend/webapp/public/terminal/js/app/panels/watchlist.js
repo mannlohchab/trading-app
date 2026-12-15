@@ -152,8 +152,6 @@ export default {
       for (const [k, t] of Object.entries(data)) {
         const r = body.querySelector(`.wl-row[data-k="${CSS.escape(k)}"]`); if (!r) continue;
         for (const c of doc.data.columns) { const cell = r.querySelector(`[data-c="${c}"]`); if (cell) cell.innerHTML = cellHtml(k, c); }
-        const prev = r._ltp; if (prev != null && t.ltp !== prev) { r.classList.remove('flash-up', 'flash-dn'); void r.offsetWidth; r.classList.add(t.ltp > prev ? 'flash-up' : 'flash-dn'); }
-        r._ltp = t.ltp;
       }
       if (data[app.active()?.ins?.key]) details();
     });

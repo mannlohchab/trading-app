@@ -153,8 +153,6 @@ input[type=color].swatch { background: none; } input[type=color]::-webkit-color-
 .wl-row:hover { background: var(--bg3); } .wl-row.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .wl-row .s { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wl-row .n { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wl-row .v { text-align: right; } .wl-folder { padding: 6px 10px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
-.flash-up { animation: fu .6s; } .flash-dn { animation: fd .6s; }
-@keyframes fu { from { background: rgba(31,191,143,.35); } } @keyframes fd { from { background: rgba(240,72,91,.35); } }
 .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px; font-variant-numeric: tabular-nums; } .kv .k { color: var(--muted); }
 .depth-row { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 3px 10px; position: relative; font-variant-numeric: tabular-nums; }
 .depth-row .bar { position: absolute; top: 1px; bottom: 1px; opacity: .18; }
