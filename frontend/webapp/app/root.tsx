@@ -9,7 +9,6 @@ import {
 
 import type { Route } from "./+types/root";
 import { AuthProvider } from "./lib/auth";
-import { useDisplayFonts } from "./lib/fonts";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [];
@@ -38,7 +37,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  useDisplayFonts();
   return (
     <AuthProvider>
       <Outlet />
@@ -72,11 +70,11 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="btn-primary h-8 px-3 text-body"
+            className="h-8 rounded bg-ex-accent px-3 text-body font-medium text-white hover:bg-ex-accent-hover"
           >
             Reload
           </button>
-          <a href="/" className="btn-secondary h-8 px-3 text-body font-medium">
+          <a href="/" className="flex h-8 items-center rounded border border-ex-border-strong px-3 text-body font-medium text-ex-text hover:bg-ex-panel-2">
             Back to home
           </a>
         </div>

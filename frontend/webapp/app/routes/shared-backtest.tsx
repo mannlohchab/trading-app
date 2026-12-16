@@ -32,7 +32,7 @@ export default function SharedBacktestPage() {
         {!data && !missing && !error && <p className="mt-4 text-body text-ex-muted">Loading…</p>}
         {data && (
           <>
-            <h1 className="mt-2 font-display text-[28px] font-semibold tracking-tight text-ex-text">{data.name}</h1>
+            <h1 className="mt-2 text-[26px] font-semibold tracking-tight text-ex-text">{data.name}</h1>
             <p className="mt-1 text-body text-ex-muted">
               {data.symbols.map(symbolName).join(", ")} · {shortDate(data.range_start)} – {shortDate(data.range_end)} · {data.mode === "prop" ? "Prop firm" : "Practice"}
             </p>

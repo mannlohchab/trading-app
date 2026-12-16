@@ -1,5 +1,5 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from "react";
-import { Link, Navigate } from "react-router";
+import { Navigate } from "react-router";
 
 /**
  * Split card used by the login, sign-up and phone-verification pages: a warm gradient panel with the
@@ -32,10 +32,10 @@ export function AuthShell({ title, subtitle, children, footer }: { title?: strin
 
 function Brand() {
   return (
-    <Link to="/" className="relative flex w-fit items-center gap-2 text-control font-semibold tracking-tight text-[#0c1530]" title="Back to the home page">
+    <div className="relative flex items-center gap-2 text-control font-semibold tracking-tight text-[#0c1530]">
       <img src="/terminal/img/icon.png" alt="" width={24} height={24} className="rounded-md" />
       TradingGurukul
-    </Link>
+    </div>
   );
 }
 

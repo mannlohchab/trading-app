@@ -16,7 +16,7 @@ export function meta({}: Route.MetaArgs) {
 }
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" });
-const card = "surface p-5";
+const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
 
 type Tab = "overview" | "trades" | "journal" | "analytics";
 const TABS: [Tab, string][] = [
@@ -64,7 +64,7 @@ export default function BacktestDetailPage() {
   }, [session]);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-6">
+    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-2">
       <div className="text-label text-ex-muted">
         <Link to="/backtests" className="hover:text-ex-text">
           Backtest results
@@ -81,7 +81,7 @@ export default function BacktestDetailPage() {
         <>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <h1 className="truncate font-display text-[28px] font-semibold tracking-tight text-ex-text">{session.name}</h1>
+              <h1 className="truncate text-[26px] font-semibold tracking-tight text-ex-text">{session.name}</h1>
               <span className="rounded-full border border-ex-border bg-ex-panel px-2.5 py-0.5 text-label text-ex-muted">
                 <span className={`mr-1.5 inline-block size-1.5 rounded-full ${PHASE[session.phase].dot}`} />
                 {session.mode === "prop" ? "Prop" : "Practice"} · {PHASE[session.phase].label}
@@ -189,7 +189,7 @@ function Overview({ session, stats, curve, rows, onAllTrades }: { session: Repla
           <div className="flex items-center justify-between">
             <Heading>Latest trades</Heading>
             {rows.length > 5 && (
-              <button type="button" onClick={onAllTrades} className="btn-secondary px-3 py-1 text-label">
+              <button type="button" onClick={onAllTrades} className="rounded-full border border-ex-border px-3 py-1 text-label text-ex-text hover:bg-ex-panel-2">
                 All {rows.length} trades
               </button>
             )}
@@ -283,8 +283,8 @@ function Actions({ session }: { session: ReplaySession }) {
     await deleteSession(session.id);
     navigate("/backtests");
   });
-  const primary = "btn-primary h-10 px-5 text-body font-medium ";
-  const secondary = "btn-secondary h-10 px-4 text-body";
+  const primary = "flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60";
+  const secondary = "flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2 disabled:opacity-60";
 
   return (
     <div className="flex flex-col items-end gap-1">
@@ -449,7 +449,7 @@ function TradeRow({ trade: t, currency, label }: { trade: ReplayTrade; currency:
 function TradeTable({ session, rows }: { session: ReplaySession; rows: ReplayTrade[] }) {
   if (!rows.length) return <p className="mt-4 text-body text-ex-muted">No closed trades in this session yet.</p>;
   return (
-    <div className="mt-4 overflow-x-auto surface">
+    <div className="mt-4 overflow-x-auto rounded-2xl border border-ex-border bg-ex-panel shadow-card">
       <table className="w-full min-w-[760px] text-body tabular-nums">
         <thead>
           <tr className="border-b border-ex-border text-micro uppercase tracking-wide text-ex-muted">
@@ -575,11 +575,11 @@ function ShareButton({ sessionId, initialToken }: { sessionId: string; initialTo
   const url = token ? shareUrl(token) : "";
   return (
     <div className="relative">
-      <button type="button" onClick={toggleOpen} aria-expanded={open} className="btn-secondary h-10 px-4 text-body">
+      <button type="button" onClick={toggleOpen} aria-expanded={open} className="flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2">
         {token ? "Shared" : "Share"}
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-2 w-80 surface p-4">
+        <div className="absolute right-0 z-20 mt-2 w-80 rounded-2xl border border-ex-border bg-ex-panel p-4 shadow-card">
           <p className="text-body text-ex-text">Anyone with this link can see the analytics for this session. Trade notes and tags stay private.</p>
           {busy && <p className="mt-2 text-label text-ex-muted">Working…</p>}
           {error && <p role="alert" className="mt-2 text-label text-ex-down">{error}</p>}
@@ -587,7 +587,7 @@ function ShareButton({ sessionId, initialToken }: { sessionId: string; initialTo
             <>
               <input readOnly value={url} aria-label="Share link" onFocus={(e) => e.currentTarget.select()} className="mt-3 w-full rounded-xl border border-ex-border bg-ex-panel-2 px-3 py-2 text-label text-ex-text" />
               <div className="mt-3 flex gap-2">
-                <button type="button" onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true))} className="btn-primary h-8 px-4 text-label font-medium ">
+                <button type="button" onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true))} className="h-8 rounded-full bg-ex-accent px-4 text-label font-medium text-white hover:bg-ex-accent-hover">
                   {copied ? "Copied" : "Copy link"}
                 </button>
                 <button type="button" onClick={stop} disabled={busy} className="h-8 rounded-full border border-ex-border px-4 text-label text-ex-down hover:bg-ex-panel-2">

@@ -44,7 +44,7 @@ export const Message = memo(function Message({
   if (message.role === "user")
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ex-accent/14 px-4 py-2.5 text-control text-ex-text shadow-[inset_0_0_0_1px_rgba(41,98,255,0.28)]">{message.content}</div>
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-br-md bg-ex-panel-2 px-4 py-2.5 text-control text-ex-text">{message.content}</div>
       </div>
     );
 
@@ -53,9 +53,7 @@ export const Message = memo(function Message({
   const thinking = !!message.streaming && !message.content.trim() && message.blocks.length === 0 && !message.steps.some((s) => s.status === "running");
   return (
     <div className="flex gap-3">
-      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-ex-accent to-ex-cyan p-px shadow-[0_0_16px_-6px_var(--color-ex-cyan)]">
-        <img src="/terminal/img/icon.png" alt="" width={26} height={26} className="size-full rounded-[7px]" />
-      </span>
+      <img src="/terminal/img/icon.png" alt="" width={24} height={24} className="mt-0.5 size-6 shrink-0 rounded-md" />
       <div className="min-w-0 flex-1 space-y-3">
         <Trace steps={message.steps} thinking={thinking} />
         {blocks.map((b, i) => (
@@ -71,15 +69,15 @@ export const Message = memo(function Message({
           <div className="flex flex-wrap gap-2 pt-1" aria-label="Suggested next steps">
             {actions.map((a, i) =>
               a.kind === "ask" ? (
-                <button key={i} type="button" onClick={() => onAsk(a.prompt)} className="btn-secondary h-8 px-3.5 text-body">
+                <button key={i} type="button" onClick={() => onAsk(a.prompt)} className="h-8 rounded-full border border-ex-border-strong px-3.5 text-body text-ex-text hover:bg-ex-panel-2">
                   {a.label}
                 </button>
               ) : a.external ? (
-                <a key={i} href={a.href} className="btn-primary h-8 px-3.5 text-body font-medium ">
+                <a key={i} href={a.href} className="flex h-8 items-center rounded-full bg-ex-accent px-3.5 text-body font-medium text-white hover:bg-ex-accent-hover">
                   {a.label} ›
                 </a>
               ) : (
-                <Link key={i} to={a.href} className="btn-primary h-8 px-3.5 text-body font-medium ">
+                <Link key={i} to={a.href} className="flex h-8 items-center rounded-full bg-ex-accent px-3.5 text-body font-medium text-white hover:bg-ex-accent-hover">
                   {a.label} ›
                 </Link>
               ),

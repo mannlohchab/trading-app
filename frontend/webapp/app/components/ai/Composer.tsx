@@ -54,7 +54,7 @@ export function Composer({
   }, [autoFocus]);
 
   return (
-    <div className={`surface glow-focus rounded-[20px] ${large ? "p-3.5" : "p-3"}`}>
+    <div className={`rounded-2xl border border-ex-border bg-ex-panel shadow-card ${large ? "p-3.5" : "p-3"}`}>
       <div className="flex flex-wrap items-center gap-2 pb-2">
         <div className="inline-flex rounded-full bg-ex-panel-2 p-0.5" role="tablist" aria-label="Assistant mode">
         {MODES.map((m) => (
@@ -65,7 +65,7 @@ export function Composer({
             aria-selected={mode === m.id}
             title={m.hint}
             onClick={() => setMode(m.id)}
-            className={`h-7 rounded-full px-3 text-body transition-colors ${mode === m.id ? "bg-ex-hover font-medium text-ex-text shadow-[inset_0_0_0_1px_var(--color-ex-border-strong)]" : "text-ex-muted hover:text-ex-text"}`}
+            className={`h-7 rounded-full px-3 text-body ${mode === m.id ? "bg-ex-panel font-medium text-ex-text shadow-card" : "text-ex-muted hover:text-ex-text"}`}
           >
             {m.label}
           </button>
@@ -101,7 +101,7 @@ export function Composer({
               <StopIcon size={14} />
             </button>
           ) : (
-            <button type="button" onClick={onSend} disabled={!canSend} aria-label="Send" title="Send" className="btn-primary size-9">
+            <button type="button" onClick={onSend} disabled={!canSend} aria-label="Send" title="Send" className="flex size-9 items-center justify-center rounded-full bg-ex-accent text-white hover:bg-ex-accent-hover disabled:cursor-not-allowed disabled:opacity-40">
               <SendIcon size={16} />
             </button>
           )}

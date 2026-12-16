@@ -209,7 +209,7 @@ export function StrategyDraftCard({ block, conversationId, messageId }: { block:
           <div className="text-micro text-ex-muted">{saved ? "Saved to your strategies" : "Ready to save"}</div>
         </div>
         {!saved && canSave && (
-          <button type="button" onClick={() => void save()} disabled={pending} className="h-8 shrink-0 btn-primary px-3.5 text-body font-medium ">
+          <button type="button" onClick={() => void save()} disabled={pending} className="h-8 shrink-0 rounded-full bg-ex-accent px-3.5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60">
             {pending ? "Saving…" : "Save strategy"}
           </button>
         )}
