@@ -123,7 +123,9 @@ class App extends Emitter {
     const tb = document.getElementById('topbar');
     const scrollX = tb.querySelector('.tb-scroll')?.scrollLeft || 0, fs = !!document.fullscreenElement;
     const typeIcon = { line: ICON.tLine, area: ICON.tArea, bars: ICON.tBars, hlc: ICON.tBars, baseline: ICON.tArea, heikinashi: ICON.candles }[s?.type] || ICON.candles;
-    tb.innerHTML = `<div class="tb-brand" data-a="user" title="${esc(BRAND.name)} · ${esc(this.user.email)}">${brandIcon()}${brandText()}</div><div class="tb-scroll">
+    // Inside the web app (its Chart page) the sidebar carries the logo: here only the account button.
+    const framed = window.top !== window;
+    tb.innerHTML = `<div class="tb-brand" data-a="user" title="${framed ? 'Account' : esc(BRAND.name)} · ${esc(this.user.email)}">${framed ? ICON.user : brandIcon() + brandText()}</div><div class="tb-scroll">
       <button class="tb-btn round" data-a="home" title="Back to home (AI chat and results)">${ICON.home}</button><div class="tb-sep"></div>
       <button class="tb-btn pill" data-a="symbol" title="Symbol search">${ICON.search}<span>${esc(c?.ins?.display || 'Symbol')}</span></button>
       <button class="tb-btn round" data-a="addsym" title="Compare or add symbol">${ICON.plusCircle}</button><div class="tb-sep"></div>
@@ -164,7 +166,7 @@ class App extends Emitter {
       palette: () => D.palette(), trade: () => this.openRight('trade'),
       snap: () => this.snapshot(anchor), theme: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark'), settings: () => D.chartSettings(c),
       full: () => this.toggleFullscreen(),
-      user: () => menu(anchor, [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }, { head: this.user.email }, { label: 'AI home', action: () => { this.saveNow(); this.page.location.assign('/'); } }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },
+      user: () => menu(anchor, [...(window.top !== window ? [] : [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }]), { head: this.user.email }, { label: 'AI home', action: () => { this.saveNow(); this.page.location.assign('/'); } }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },
         { label: 'Command palette', key: 'Ctrl K', action: () => D.palette() }, { label: 'Guided tour', action: () => this.tour() }, ...(this.me?.no_login ? [] : [{ sep: 1 }, { label: 'Sign out', action: async () => { this.saveNow(); await post('/api/auth/logout'); location.reload(); } }])]),
     })[a]?.();
   }
