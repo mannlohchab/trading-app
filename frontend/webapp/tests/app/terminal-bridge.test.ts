@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { applyChartChange, registerChartBackend, type ChartBackend } from "../../app/components/chart/chart-control";
+import type { Drawing } from "../../app/components/chart/drawings";
 import {
   fromTerminalDrawing,
   fromTerminalExchange,
@@ -98,5 +100,52 @@ describe("drawings", () => {
     expect(fromTerminalDrawing({ ...base, tool: "pitchfork", pts: [{ t: 1, p: 1 }] })).toBeNull();
     expect(fromTerminalDrawing({ ...base, tool: "text", pts: [{ fx: 0.5, fy: 0.5 }] })).toBeNull();
     expect(fromTerminalDrawing({ ...base, tool: "trend", pts: [] })).toBeNull();
+  });
+});
+
+describe("the assistant's changes", () => {
+  const line = (id: string, price: number): Drawing => ({ id, kind: "hline", points: [{ time: 1_700_000_000_000, price }], color: "#fff" });
+  /** A chart that keeps drawings by id, as the terminal does. */
+  function fakeChart(drawings: Drawing[]) {
+    const state = { drawings };
+    const chart: ChartBackend = {
+      describe: () => ({ indicators: [] }),
+      restyle: () => ({ applied: [], undo: () => {} }),
+      drawings: {
+        list: () => state.drawings,
+        count: () => state.drawings.length,
+        add: (_s, d) => void (state.drawings = [...state.drawings, ...d]),
+        remove: (_s, ids) => {
+          const gone = state.drawings.filter((d) => ids === "all" || ids.includes(d.id));
+          state.drawings = state.drawings.filter((d) => !gone.includes(d));
+          return { count: gone.length, restore: () => void (state.drawings = [...state.drawings, ...gone]) };
+        },
+      },
+    };
+    return { state, chart };
+  }
+  const ids = (d: Drawing[]) => d.map((x) => x.id).sort();
+
+  test("erasing and undoing the AI's marks leaves the user's drawings alone", () => {
+    const mine = { ...line("mine", 100), color: "#30d158" };
+    const { state, chart } = fakeChart([mine, line("ai-sr-1", 90)]);
+    const off = registerChartBackend(chart);
+    const { removed, undo } = applyChartChange({ symbol: "BTCUSDT", removeDrawings: { scope: "ai" }, drawings: [line("ai-sr-2", 95)] });
+    expect(removed).toBe(1);
+    expect(ids(state.drawings)).toEqual(["ai-sr-2", "mine"]);
+    state.drawings = [...state.drawings, line("later", 120)];
+    undo();
+    expect(ids(state.drawings)).toEqual(["ai-sr-1", "later", "mine"]);
+    expect(state.drawings).toContain(mine);
+    off();
+  });
+
+  test("a change made before the chart opens waits for it, unless undone first", () => {
+    const { state, chart } = fakeChart([]);
+    expect(applyChartChange({ symbol: "BTCUSDT", drawings: [line("ai-lv-1", 1)] }).waiting).toBe(true);
+    applyChartChange({ symbol: "BTCUSDT", drawings: [line("ai-lv-2", 2)] }).undo();
+    const off = registerChartBackend(chart);
+    expect(ids(state.drawings)).toEqual(["ai-lv-1"]);
+    off();
   });
 });

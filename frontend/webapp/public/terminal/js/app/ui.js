@@ -7,6 +7,7 @@ export const ICON = {
   search: S('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>'),
   plusCircle: S('<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>'),
   templates: S('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M16.5 13v7M13 16.5h7"/>'),
+  vprofile: S('<path d="M4 4v16M4 6h6M4 10h13M4 14h9M4 18h4"/>'), liquidity: S('<path d="M4 6h9M4 10h16M4 14h16M4 18h7"/><path d="M16 6h4M14 18h6" stroke-opacity=".4"/>'),
   tLine: S('<path d="M4 17l5-6 4 3 7-8"/>'), tArea: S('<path d="M4 17l5-6 4 3 7-8v14H4z" fill="currentColor" fill-opacity=".15"/>'),
   tBars: S('<path d="M7 4v14M4 7h3M7 15h3M16 7v13M13 10h3M16 17h3"/>'),
   ruler: S('<path d="M3 15L15 3l6 6L9 21z"/><path d="M7 11l2 2M10 8l2 2M13 5l2 2"/>'),

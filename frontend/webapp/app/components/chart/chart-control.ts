@@ -1,7 +1,7 @@
-// Lets code outside the chart (the AI assistant) change what the main chart shows: indicators and
-// their periods, chart style, and drawings. When the chart is mounted the change is live; when it
-// isn't (the AI acts from another page and the chart page is still loading) the change is written
-// to the same saved preferences the chart reads when it mounts. Every apply returns an undo.
+// Lets code outside the chart (the AI assistant) change what the chart shows: indicators and their
+// periods, chart style, and drawings. The chart on screen registers itself as a backend (our terminal:
+// lib/terminal-bridge/agent.ts); a change made while it is still opening waits for it. Every apply
+// returns an undo that touches only what the change did, never a drawing the user made.
 import { addDrawings, loadDrawings, newDrawingId, replaceDrawings } from "./drawing-store";
 import { CHART_TYPE_KEY, INDICATOR_CONFIG_KEY, INDICATORS_KEY, savedChartType, savedIndicatorConfig, savedIndicators } from "./chart-prefs";
 import { isChartType, type ChartType } from "./chart-controller";
@@ -39,22 +39,116 @@ function write(next: Partial<ChartControlState>) {
   if (next.chartType) window.localStorage.setItem(CHART_TYPE_KEY, next.chartType);
 }
 
-/** How the AI is told about an indicator: "EMA(20)", "Bollinger(20, 2)", "Volume". */
+// ---- The chart that takes the changes ---------------------------------------------------------------
+
+export type StyleChange = {
+  add: { id: IndicatorId; params?: number[] }[];
+  remove: IndicatorId[];
+  /** Keep only the indicators in `add`. */
+  only: boolean;
+  chartType?: ChartType;
+};
+
+export type ChartBackend = {
+  /** Called once before a change (and before its undo), e.g. to record the chart's own undo step. */
+  begin?(): void;
+  /** Style (left out when the assistant has no name for it) and indicator labels now. */
+  describe(): { style?: ChartType; indicators: string[] };
+  restyle(change: StyleChange): { applied: string[]; undo(): void };
+  drawings: {
+    /** The pair's drawings the app has a form for. */
+    list(symbol: string): Drawing[];
+    /** All of the pair's drawings, also those `list` leaves out. */
+    count(symbol: string): number;
+    add(symbol: string, drawings: Drawing[]): void;
+    remove(symbol: string, ids: string[] | "all"): { count: number; restore(): void };
+  };
+  /** Drawings made before the AI's carried tagged ids may be here: tell them by colour. */
+  untaggedMarks?: boolean;
+};
+
+let backend: ChartBackend | null = null;
+/** Changes made while no chart was on screen; applied in order when one is. */
+const waiting: ((b: ChartBackend) => void)[] = [];
+const MAX_WAITING = 20;
+
+export function registerChartBackend(next: ChartBackend) {
+  backend = next;
+  for (const run of waiting.splice(0)) {
+    try {
+      run(next);
+    } catch (e) {
+      console.error("chart change failed", e);
+    }
+  }
+  return () => {
+    if (backend === next) backend = null;
+  };
+}
+
+/** The React chart, and what it left in this browser's storage. */
+const storageBackend: ChartBackend = {
+  untaggedMarks: true,
+  describe() {
+    const state = read();
+    return { style: state.chartType, indicators: state.indicators.filter(isIndicatorId).map((id) => indicatorLabel(id, resolveParams(id, state.indicatorConfig[id]))) };
+  },
+  restyle({ add, remove, only, chartType }) {
+    const before = read();
+    const applied: string[] = [];
+    let indicators = only ? [] : before.indicators.filter((id) => !remove.includes(id));
+    const indicatorConfig: IndicatorConfig = { ...before.indicatorConfig };
+    for (const { id, params } of add) {
+      if (!indicators.includes(id)) indicators = [...indicators, id];
+      if (params) indicatorConfig[id] = { ...indicatorConfig[id], params };
+      applied.push(params ? `${id}(${params.join(", ")})` : id);
+    }
+    for (const id of remove) applied.push(`removed ${id}`);
+    const restyled = !!chartType && chartType !== before.chartType;
+    if (restyled) applied.push(`${chartType} chart`);
+    write({ indicators, indicatorConfig, ...(restyled ? { chartType } : {}) });
+    return { applied, undo: () => write(before) };
+  },
+  drawings: {
+    list: loadDrawings,
+    count: (symbol) => loadDrawings(symbol).length,
+    add: addDrawings,
+    remove(symbol, ids) {
+      const all = loadDrawings(symbol);
+      const gone = ids === "all" ? all : all.filter((d) => ids.includes(d.id));
+      if (gone.length) replaceDrawings(symbol, all.filter((d) => !gone.includes(d)));
+      return {
+        count: gone.length,
+        restore() {
+          const now = loadDrawings(symbol);
+          const back = gone.filter((d) => !now.some((x) => x.id === d.id));
+          if (back.length) replaceDrawings(symbol, [...now, ...back]);
+        },
+      };
+    },
+  },
+};
+
+const onScreen = (): ChartBackend | null => backend ?? (live ? storageBackend : null);
+
+// ---- What is on it ----------------------------------------------------------------------------------
+
 const INDICATOR_LABEL: Record<IndicatorId, string> = { VOL: "Volume", MA: "MA", EMA: "EMA", BOLL: "Bollinger", RSI: "RSI", MACD: "MACD" };
+
+/** How the AI is told about an indicator: "EMA(20)", "Bollinger(20, 2)", "Volume". */
+export function indicatorLabel(id: IndicatorId, params: number[]): string {
+  return id === "VOL" || !params.length ? INDICATOR_LABEL[id] : `${INDICATOR_LABEL[id]}(${params.join(", ")})`;
+}
 
 /**
  * What is on the main chart right now, for the AI's context: its style, indicators with their
  * periods, and how many drawings the user and the AI have made on `symbol`.
  */
-export function chartSnapshot(symbol: string): { style: ChartType; indicators: string[]; drawings: number; aiDrawings: number } {
-  const state = read();
-  const indicators = state.indicators.filter(isIndicatorId).map((id) => {
-    const params = resolveParams(id, state.indicatorConfig[id]);
-    return id === "VOL" || !params.length ? INDICATOR_LABEL[id] : `${INDICATOR_LABEL[id]}(${params.join(", ")})`;
-  });
-  const drawings = loadDrawings(symbol);
-  const ai = drawings.filter((d) => aiMarkOf(d) !== null).length;
-  return { style: state.chartType, indicators: indicators.slice(0, 10), drawings: Math.min(1000, drawings.length - ai), aiDrawings: Math.min(1000, ai) };
+export function chartSnapshot(symbol: string): { style?: ChartType; indicators: string[]; drawings: number; aiDrawings: number } {
+  const b = onScreen() ?? storageBackend;
+  const { style, indicators } = b.describe();
+  const ai = b.drawings.list(symbol).filter((d) => markOn(b, d) !== null).length;
+  return { ...(style ? { style } : {}), indicators: indicators.slice(0, 10), drawings: Math.min(1000, b.drawings.count(symbol) - ai), aiDrawings: Math.min(1000, ai) };
 }
 
 export type IndicatorRequest = { id: string; params?: number[] };
@@ -81,6 +175,9 @@ export function aiMarkOf(d: Drawing): MarkTag | "other" | null {
   return d.color.toLowerCase() === "#22d3ee" ? "level" : "support_resistance";
 }
 
+/** The AI's mark on this chart; by id alone where its drawings were always tagged. */
+const markOn = (b: ChartBackend, d: Drawing) => (b.untaggedMarks || d.id.startsWith("ai-") ? aiMarkOf(d) : null);
+
 export type DrawingRemoval = { scope: "ai" | "all"; marks?: string[] };
 
 /** Whether a removal erases the active-tracking range (all of the AI's drawings, or that kind). */
@@ -88,9 +185,8 @@ export function removesRange(removal: DrawingRemoval): boolean {
   return removal.scope === "all" || !removal.marks?.length || removal.marks.includes("range");
 }
 
-function removes(d: Drawing, removal: DrawingRemoval): boolean {
-  if (removal.scope === "all") return true;
-  const mark = aiMarkOf(d);
+function removes(b: ChartBackend, d: Drawing, removal: DrawingRemoval): boolean {
+  const mark = markOn(b, d);
   if (!mark) return false;
   return !removal.marks?.length || removal.marks.includes(mark);
 }
@@ -116,60 +212,79 @@ function clampParams(id: IndicatorId, params: number[] | undefined): number[] | 
   return out;
 }
 
-/** Applies a change to the chart and returns a function that restores the previous state. */
-export function applyChartChange(change: ChartChange): { undo: () => void; applied: string[]; removed: number } {
-  const before = read();
-  const drawingsBefore = loadDrawings(change.symbol);
+export type AppliedChange = {
+  undo: () => void;
+  applied: string[];
+  removed: number;
+  /** No chart is on screen yet: the change is made when it opens (undo before that cancels it). */
+  waiting?: boolean;
+};
+
+/** Applies a change to the chart and returns a function that takes it back. */
+export function applyChartChange(change: ChartChange): AppliedChange {
+  const b = onScreen();
+  if (b) return applyTo(b, change);
+  let done: AppliedChange | null = null;
+  let cancelled = false;
+  if (waiting.length >= MAX_WAITING) waiting.shift();
+  waiting.push((chart) => {
+    if (!cancelled) done = applyTo(chart, change);
+  });
+  return {
+    applied: [],
+    removed: 0,
+    waiting: true,
+    undo: () => {
+      cancelled = true;
+      done?.undo();
+    },
+  };
+}
+
+function applyTo(b: ChartBackend, change: ChartChange): AppliedChange {
+  const { symbol, removeDrawings: removal } = change;
   const applied: string[] = [];
-  const next: Partial<ChartControlState> = {};
+  b.begin?.();
 
-  if (change.indicators) {
-    const add = (change.indicators.add ?? []).filter((r): r is { id: IndicatorId; params?: number[] } => isIndicatorId(r.id));
-    const remove = new Set((change.indicators.remove ?? []).filter(isIndicatorId));
-    let list = change.indicators.only ? [] : before.indicators.filter((id) => !remove.has(id));
-    const config: IndicatorConfig = { ...before.indicatorConfig };
-    for (const r of add) {
-      if (!list.includes(r.id)) list = [...list, r.id];
-      const params = clampParams(r.id, r.params);
-      if (params) config[r.id] = { ...config[r.id], params };
-      applied.push(params ? `${r.id}(${params.join(", ")})` : r.id);
-    }
-    for (const id of remove) applied.push(`removed ${id}`);
-    next.indicators = list;
-    next.indicatorConfig = config;
+  let restyled: { undo(): void } | null = null;
+  const chartType = isChartType(change.chartType) ? change.chartType : undefined;
+  if (change.indicators || chartType) {
+    const { add = [], remove = [], only = false } = change.indicators ?? {};
+    const result = b.restyle({
+      add: add.filter((r): r is { id: IndicatorId; params?: number[] } => isIndicatorId(r.id)).map((r) => ({ id: r.id, params: clampParams(r.id, r.params) })),
+      remove: remove.filter(isIndicatorId),
+      only,
+      chartType,
+    });
+    applied.push(...result.applied);
+    restyled = result;
   }
-  if (change.chartType && isChartType(change.chartType) && change.chartType !== before.chartType) {
-    next.chartType = change.chartType;
-    applied.push(`${change.chartType} chart`);
-  }
-  if (Object.keys(next).length) write(next);
 
-  let removed = 0;
-  if (change.removeDrawings) {
-    const removal = change.removeDrawings;
-    const keep = drawingsBefore.filter((d) => !removes(d, removal));
-    removed = drawingsBefore.length - keep.length;
-    if (removed) replaceDrawings(change.symbol, keep);
-    applied.push(removed ? `erased ${removed} drawing${removed === 1 ? "" : "s"}` : "nothing to erase");
+  let erased = { count: 0, restore: () => {} };
+  if (removal) {
+    erased = b.drawings.remove(symbol, removal.scope === "all" ? "all" : b.drawings.list(symbol).filter((d) => removes(b, d, removal)).map((d) => d.id));
+    applied.push(erased.count ? `erased ${erased.count} drawing${erased.count === 1 ? "" : "s"}` : "nothing to erase");
   }
 
   // A line already on the chart at the same price (the AI re-marking a level) is not drawn twice.
-  const present = loadDrawings(change.symbol);
-  const sameLine = (a: Drawing, b: Drawing) =>
-    a.kind === "hline" && b.kind === "hline" && Math.abs(a.points[0]!.price - b.points[0]!.price) <= Math.abs(a.points[0]!.price) * 1e-9;
+  const present = b.drawings.list(symbol);
+  const sameLine = (x: Drawing, y: Drawing) =>
+    x.kind === "hline" && y.kind === "hline" && Math.abs(x.points[0]!.price - y.points[0]!.price) <= Math.abs(x.points[0]!.price) * 1e-9;
   const added = (change.drawings ?? []).filter((d) => !present.some((p) => sameLine(d, p)));
   if (added.length) {
-    addDrawings(change.symbol, added);
+    b.drawings.add(symbol, added);
     applied.push(`${added.length} drawing${added.length === 1 ? "" : "s"}`);
   }
 
   return {
     applied,
-    removed,
+    removed: erased.count,
     undo: () => {
-      write({ indicators: before.indicators, indicatorConfig: before.indicatorConfig, chartType: before.chartType });
-      // Back to exactly the drawings that were there: erased ones return, added ones go.
-      if (added.length || removed) replaceDrawings(change.symbol, drawingsBefore);
+      b.begin?.();
+      restyled?.undo();
+      // By id, so anything the user drew or changed since stays as it is.
+      if (added.length) b.drawings.remove(symbol, added.map((d) => d.id));
+      erased.restore();
     },
   };
 }

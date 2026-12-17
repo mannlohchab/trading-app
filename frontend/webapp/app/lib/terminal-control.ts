@@ -1,19 +1,19 @@
 // TradingGurukul AI and the trading terminal. Two directions:
 //  - applyTerminalCommand: what the assistant asked for (control_terminal, or the account reload
 //    after a paper order) is applied to the stores the terminal reads: panels, price alerts, the
-//    watchlist, the chart grid and saved layouts, the theme.
+//    watchlist, the terminal's chart grid and saved layouts, the theme.
 //  - terminalSnapshot: what is on the terminal now, sent with each message so "my alerts", "that
 //    line" and "my position" mean what the user sees.
 import type { TerminalCommandData, TurnContext } from "./api/ai";
 import { requestAccountRefresh } from "./account-refresh";
 import { addAlert, listAlerts, removeAlert } from "./alerts";
-import { GRID_CELLS, GRID_IDS, applyNamedLayout, arrangeCharts, getChartGrid, saveLayoutAs, savedLayouts, type GridCell, type GridId } from "./chart-grid";
 import { changeTerminalLayout, terminalLayout, toggleSidePanel, type BlotterTab, type DockTool, type TerminalLayout } from "./layout";
 import { favoriteSymbols, setFavoriteSymbols } from "./symbol-prefs";
+import { applyTerminalLayout, terminalView } from "./terminal-bridge/agent";
+import { currentTerminal, withTerminal } from "./terminal-bridge/bridge";
 import { setPreference } from "./theme";
-import type { Account, Interval, Order } from "./types";
+import type { Account, Order } from "./types";
 import { aiMarkOf } from "../components/chart/chart-control";
-import { loadDrawings } from "../components/chart/drawing-store";
 import { DRAWING_TOOLS, type Drawing } from "../components/chart/drawings";
 
 type ToolName = NonNullable<NonNullable<TerminalCommandData["panels"]>["tool"]>;
@@ -23,7 +23,6 @@ const DOCK: Record<ToolName, DockTool> = { watchlist: "watchlist", order_book: "
 const TAB: Record<TabName, BlotterTab> = { positions: "positions", open_orders: "open", stop_orders: "stops", fills: "fills", order_history: "history", screener: "screener" };
 const DOCK_LABEL: Record<DockTool, string> = { watchlist: "Watchlist", book: "Order book", alerts: "Price alerts", flow: "Flow radar", objects: "Objects & data", journal: "Trade journal", community: "Community" };
 const TAB_LABEL: Record<BlotterTab, string> = { positions: "Positions", open: "Open orders", stops: "Stop orders", fills: "Fills", history: "Order history", screener: "Screener" };
-const INTERVALS: Interval[] = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"];
 
 /** The panel changes of a command, applied to a layout. Pure, so the rules can be tested. */
 export function layoutAfter(layout: TerminalLayout, panels: NonNullable<TerminalCommandData["panels"]>, wide: boolean): TerminalLayout {
@@ -44,10 +43,10 @@ export function layoutAfter(layout: TerminalLayout, panels: NonNullable<Terminal
 const samePrice = (a: number, b: number) => Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 1e-9;
 
 export type TerminalApplied = {
-  /** The pair and timeframe the grid's active chart should now show, when the command set them. */
-  focus?: { symbol: string; timeframe?: string };
-  /** A saved layout the command named does not exist. */
-  missingLayout?: string;
+  /** The chart layout being arranged; `missingLayout` when no saved layout has the name asked for. */
+  layout?: Promise<{ missingLayout?: string }>;
+  /** A replay is on the chart, so its layout was left alone. */
+  layoutRefused?: boolean;
 };
 
 /** Applies a terminal_command to the terminal. `lastPrice` tells a new alert whether the price is already past it. */
@@ -72,26 +71,12 @@ export function applyTerminalCommand(data: TerminalCommandData, lastPrice: (symb
   if (data.watchlist) setFavoriteSymbols(data.watchlist.add ?? [], data.watchlist.remove ?? []);
 
   if (data.layout) {
-    const { grid, charts, save, apply } = data.layout;
-    if (apply) {
-      const wanted = apply.trim().toLowerCase();
-      const found = savedLayouts().find((l) => l.name.toLowerCase() === wanted);
-      if (found) applyNamedLayout(found);
-      else applied.missingLayout = apply;
-    }
-    const cells: Partial<GridCell>[] = (charts ?? []).map((c) => ({
-      symbol: c.symbol.toUpperCase(),
-      ...(c.timeframe && INTERVALS.includes(c.timeframe as Interval) ? { interval: c.timeframe as Interval } : {}),
-    }));
-    const wantedGrid = grid && (GRID_IDS as string[]).includes(grid) ? (grid as GridId) : undefined;
-    if (wantedGrid || cells.length) arrangeCharts(wantedGrid, cells.slice(0, GRID_CELLS[wantedGrid ?? getChartGrid().grid]));
-    if (apply || wantedGrid || cells.length) {
-      // The store's pair belongs to the active chart: tell the caller what that chart shows now.
-      const state = getChartGrid();
-      const active = state.cells[state.active];
-      if (active) applied.focus = { symbol: active.symbol, timeframe: active.interval };
-    }
-    if (save) saveLayoutAs(save);
+    const layout = data.layout;
+    const t = currentTerminal();
+    if (t?.replay) applied.layoutRefused = true;
+    else if (t) applied.layout = applyTerminalLayout(t, layout);
+    // Still opening: the layout is applied as soon as the terminal is there.
+    else applied.layout = new Promise((resolve, reject) => withTerminal((late) => applyTerminalLayout(late, layout).then(resolve, reject)));
   }
 
   if (data.panels) changeTerminalLayout((layout, wide) => layoutAfter(layout, data.panels!, wide));
@@ -111,6 +96,12 @@ export function describeDrawing(d: Drawing): NonNullable<NonNullable<TurnContext
   return { tool: (TOOL_NAME.get(d.kind) ?? "drawing").replace(/[^a-z ]/g, "").slice(0, 30), prices, ...(text ? { text } : {}), ...(aiMarkOf(d) ? { byAi: true } : {}) };
 }
 
+/** A drawing made with one of the terminal's tools the assistant has no name of its own for. */
+const describeOther = (tool: string, pts: { p?: number }[]) => ({
+  tool: tool.toLowerCase().replace(/[^a-z]+/g, " ").trim().slice(0, 30) || "drawing",
+  prices: [...new Set(pts.map((p) => round(p.p ?? 0)).filter((p) => p > 0))].slice(0, 3),
+});
+
 /**
  * The terminal as it is now, for the assistant: open panels, the charts on screen, alerts, the
  * watchlist, saved layouts, the drawings on this pair and the paper account. Bounded, so a busy
@@ -124,8 +115,10 @@ export function terminalSnapshot(input: { symbol: string; price?: number; accoun
     layout.dockTool ? DOCK_LABEL[layout.dockTool] : "",
     layout.blotterOpen ? `Paper trading (${TAB_LABEL[layout.blotterTab]})` : "",
   ].filter(Boolean);
-  const grid = getChartGrid();
-  const charts = grid.cells.slice(0, GRID_CELLS[grid.grid]).map((c) => `${c.symbol} ${c.interval}`).filter((c) => /^[A-Z0-9]{2,30} [0-9a-zA-Z]{1,4}$/.test(c));
+  const t = currentTerminal();
+  const view = t ? terminalView(t, input.symbol) : null;
+  if (view) panels.push(...view.panels);
+  const charts = (view?.charts ?? []).filter((c) => /^[A-Z0-9]{2,30} [0-9a-zA-Z]{1,4}$/.test(c)).slice(0, 8);
   const ok = (symbol: string) => /^[A-Z0-9]{2,30}$/.test(symbol);
   // This pair's alerts first, then the others.
   const alerts = [...listAlerts()]
@@ -140,8 +133,8 @@ export function terminalSnapshot(input: { symbol: string; price?: number; accoun
     ...(charts.length ? { charts } : {}),
     alerts,
     watchlist: favoriteSymbols().filter(ok).slice(0, 20),
-    layouts: savedLayouts().map((l) => l.name.trim().slice(0, 40)).filter(Boolean).slice(0, 10),
-    drawings: loadDrawings(input.symbol).slice(-15).map(describeDrawing),
+    layouts: (view?.layouts ?? []).map((name) => name.trim().slice(0, 40)).filter(Boolean).slice(0, 10),
+    drawings: (view?.drawings ?? []).slice(-15).map((d) => (d.drawing ? describeDrawing(d.drawing) : describeOther(d.tool, d.raw.pts))),
     ...(account && account.equity !== null
       ? {
           account: {

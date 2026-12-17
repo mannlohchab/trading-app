@@ -22,6 +22,7 @@ import { Replay } from './replay.js';
 import { renderLeftBar, renderFavBarEl, setHidden } from './lefttoolbar.js';
 import { toolIcon } from '../drawings/icons.js';
 import { scrollArrows } from './scroll-arrows.js';
+import { Liquidity } from './liquidity.js';
 import { EMBEDDED, HOST_PANELS, HIDDEN_BOTTOM, setupEmbed } from './embed.js';
 const FS_EXIT = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 const BRAND = { name: 'TradingGurukul' };
@@ -45,7 +46,7 @@ class App extends Emitter {
     this.dialogs = makeDialogs(this);
     this.toast = toast; this.modal = modal;
     this.drawingTools = TOOLS;   // for the web app's Objects panel (drawing names)
-    this.embedded = EMBEDDED;   // inside the web app's Chart page (app/embed.js)
+    this.embedded = EMBEDDED; this.liquidity = EMBEDDED ? new Liquidity(this) : null;   // inside the web app's Chart page (app/embed.js)
     document.documentElement.dataset.theme = this.theme;
     this.applyBrand();
   }
@@ -102,7 +103,7 @@ class App extends Emitter {
   }
 
   /** Links from the web app: ?session=<id> opens a backtesting session (&review=1: replay a finished one read-only),
-   *  ?symbol=<key> opens a symbol on the active chart. */
+   *  ?symbol=<key> opens a symbol on the active chart (&tf=1H: on that timeframe). */
   async openFromUrl() {
     const q = new URLSearchParams(location.search);
     const session = q.get('session'), symbol = q.get('symbol'), review = q.get('review') === '1';
@@ -110,7 +111,7 @@ class App extends Emitter {
     history.replaceState(null, '', location.pathname);
     try {
       if (session) this.startSessionReplay(await get('/api/replay/sessions/' + encodeURIComponent(session)), { review });
-      else if (symbol) this.openSymbol(symbol);
+      else if (symbol) this.openSymbol(symbol, q.get('tf') || undefined);
     } catch (e) { toast(e.message || 'Could not open that link', 'warn'); }
   }
 
@@ -140,7 +141,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="interval" title="Interval" style="padding:0 2px">${ICON.chevron}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="type" title="${esc(CHART_TYPES.find(t => t.id === s?.type)?.name || 'Chart type')}">${typeIcon}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="indicators" title="Indicators, metrics, and strategies (/)">${ICON.indicators}<span>Indicators</span></button>
-      <button class="tb-btn" data-a="templates" title="Indicator templates">${ICON.templates}</button><div class="tb-sep"></div>
+      <button class="tb-btn" data-a="templates" title="Indicator templates">${ICON.templates}</button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
       <button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button>
       <button class="tb-btn${c?.chart.replayCut != null || this.replay ? ' on' : ''}" data-a="replay" title="Bar replay">${ICON.replay}<span>Replay</span></button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="undo" title="Undo (Ctrl+Z)" ${this.undo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.undo}</button><button class="tb-btn" data-a="redo" title="Redo (Ctrl+Shift+Z)" ${this.redo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.redo}</button>
@@ -159,6 +160,21 @@ class App extends Emitter {
       if (b.dataset.a) this.topAction(b.dataset.a, b);
     };
     const sc = tb.querySelector('.tb-scroll'); sc.scrollLeft = scrollX; scrollArrows(sc);
+    this.liquidity?.sync();
+    if (!!this.replay !== !!this._inReplay) { this._inReplay = !!this.replay; this.emit('replay', this._inReplay); }
+  }
+
+  /** Volume profile and liquidity heatmap, one press each (the web app's Chart page). */
+  flowButtons(c) {
+    const vp = c?.getState().indicators.some(x => x.def === 'vp'), can = this.liquidity.available(c), on = can && this.liquidity.on;
+    return `<button class="tb-btn${vp ? ' on' : ''}" data-a="vprofile" title="Volume profile of the bars on screen">${ICON.vprofile}</button>
+      <button class="tb-btn${on ? ' on' : ''}" data-a="liquidity" ${can ? '' : 'disabled style="opacity:.35"'} title="${can ? 'Liquidity heatmap: resting orders, from the moment it is on' : this.replay ? 'The liquidity heatmap needs the live order book, not a replay' : 'The liquidity heatmap needs a public order book: crypto pairs only'}">${ICON.liquidity}</button>`;
+  }
+  toggleVolumeProfile(c) {
+    if (!c) return;
+    const shown = [...c.chart.indicators.values()].filter(x => x.def.id === 'vp');
+    if (!shown.length) return this.addIndicator(c, INDICATORS.vp);
+    this.history(c); for (const x of shown) c.chart.removeIndicator(x.id); this.dirty(c);
   }
 
   topAction(a, anchor) {
@@ -170,6 +186,7 @@ class App extends Emitter {
       templates: () => this.templatesMenu(anchor), alert: () => D.alert(c), replay: () => this.toggleReplay(anchor),
       undo: () => this.doUndo(), redo: () => this.doRedo(), layout: () => this.layoutMenu(anchor), save: () => this.workspaceMenu(anchor),
       palette: () => D.palette(), trade: () => this.openRight('trade'),
+      vprofile: () => this.toggleVolumeProfile(c), liquidity: () => this.liquidity.toggle(),
       snap: () => this.snapshot(anchor), theme: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark'), settings: () => D.chartSettings(c),
       full: () => this.toggleFullscreen(),
       user: () => menu(anchor, [...(window.top !== window ? [] : [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }]), { head: this.user.email }, { label: 'AI home', action: () => { this.saveNow(); this.page.location.assign('/'); } }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },

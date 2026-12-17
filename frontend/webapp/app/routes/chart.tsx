@@ -35,7 +35,9 @@ import {
 import { EXCHANGE, exchangeOf, registerExchange } from "../lib/api/market";
 import { pushNotification } from "../lib/notifications";
 import { useShortcuts, type Shortcut } from "../lib/shortcuts";
-import { attachTerminal, currentTerminal, useTerminal, withTerminal, type TerminalApp, type TerminalCell, type TerminalPanels } from "../lib/terminal-bridge/bridge";
+import { connectAssistant } from "../lib/terminal-bridge/agent";
+import { feedLiquidity } from "../lib/terminal-bridge/liquidity";
+import { attachTerminal, clearRequestedTimeframe, currentTerminal, requestedTimeframe, useTerminal, withTerminal, type TerminalApp, type TerminalCell, type TerminalPanels } from "../lib/terminal-bridge/bridge";
 import { fromTerminalExchange, fromTerminalTf, toTerminalKey, toTerminalTf } from "../lib/terminal-bridge/convert";
 import { currentTheme, onThemeChange, setPreference } from "../lib/theme";
 import { useQuote, useTradingStore } from "../lib/trading-store";
@@ -271,13 +273,17 @@ function ChartFrame({
 }) {
   const { symbol, setSymbol, interval, setInterval: setChartInterval } = useTradingStore();
   const frame = useRef<HTMLIFrameElement>(null);
+  const symbolNow = useRef(symbol);
+  symbolNow.current = symbol;
   // The first pair goes in the address; later ones are switched in place, without reloading the terminal.
-  const [src] = useState(() => `/terminal/?embed=1&symbol=${encodeURIComponent(toTerminalKey(symbol, exchangeOf(symbol)))}`);
+  const [asked] = useState(requestedTimeframe);
+  const [src] = useState(() => `/terminal/?embed=1&symbol=${encodeURIComponent(toTerminalKey(symbol, exchangeOf(symbol)))}${asked ? `&tf=${asked}` : ""}`);
   const t = useTerminal();
   /** What the terminal's active chart shows, as far as this page knows: neither side echoes the other. */
   const shown = useRef<{ symbol: string; interval: Interval | null }>({ symbol, interval: null });
   /** The terminal's own timeframe ("2H", "15s"…), which the app may have no interval for. */
   const [terminalTf, setTerminalTf] = useState<string | null>(null);
+  const [replaying, setReplaying] = useState(false);
   const area = useChartArea(t);
   const handlers = useRef({ onHostPanel, onPanels });
   handlers.current = { onHostPanel, onPanels };
@@ -312,6 +318,7 @@ function ChartFrame({
     const offs = [
       t.on("symbol", follow),
       t.on("active", follow),
+      t.on("replay", setReplaying),
       t.on("hostpanel", (id) => handlers.current.onHostPanel(id)),
       t.on("panels", (p) => handlers.current.onPanels(p)),
       // The page's shortcuts (Shift+T, ?…) while the chart has the keyboard.
@@ -335,6 +342,17 @@ function ChartFrame({
     };
   }, [t, setSymbol, setChartInterval, onPanels]);
 
+  // The assistant works on the terminal's charts. A timeframe it asked for while the frame was
+  // already starting is not in the address, so it is set now.
+  useEffect(() => {
+    if (!t) return;
+    const late = requestedTimeframe();
+    clearRequestedTimeframe();
+    if (late && late !== asked) t.openSymbol(toTerminalKey(symbolNow.current, exchangeOf(symbolNow.current)), late);
+    const stops = [connectAssistant(t), feedLiquidity(t)];
+    return () => stops.forEach((stop) => stop());
+  }, [t, asked]);
+
   // The app → the terminal: a pair or interval chosen elsewhere (the watchlist, the blotter, the AI).
   useEffect(() => {
     if (!t?.activeCell) return;
@@ -342,15 +360,22 @@ function ChartFrame({
     const symbolChanged = symbol !== s.symbol;
     const intervalChanged = s.interval !== null && interval !== s.interval;
     if (!symbolChanged && !intervalChanged) return;
+    // A replay keeps its pair and timeframe until it ends: the app goes back to them.
+    if (t.replay) {
+      if (symbolChanged) setSymbol(s.symbol);
+      if (intervalChanged) setChartInterval(s.interval!);
+      return;
+    }
     s.symbol = symbol;
     if (intervalChanged) s.interval = interval;
     const tf = intervalChanged ? toTerminalTf(interval) : undefined;
     if (symbolChanged) t.openSymbol(toTerminalKey(symbol, exchangeOf(symbol)), tf);
     else if (tf) void t.setTf(t.activeCell, tf);
-  }, [t, symbol, interval]);
+  }, [t, symbol, interval, setSymbol, setChartInterval]);
 
   // Tracking watches the app's intervals; on a timeframe the app has no interval for, it waits.
-  const trackable = terminalTf === null || fromTerminalTf(terminalTf) !== null;
+  // A replay shows the past, so there is nothing to watch.
+  const trackable = !replaying && (terminalTf === null || fromTerminalTf(terminalTf) !== null);
 
   return (
     <div className="relative min-w-0 flex-1">

@@ -55,6 +55,7 @@ export class Chart extends Emitter {
     this.hiddenDrawings = false; this.hiddenIndicators = false;
     this.drawings = null;        // set by DrawingManager
     this.trading = null;         // paper-trading layer, set by app/trading-overlay.js
+    this.underlay = null;        // (canvas, pane) painted under the candles, set by app/cell.js
     this.events = null;          // news & corporate events row, set by app/events-overlay.js
     this._dirty = true; this._raf = 0; this.dpr = window.devicePixelRatio || 1;
     this._build();
@@ -426,6 +427,7 @@ export class Chart extends Emitter {
         c.stroke(); c.setLineDash([]);
       }
       if (this.settings.watermark && this.meta.instrument) this._renderWatermark(c, p, x0, w);
+      if (this.underlay) this.underlay(c, p);   // under the candles: app/liquidity.js
       if (this.n) {
         if (this.settings.showVolume && !this.disp.synthetic && this.settings.type !== 'volcandles') this._renderVolume(c, p, a, b);
         renderSeries(this, c, p, a, b);

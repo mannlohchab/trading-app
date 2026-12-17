@@ -34,13 +34,15 @@ import type { StrategyDefinition } from "./api/backtest";
 import { openAiPanelOnChart } from "./layout";
 import { useAuth } from "./auth";
 import { latestPrice, useTradingStore } from "./trading-store";
+import { currentTerminal, requestTimeframe, terminalInReplay } from "./terminal-bridge/bridge";
+import { toTerminalTf } from "./terminal-bridge/convert";
 import { applyTerminalCommand, terminalSnapshot } from "./terminal-control";
 import type { Account, Interval, Order } from "./types";
 import { useToast } from "../components/ui/Toast";
 import { aiDrawingId, applyChartChange, chartSnapshot, removesRange } from "../components/chart/chart-control";
 import { chartKey, rangeFor, setTrackedRange, stopTracking, trackingState } from "./tracking";
 import { bindVoiceSend, replyFinished, spokenTurnStarted, wantsSpokenReply } from "./voice";
-import { addDrawings, levelDrawings } from "../components/chart/drawing-store";
+import { levelDrawings } from "../components/chart/drawing-store";
 import { CHART_THEME } from "../components/chart/chart-theme";
 import type { Drawing, DrawingKind } from "../components/chart/drawings";
 import type { BlockActions } from "../components/ai/AiBlocks";
@@ -354,7 +356,11 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         if (exchange) registerExchange(upper, exchange.toUpperCase());
         if (upper !== symbolRef.current) setSymbol(upper);
       }
-      if (timeframe && INTERVALS.includes(timeframe) && timeframe !== intervalRef.current) setInterval(timeframe as Interval);
+      if (timeframe && INTERVALS.includes(timeframe)) {
+        // The chart opens on it; on screen it follows the app's interval.
+        if (!currentTerminal()) requestTimeframe(toTerminalTf(timeframe as Interval));
+        if (timeframe !== intervalRef.current) setInterval(timeframe as Interval);
+      }
     },
     [setSymbol, setInterval],
   );
@@ -376,8 +382,16 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
     [navigate, setChat],
   );
 
+  /** A replay owns the chart until it ends: says so, and the change is not made. */
+  const refusedByReplay = useCallback(() => {
+    if (!terminalInReplay()) return false;
+    toast({ id: "ai-chart", tone: "error", title: "The chart is in replay", description: "End the replay, then ask again." });
+    return true;
+  }, [toast]);
+
   const applyChart = useCallback(
     (data: ChartCommandData, byAi = false, chat?: string) => {
+      if (refusedByReplay()) return;
       const before = { symbol: symbolRef.current, interval: intervalRef.current };
       const pair = data.symbol.toUpperCase();
       const onChart = pathRef.current.startsWith("/chart");
@@ -387,7 +401,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         announceAiAction(onChart ? "Updating your chart" : "Opening your chart", `${pair}${data.timeframe ? ` · ${data.timeframe}` : ""}`);
       }
       if (byAi && data.open) goTo("chart", true, chat);
-      const { undo, applied, removed } = applyChartChange({
+      const { undo, applied, removed, waiting } = applyChartChange({
         symbol: pair,
         indicators: data.indicators,
         chartType: data.chartType,
@@ -403,7 +417,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         for (const r of trackingState().ranges.filter((x) => x.symbol === pair)) stopTracking(r.symbol, r.interval);
       }
       // A new tracking range replaces the old one quietly: "nothing to erase" would only be noise.
-      const erased = data.removeDrawings && !(data.tracking && !removed) ? [removed ? `${removed} drawing${removed === 1 ? "" : "s"} erased` : "Nothing to erase"] : [];
+      const erased = data.removeDrawings && !waiting && !(data.tracking && !removed) ? [removed ? `${removed} drawing${removed === 1 ? "" : "s"} erased` : "Nothing to erase"] : [];
       const lines = data.summary?.length ? data.summary.filter((l) => !l.startsWith("Erased")) : applied.filter((l) => !/^erased|^nothing to erase/.test(l));
       const detail = [...erased, ...lines].slice(0, 4).join(" · ");
       toast({
@@ -423,21 +437,28 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         },
       });
     },
-    [focusPair, goTo, setSymbol, setInterval, toast],
+    [focusPair, goTo, refusedByReplay, setSymbol, setInterval, toast],
   );
 
   /** Applies what the assistant did on the trading terminal: panels, alerts, watchlist, layouts, the account. */
   const applyTerminal = useCallback(
     (data: TerminalCommandData, byAi = false, chat?: string) => {
       const applied = applyTerminalCommand(data, latestPrice);
-      if (applied.focus) focusPair(applied.focus.symbol, undefined, applied.focus.timeframe);
-      const lines = [...data.summary, ...(applied.missingLayout ? [`No saved layout is called “${applied.missingLayout}”`] : [])];
+      // A replay keeps its layout: say so, and don't list the layout among what was done.
+      const lines = applied.layoutRefused
+        ? ["Its layout was left as it is. End the replay, then ask again", ...data.summary.filter((l) => !/^(Layout: |Charts: |Loaded the layout|Saved the layout)/.test(l))]
+        : data.summary;
+      const failed = (description: string) => toast({ id: "ai-terminal", tone: "error", title: "The layout was not changed", description });
+      applied.layout?.then(
+        (r) => r.missingLayout && failed(`No saved layout is called “${r.missingLayout}”`),
+        () => failed("The saved layouts could not be reached. Try again."),
+      );
       if (byAi) announceAiAction("Updating your terminal", lines[0]);
       // The terminal is the Chart page: go there when the change is something to look at.
       if (byAi && data.open && !pathRef.current.startsWith("/chart")) goTo("chart", true, chat);
-      toast({ id: "ai-terminal", tone: applied.missingLayout ? "error" : "success", title: "TradingGurukul AI updated your terminal", description: lines.slice(0, 4).join(" · ") || undefined, duration: 9000 });
+      toast({ id: "ai-terminal", tone: applied.layoutRefused ? "error" : "success", title: applied.layoutRefused ? "The chart is in replay" : "TradingGurukul AI updated your terminal", description: lines.slice(0, 4).join(" · ") || undefined, duration: 9000 });
     },
-    [focusPair, goTo, toast],
+    [goTo, toast],
   );
 
   /** Opens a run's full analysis in the Backtest space (or just selects it when already there). */
@@ -630,11 +651,12 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         goTo("chart");
       },
       drawLevels: (pair, levels) => {
+        if (refusedByReplay()) return;
         const upper = pair.toUpperCase();
         const drawings = levelDrawings(levels);
         focusPair(upper);
         goTo("chart");
-        addDrawings(upper, drawings);
+        applyChartChange({ symbol: upper, drawings });
         toast({ tone: "success", title: `Drew ${drawings.length} level${drawings.length === 1 ? "" : "s"} on ${upper}`, description: "Select a line to move or delete it." });
       },
       ask: (prompt) => void send(prompt),
@@ -655,7 +677,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       },
       openBacktest: (id) => openBacktest(id),
     }),
-    [focusPair, goTo, toast, send, applyChart, openBacktest],
+    [focusPair, goTo, refusedByReplay, toast, send, applyChart, openBacktest],
   );
 
   const thread = activeKey ? threads[activeKey] : undefined;

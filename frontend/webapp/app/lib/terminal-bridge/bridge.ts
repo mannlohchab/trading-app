@@ -18,6 +18,9 @@ export type TerminalIndicator = {
   result: { plots?: Record<string, ArrayLike<number>> } | null;
 };
 
+/** An indicator as the terminal saves it (chart.getState, app.restoreIndicator). */
+export type TerminalIndicatorState = { id: string; def: string; inputs: Record<string, unknown>; [key: string]: unknown };
+
 export type TerminalDrawing = {
   id: string;
   tool: string;
@@ -38,13 +41,17 @@ export type TerminalChart = {
   raw: TerminalBars;
   priceDec: number;
   replayCut: number | null;
-  settings: { type: string; [key: string]: unknown };
+  settings: { type: string; typeParams?: unknown; [key: string]: unknown };
   meta: { tf?: string; intraday?: boolean; instrument?: { key: string } };
   indicators: Map<string, TerminalIndicator>;
   addIndicator(def: unknown, inputs?: Record<string, unknown>, style?: Record<string, unknown>, opts?: Record<string, unknown>): string;
   removeIndicator(id: string): void;
   updateIndicator(id: string, inputs?: Record<string, unknown>, style?: Record<string, unknown>, visible?: boolean): void;
   setType(type: string, params?: unknown): void;
+  /** The bar index at the right edge, and pixels per bar. */
+  view: { end: number; spacing: number };
+  plotW: number;
+  timeToIndex(seconds: number): number;
   invalidate(): void;
   on: On<"crosshair", [{ t: number; price: number | null; i: number } | null]> & On<"data" | "tick" | "change" | "render", unknown[]>;
 };
@@ -56,6 +63,10 @@ export type TerminalCell = {
   tf: string;
   chart: TerminalChart;
   drawings: { items: TerminalDrawing[]; store: TerminalDrawingStore };
+  /** Saved indicators that go on the chart once its first candles are there. */
+  _pendingIndicators?: unknown[] | null;
+  setSymbol(key: string, tf?: string): Promise<void>;
+  getState(): { indicators: TerminalIndicatorState[] };
 };
 
 export type TerminalDrawingStore = {
@@ -82,6 +93,13 @@ export type TerminalApp = {
   drawingStore: TerminalDrawingStore;
   drawingTools: Record<string, { name: string; n: number }>;
   indicators: { INDICATORS: Record<string, unknown> };
+  /** Its REST client; paths as the terminal writes them ("/api/docs/workspace"). */
+  api: { get(path: string): Promise<unknown>; post(path: string, body?: unknown): Promise<unknown>; put(path: string, body?: unknown): Promise<unknown> };
+  restoreIndicator(cell: TerminalCell, state: TerminalIndicatorState): void;
+  loadWorkspace(id?: string): Promise<void>;
+  collectWorkspace(): unknown;
+  /** The liquidity heatmap: the pair whose order book it wants, and where the books go. */
+  liquidity: { key: string | null; push(key: string, book: { time: number; bids: [number, number][]; asks: [number, number][] }): void };
   openSymbol(key: string, tf?: string): void;
   setTf(cell: TerminalCell, tf: string): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
@@ -97,6 +115,8 @@ export type TerminalApp = {
     On<"hostpanel", [string]> &
     On<"hostkey", [{ key: string; code: string; shiftKey: boolean }]> &
     On<"hostpointer", []> &
+    On<"liquidity", [string | null]> &
+    On<"replay", [boolean]> &
     On<"theme", ["dark" | "light"]> &
     On<"panels", [TerminalPanels]> &
     On<"bar" | "bars" | "tick", [TerminalCell, ...unknown[]]>;
@@ -184,6 +204,19 @@ export function withTerminal(fn: (t: TerminalApp) => void) {
   if (queue.length >= MAX_QUEUED) queue.shift();
   queue.push(fn);
 }
+
+/** A replay is on the chart: its pair, timeframe and drawings belong to it until it ends. */
+export const terminalInReplay = (): boolean => !!current?.replay;
+
+/** A timeframe asked for while the terminal was not there (the assistant opening the Chart page). */
+let requestedTf: string | null = null;
+export const requestTimeframe = (tf: string) => {
+  requestedTf = tf;
+};
+export const requestedTimeframe = () => requestedTf;
+export const clearRequestedTimeframe = () => {
+  requestedTf = null;
+};
 
 /** The window the terminal runs in (for events and observers that belong to that document). */
 export function terminalWindow(t: TerminalApp): (Window & typeof globalThis) | null {

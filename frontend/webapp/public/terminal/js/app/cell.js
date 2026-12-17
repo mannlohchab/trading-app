@@ -21,6 +21,7 @@ export class Cell extends Emitter {
     this.drawings.cellId = this.id;
     this.trading = new TradingOverlay(this.chart, this, app.tradingActions?.() || {});   // paper positions / orders / executions
     this.events = new EventsOverlay(this.chart, this);   // news & corporate events row + headlines badge
+    if (app.liquidity) this.chart.underlay = (c, p) => app.liquidity.render(this, c, p);
     this.ins = null; this.tf = state.tf || '1D';
     this._pendingIndicators = state.indicators || [];
     this._pendingCompares = state.compares || [];
@@ -104,7 +105,8 @@ export class Cell extends Emitter {
 
   getState() {
     const s = this.chart.getState();
-    return { id: this.id, key: this.ins?.key, tf: this.tf, settings: s.settings, indicators: s.indicators, compares: s.compares, panes: s.panes };
+    return { id: this.id, key: this.ins?.key, tf: this.tf, settings: s.settings, indicators: s.indicators.concat(this._pendingIndicators || []), compares: s.compares.concat(this._pendingCompares || []),   // still loading: saved ones count too
+       panes: s.panes };
   }
   destroy() { this.feed.detach(); this.drawings.destroy(); this.events.destroy(); this.chart.destroy(); }
 }
