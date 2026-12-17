@@ -14,7 +14,7 @@ import { Showcase } from "./auth/Showcase";
  * Sign-in frame (log in, sign up, phone verification), dressed as the landing site: its ink
  * background and particle terrain, its type (Mona Sans, Geist, Newsreader italics) and the accent
  * theme the visitor picked there. The form sits on the left; on wide screens a panel on the right
- * shows what Rivume does.
+ * shows what TradingGurukul does.
  */
 export function AuthShell({
   title,

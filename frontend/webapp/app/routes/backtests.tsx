@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Page } from "../components/shell/Page";
+import { Page, Segmented } from "../components/shell/Page";
 import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/backtests";
 import { humanizeApiError } from "../lib/auth";
@@ -63,6 +63,15 @@ export default function BacktestsPage() {
           </Link>
       }
     >
+      <Segmented
+        label="Backtest mode"
+        value="replay"
+        options={[
+          { id: "lab", label: "Strategy lab" },
+          { id: "replay", label: "Replay" },
+        ]}
+        onChange={(next) => next === "lab" && navigate("/backtest", { viewTransition: true })}
+      />
 
       <div className="mt-5 flex flex-wrap items-center gap-3 text-body">
         <label className="flex items-center gap-2 text-ex-muted">

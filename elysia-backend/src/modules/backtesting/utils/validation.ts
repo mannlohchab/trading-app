@@ -39,6 +39,21 @@ export function candlesBefore(tf: Timeframe, openTime: number, n: number): numbe
   return openTime - n * FIXED[tf];
 }
 
+/**
+ * Open time of the `n`th slot before `openTime`, skipping slots when the market is shut: the start
+ * of a warm-up that must hold `n` real candles (a forex weekend would otherwise eat into it).
+ */
+export function openSlotsBefore(tf: Timeframe, openTime: number, n: number, marketClosed?: (openTime: number) => boolean): number {
+  if (!marketClosed) return candlesBefore(tf, openTime, n);
+  let t = openTime;
+  // Bounded: even a long holiday cannot close more than a few slots for every open one.
+  for (let open = 0, steps = 0; open < n && steps < n * 4; steps++) {
+    t = candlesBefore(tf, t, 1);
+    if (!marketClosed(t)) open++;
+  }
+  return t;
+}
+
 export const isAligned = (tf: Timeframe, t: number) => alignUp(tf, t) === t;
 
 export function nextOpenTime(tf: Timeframe, openTime: number): number {
@@ -49,11 +64,11 @@ export function nextOpenTime(tf: Timeframe, openTime: number): number {
   return openTime + FIXED[tf];
 }
 
-/** Opens in [start, end) whose candle has fully closed by `end`. */
-export function expectedCandleCount(tf: Timeframe, start: number, end: number): number {
+/** Opens in [start, end) whose candle has fully closed by `end`; with a schedule, only open slots. */
+export function expectedCandleCount(tf: Timeframe, start: number, end: number, marketClosed?: (openTime: number) => boolean): number {
   let n = 0;
   for (let t = alignUp(tf, start); nextOpenTime(tf, t) <= end; t = nextOpenTime(tf, t)) {
-    n++;
+    if (!marketClosed?.(t)) n++;
     if (n > LIMITS.maxCandles * 10) break; // guard against absurd ranges
   }
   return n;
@@ -81,6 +96,8 @@ export function validateDataset(
   tf: Timeframe,
   range: { start: number; end: number; now: number },
   minCandles: number = LIMITS.minCandles,
+  /** Candle slots when the market is shut (e.g. the forex weekend): an absent candle there is not missing. */
+  marketClosed?: (openTime: number) => boolean,
 ): DatasetReport {
   const finished = input.filter(c => c.isClosed !== false && c.closeTime < range.now && c.closeTime < range.end && c.openTime >= range.start);
   const droppedUnfinished = input.filter(c => (c.isClosed === false || c.closeTime >= range.now) && c.openTime >= range.start && c.openTime < range.end).length;
@@ -97,21 +114,27 @@ export function validateDataset(
     }
   }
 
-  const expected = expectedCandleCount(tf, range.start, Math.min(range.end, range.now));
+  const limit = Math.min(range.end, range.now);
+  let expected = expectedCandleCount(tf, range.start, limit);
   const gaps: DatasetReport['gaps'] = [];
   let missing = 0;
   let cursor = alignUp(tf, range.start);
   for (const c of candles) {
     if (c.openTime > cursor) {
       let n = 0;
-      for (let t = cursor; t < c.openTime; t = nextOpenTime(tf, t)) n++;
+      for (let t = cursor; t < c.openTime; t = nextOpenTime(tf, t)) if (!marketClosed?.(t)) n++;
       missing += n;
-      if (gaps.length < 20) gaps.push({ from: cursor, to: c.openTime, missing: n });
+      if (n && gaps.length < 20) gaps.push({ from: cursor, to: c.openTime, missing: n });
     }
     cursor = nextOpenTime(tf, c.openTime);
   }
-  const tail = expected - candles.length - missing;
-  if (tail > 0) { missing += tail; if (gaps.length < 20) gaps.push({ from: cursor, to: Math.min(range.end, range.now), missing: tail }); }
+  let tail = 0;
+  if (marketClosed) {
+    for (let t = cursor; nextOpenTime(tf, t) <= limit; t = nextOpenTime(tf, t)) if (!marketClosed(t)) tail++;
+  } else tail = expected - candles.length - missing;
+  if (tail > 0) { missing += tail; if (gaps.length < 20) gaps.push({ from: cursor, to: limit, missing: tail }); }
+  // With a trading schedule, only slots when the market was open are expected.
+  if (marketClosed) expected = candles.length + missing;
 
   if (candles.length < minCandles) {
     throw new DatasetError('INSUFFICIENT_DATA', `Only ${candles.length} closed candles are available; at least ${minCandles} are needed.`, { available: candles.length, required: minCandles, expected });
@@ -120,6 +143,23 @@ export function validateDataset(
     throw new DatasetError('DATA_GAPS', `${missing} of ${expected} candles are missing from the requested range.`, { missing, expected, gaps });
   }
   return { candles, expected, missing, droppedUnfinished, gaps };
+}
+
+/**
+ * Spot forex trades from Sunday evening to Friday evening UTC (about 21:00 or 22:00 depending on
+ * daylight saving), and is shut on Christmas Day and New Year's Day. Slots inside those hours are
+ * treated as closed: a candle there still counts, but its absence is not a data gap. The window is
+ * deliberately generous at its edges, since providers differ around the weekly open: EODHD's week
+ * starts at Monday 00:00. Its intraday bars also skip the daily rollover (22:00-24:00 UTC) on some
+ * days, so slots there are not counted as missing either.
+ */
+export function forexMarketClosed(tf: Timeframe, openTime: number): boolean {
+  const d = new Date(openTime);
+  const day = d.getUTCDay(), hour = d.getUTCHours(), month = d.getUTCMonth(), date = d.getUTCDate();
+  if ((month === 11 && date === 25) || (month === 0 && date === 1)) return tf !== '1w' && tf !== '1M';
+  if (tf === '1w' || tf === '1M') return false;
+  if (tf === '1d') return day === 6 || day === 0;
+  return day === 6 || day === 0 || (day === 5 && hour >= 20) || (tf !== '4h' && hour >= 22);
 }
 
 // ---- Strategy definition checks ---------------------------------------------------------------

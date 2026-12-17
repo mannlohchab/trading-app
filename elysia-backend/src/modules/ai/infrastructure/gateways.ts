@@ -15,25 +15,26 @@ const view = (t: Ticker): TickerView => ({
   highPrice: t.highPrice, lowPrice: t.lowPrice, quoteVolume: t.quoteVolume, time: t.time,
 });
 
+/** Market data for the assistant; each call may name another exchange (FOREX for spot forex). */
 export function marketGateway(market: MarketDataService, exchange = 'BINANCE'): MarketGateway {
   return {
     exchange,
-    async searchSymbols(query, quoteAsset) {
-      const { items } = await market.searchSymbols({ exchange, query, quoteAsset, limit: 10 });
+    async searchSymbols(query, quoteAsset, ex = exchange) {
+      const { items } = await market.searchSymbols({ exchange: ex, query, quoteAsset, limit: 10 });
       return items.map(i => ({ symbol: i.symbol, baseAsset: i.baseAsset, quoteAsset: i.quoteAsset }));
     },
-    async tickers(symbols) {
-      return (await market.tickersFor(exchange, symbols)).map(view);
+    async tickers(symbols, ex = exchange) {
+      return (await market.tickersFor(ex, symbols)).map(view);
     },
-    async topMovers(quoteAsset, sort, limit) {
-      return (await market.tickerList({ exchange, quoteAsset, sort, limit })).map(view);
+    async topMovers(quoteAsset, sort, limit, ex = exchange) {
+      return (await market.tickerList({ exchange: ex, quoteAsset, sort, limit })).map(view);
     },
-    async analyze(symbol, timeframe, candles) {
-      const result = await market.candles({ exchange, symbol, timeframe, limit: candles });
+    async analyze(symbol, timeframe, candles, ex = exchange) {
+      const result = await market.candles({ exchange: ex, symbol, timeframe, limit: candles });
       return { summary: summarizeMarket(result.candles), source: result.source };
     },
-    async candles(symbol, timeframe, limit) {
-      const result = await market.candles({ exchange, symbol, timeframe, limit });
+    async candles(symbol, timeframe, limit, ex = exchange) {
+      const result = await market.candles({ exchange: ex, symbol, timeframe, limit });
       return { candles: result.candles, source: result.source };
     },
   };

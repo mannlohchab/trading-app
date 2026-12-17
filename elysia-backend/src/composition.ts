@@ -40,6 +40,8 @@ function forexAdapters() {
 export function composeModules() {
   const identity = createIdentityModule({
     db,
+    // An account that asks to be deleted disappears from the community at once.
+    onDeletionRequested: userId => community.deactivateAuthor(userId),
     config: config.auth,
     sms: smsSender(config.sms.provider),
     clientIp: clientIpResolver(config.http.trustedProxyIpHeader),
@@ -150,12 +152,22 @@ export function composeModules() {
   }
   if (!md.openRouter) console.warn('[ai] OPENROUTER_API_KEY not set: Morning Decode audio (TTS) will be unavailable');
 
+  // The community lives in the community service; this API authenticates and forwards (see modules/community).
   const community = createCommunityModule({
     db,
     requireActiveUser: identity.requireActiveUser,
     instruments: marketInstrumentResolver(market.service),
+    upstream: { url: config.community.serviceUrl, secret: config.community.secret },
     publicBaseUrl: config.auth.baseUrl,
+    research: {
+      exchange: 'BINANCE',
+      quoteAsset: 'USDT',
+      tickers: limit => market.service.tickerList({ exchange: 'BINANCE', quoteAsset: 'USDT', sort: 'volume', limit }),
+      headlines: async limit => (await news.service.list({ limit })).articles.map(a => ({ title: a.title, publisher: a.publisher.name })),
+      script: ai.briefScript,
+    },
   });
+  console.log(`[community] forwarding /api/v1/community to the community service at ${config.community.serviceUrl}`);
   const terminal = createTerminalModule({
     db,
     requireActiveUser: identity.requireActiveUser,

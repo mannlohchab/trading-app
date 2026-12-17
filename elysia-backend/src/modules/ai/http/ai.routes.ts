@@ -10,6 +10,11 @@ import { AiProviderError } from '../application/errors';
 import type { MemoryRepository } from '../application/ports';
 import { CONVERSATION_LIMITS } from '../domain/conversation';
 import { APP_SCREENS, ASSISTANT_MODES } from '../domain/turn-context';
+import { APP_PAGES, CHART_STYLES } from '../domain/blocks';
+import { TIMEFRAMES } from '../../market/domain/market-options';
+
+/** An indicator as the chart labels it: "EMA(20)", "MACD(12, 26, 9)", "Volume". */
+const CHART_INDICATOR_LABEL = /^[A-Za-z][A-Za-z ]{0,19}(\([0-9., ]{1,30}\))?$/;
 
 
 const STATUS: Record<string, 400 | 404 | 409 | 429 | 502 | 503 | 504> = {
@@ -26,7 +31,13 @@ function errorBody(error: unknown) {
 }
 
 const id = z.uuid();
-const createBody = z.strictObject({ title: z.string().max(200).optional() });
+/** A whole, positive page size, or undefined for the default (SQL LIMIT takes nothing else). */
+const pageSize = (raw: string | undefined) => {
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+/** `page`: the web app page whose chat this is, so each page keeps its own chats and history. */
+const createBody = z.strictObject({ title: z.string().max(200).optional(), page: z.enum(APP_PAGES).optional() });
 const updateBody = z.strictObject({ title: z.string().min(1).max(200).optional(), status: z.enum(['ACTIVE', 'ARCHIVED']).optional() })
   .refine(v => Object.keys(v).length > 0, 'Provide title or status.');
 /** Where the user is in the app. Unknown screens are dropped rather than rejected, so older servers and newer apps stay compatible. */
@@ -35,6 +46,53 @@ const turnContext = z.strictObject({
   symbol: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9/._-]{1,29}$/).optional(),
   exchange: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{1,19}$/).optional(),
   from: z.enum(APP_SCREENS).optional().catch(undefined),
+  /** The saved backtest open on the Backtest page. */
+  backtestId: z.uuid().optional().catch(undefined),
+  /** The chart on screen (Chart page): its timeframe, style, indicators and how many drawings it has. */
+  timeframe: z.enum(TIMEFRAMES).optional().catch(undefined),
+  chart: z.strictObject({
+    style: z.enum(CHART_STYLES).optional(),
+    indicators: z.array(z.string().regex(CHART_INDICATOR_LABEL)).max(10).optional(),
+    drawings: z.number().int().min(0).max(1000).optional(),
+    aiDrawings: z.number().int().min(0).max(1000).optional(),
+  }).optional().catch(undefined),
+  /** Voice chat: the reply will be read aloud, so the assistant keeps it short and speakable. */
+  voice: z.boolean().optional().catch(undefined),
+  /** Active tracking on the chart, with the range being watched once one is set. */
+  tracking: z.strictObject({ low: z.number().positive().optional(), high: z.number().positive().optional() }).optional().catch(undefined),
+  /** The trading terminal as the app shows it: panels, alerts, watchlist, layouts, drawings and the paper account. */
+  terminal: z.strictObject({
+    price: z.number().positive().finite().optional(),
+    panels: z.array(z.string().regex(/^[A-Za-z0-9 &()·-]{1,40}$/)).max(8).optional(),
+    charts: z.array(z.string().regex(/^[A-Z0-9]{2,30} [0-9a-zA-Z]{1,4}$/)).max(8).optional(),
+    alerts: z.array(z.strictObject({ symbol: z.string().regex(/^[A-Z0-9]{2,30}$/), condition: z.enum(['above', 'below']), price: z.number().positive().finite(), active: z.boolean() })).max(12).optional(),
+    watchlist: z.array(z.string().regex(/^[A-Z0-9]{2,30}$/)).max(20).optional(),
+    layouts: z.array(z.string().min(1).max(40)).max(10).optional(),
+    drawings: z.array(z.strictObject({
+      tool: z.string().regex(/^[A-Za-z ]{1,30}$/), prices: z.array(z.number().positive().finite()).max(3), text: z.string().max(60).optional(), byAi: z.boolean().optional(),
+    })).max(15).optional(),
+    account: z.strictObject({
+      equity: z.number().finite(),
+      available: z.number().finite(),
+      positions: z.array(z.strictObject({ symbol: z.string().regex(/^[A-Z0-9]{2,30}$/), quantity: z.number().positive().finite(), entry: z.number().positive().finite(), unrealized: z.number().finite().optional() })).max(8),
+      orders: z.array(z.strictObject({ symbol: z.string().regex(/^[A-Z0-9]{2,30}$/), side: z.enum(['buy', 'sell']), type: z.enum(['market', 'limit', 'stop']), price: z.number().positive().finite().optional(), quantity: z.number().positive().finite() })).max(8),
+    }).optional(),
+  }).optional().catch(undefined),
+  /** The replay of the backtest on screen: the moment it has reached and the account at that moment. */
+  backtestReplay: z.strictObject({
+    at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/),
+    bar: z.number().int().min(1).max(1_000_000),
+    bars: z.number().int().min(1).max(1_000_000),
+    playing: z.boolean(),
+    price: z.number().positive().finite(),
+    equity: z.number().finite(),
+    returnPercent: z.number().finite(),
+    closedTrades: z.number().int().min(0).max(1_000_000),
+    wins: z.number().int().min(0).max(1_000_000),
+    position: z.enum(['LONG', 'SHORT']).optional(),
+    entryPrice: z.number().positive().finite().optional(),
+    unrealized: z.number().finite().optional(),
+  }).optional().catch(undefined),
 });
 const messageBody = z.strictObject({
   content: z.string().min(1).max(CONVERSATION_LIMITS.messageMaxChars),
@@ -43,6 +101,14 @@ const messageBody = z.strictObject({
   context: turnContext.optional(),
 });
 const saveDraftBody = z.strictObject({ draftId: z.string().min(1).max(40) });
+/** Text to read aloud: one reply, already stripped of markdown by the app. */
+export const SPEECH_MAX_CHARS = 1500;
+const speechBody = z.strictObject({ text: z.string().trim().min(1).max(SPEECH_MAX_CHARS) });
+/** Spoken replies per user in a rolling window (in this process). */
+export const SPEECH_LIMIT = { count: 200, windowMs: 10 * 60_000 } as const;
+
+/** Reads assistant replies aloud. Absent when no text-to-speech provider is configured. */
+export type SpeechSynthesizer = { speak(text: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; contentType: string }> };
 
 export function aiRoutes(deps: {
   assistant: AssistantService;
@@ -50,8 +116,13 @@ export function aiRoutes(deps: {
   morningDecode: MorningDecodeService;
   memories: MemoryRepository;
   requireActiveUser: UserGuard;
+  /** Voice chat: speaks a reply. Without it the app uses the browser's own voice. */
+  speech?: SpeechSynthesizer;
+  now?: () => number;
 }) {
   const { assistant, conversations, morningDecode } = deps;
+  const now = deps.now ?? Date.now;
+  const spoken = new Map<string, number[]>();
   const routes = new Elysia({ prefix: '/api/v1/ai' })
     .resolve(({ request }) => deps.requireActiveUser(request));
   routes.onError(({ error, set }) => {
@@ -88,6 +159,28 @@ export function aiRoutes(deps: {
   routes.get('/daily-brief', morningDecodeMeta);
   routes.get('/daily-brief/audio', morningDecodeAudio);
 
+  /** Voice chat: whether this server can read replies aloud; otherwise the app uses the browser's voice. */
+  routes.get('/speech', () => ({ available: !!deps.speech }));
+
+  /**
+   * Voice chat: one reply as audio. 503 `TTS_NOT_CONFIGURED` when there is no voice on this server
+   * (the app asks GET /speech first); 429 when the user asks for more speech than the window allows.
+   */
+  routes.post('/speech', async c => {
+    if (!deps.speech) return Response.json({ error: 'Voice replies are not set up on this server.', code: 'TTS_NOT_CONFIGURED' }, { status: 503 });
+    const body = await parseJson(c.request, speechBody);
+    if ('response' in body) return body.response;
+    const since = now() - SPEECH_LIMIT.windowMs;
+    const recent = (spoken.get(c.user.id) ?? []).filter(t => t > since);
+    if (recent.length >= SPEECH_LIMIT.count) {
+      spoken.set(c.user.id, recent);
+      return Response.json({ error: 'Too many spoken replies. Try again in a few minutes.', code: 'SPEECH_RATE_LIMITED' }, { status: 429 });
+    }
+    spoken.set(c.user.id, [...recent, now()]);
+    const audio = await deps.speech.speak(body.data.text, c.request.signal);
+    return new Response(new Uint8Array(audio.bytes), { status: 200, headers: { 'Content-Type': audio.contentType, 'Cache-Control': 'no-store' } });
+  }, { parse: 'none' });
+
   /** What the assistant remembers about the caller. Users can delete one fact or all of them. */
   routes.get('/memories', async c => ({ memories: await deps.memories.list(c.user.id) }));
   routes.delete('/memories', async c => ({ deleted: await deps.memories.removeAll(c.user.id) }));
@@ -101,14 +194,16 @@ export function aiRoutes(deps: {
   routes.post('/conversations', async c => {
     const body = await parseJson(c.request, createBody);
     if ('response' in body) return body.response;
-    return Response.json(await conversations.create(c.user.id, body.data.title), { status: 201 });
+    return Response.json(await conversations.create(c.user.id, body.data.title, body.data.page), { status: 201 });
   }, { parse: 'none' });
 
   routes.get('/conversations', async c => {
     const status = c.query.status === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE';
     const before = c.query.before ? new Date(c.query.before!) : undefined;
     if (before && Number.isNaN(before.getTime())) return validationError({ before: 'Use an ISO timestamp.' });
-    const items = await conversations.list(c.user.id, { status, limit: Number(c.query.limit) || undefined, before });
+    const page = c.query.page;
+    if (page !== undefined && !(APP_PAGES as readonly string[]).includes(page)) return validationError({ page: `Use one of ${APP_PAGES.join(', ')}.` });
+    const items = await conversations.list(c.user.id, { status, limit: pageSize(c.query.limit), before, page });
     return ({ conversations: items, nextBefore: items.length ? items.at(-1)!.updatedAt.toISOString() : null });
   });
 
@@ -136,7 +231,7 @@ export function aiRoutes(deps: {
     const conversationId = param(c, 'id');
     const before = c.query.before;
     if (!conversationId || (before && !id.safeParse(before).success)) return notFound();
-    const list = await conversations.messages(c.user.id, conversationId, { limit: Number(c.query.limit) || undefined, beforeId: before });
+    const list = await conversations.messages(c.user.id, conversationId, { limit: pageSize(c.query.limit), beforeId: before });
     return list ? ({ messages: list }) : notFound();
   });
 

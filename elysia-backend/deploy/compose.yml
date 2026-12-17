@@ -22,6 +22,8 @@ services:
       - path: .env
     environment:
       BACKTEST_SANDBOX: bwrap
+      # The community service below; COMMUNITY_SERVICE_SECRET (in .env) is shared with it.
+      COMMUNITY_SERVICE_URL: http://community:4002
     healthcheck:
       test:
         - CMD
@@ -35,10 +37,46 @@ services:
     expose:
       - '4001'
     networks:
+      community: {}
       dokploy-network:
         aliases:
           - trading-elysia-backend
 
+  # Posts, threads, likes, follows, images and HLS video (community-service/ in the repository).
+  # Only the backend talks to it: it is on a private network and publishes no port.
+  community:
+    image: ${COMMUNITY_IMAGE:-ghcr.io/mannlohchab/trading-community:latest}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=536870912,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '4002'
+      COMMUNITY_DATA_DIR: /data
+      COMMUNITY_SERVICE_SECRET: ${COMMUNITY_SERVICE_SECRET:?set COMMUNITY_SERVICE_SECRET}
+      ELYSIA_URL: http://backend:4001
+      PUBLIC_BASE_URL: ${BETTER_AUTH_URL:-http://localhost:4001}
+    volumes:
+      - community-data:/data
+    expose:
+      - '4002'
+    networks:
+      - community
+
+volumes:
+  community-data:
+
 networks:
+  community:
+    internal: true
   dokploy-network:
     external: true

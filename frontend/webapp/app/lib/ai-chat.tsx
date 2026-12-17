@@ -46,9 +46,9 @@ import type { Drawing, DrawingKind } from "../components/chart/drawings";
 import type { BlockActions } from "../components/ai/AiBlocks";
 
 /** Each page's open chat, per tab and per sign-in: { session, pages: { chart: id, … } } in sessionStorage. */
-const CHATS_KEY = "rivume.ai.chats";
+const CHATS_KEY = "tradinggurukul.ai.chats";
 /** Where the single shared chat used to be kept; read once (as the AI home's chat), then removed. */
-const SINGLE_CHAT_KEY = "rivume.ai.chat";
+const SINGLE_CHAT_KEY = "tradinggurukul.ai.chat";
 const LEGACY_CONVERSATION_KEY = "terminal.ai.conversation";
 
 type PageChats = Partial<Record<AppPage, string>>;

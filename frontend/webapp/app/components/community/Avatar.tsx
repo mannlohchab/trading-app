@@ -25,7 +25,7 @@ export function Avatar({ name, url, size = "md" }: { name: string; url: string |
   );
 }
 
-/** The check next to rivume.ai. */
+/** The check next to tradinggurukul.ai. */
 export function VerifiedBadge({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label="Verified" className="shrink-0 text-ex-accent-soft">

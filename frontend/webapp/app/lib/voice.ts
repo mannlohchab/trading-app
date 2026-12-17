@@ -17,7 +17,7 @@ export type VoiceState = {
   speakReplies: boolean;
 };
 
-const SPEAK_KEY = "rivume.voice.speakReplies";
+const SPEAK_KEY = "tg.voice.speakReplies";
 /** The server reads at most this much per reply (ai.routes SPEECH_MAX_CHARS). */
 export const SPEECH_MAX_CHARS = 1500;
 /** Voice chat ends after this many turns in a row with nothing heard. */

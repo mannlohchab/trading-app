@@ -86,18 +86,63 @@ export const APP_GUIDE = {
       'Modes, from the round "+" next to the message box: "Chat" (anything about markets), "Market" (type a pair such as BTCUSDT, then "Analyze"), "Portfolio" (reviews the holdings table). The "×" on the mode tag returns to Chat.',
       'History icon: past conversations, search, long-press to delete. "+" in the header starts a new chat.',
       'From chat the assistant can: check prices and movers, analyse a pair, draw charts, draft a strategy (save it from its card), run backtests, start or control live forward tests, review holdings, and research news on the web.',
+      'Web app, voice chat: the microphone in any message box ("Start voice chat"). Speak, pause, and the message is sent; the answer is read aloud and the microphone opens again, until "End voice chat". While an answer is being read, the microphone button interrupts it. The speaker button ("Read replies aloud") reads the answers to typed messages too.',
+      'Web app, Chart page: the round TradingGurukul AI button at the bottom-left of the chart opens the assistant docked on the right of the chart (click it again to close); the "AI assistant" button on the right rail and Shift+A do the same.',
     ],
-    notes: ['After an error or a stopped reply, tap "Start a new chat to continue".', 'There is no model picker.'],
+    notes: [
+      'After an error or a stopped reply, tap "Start a new chat to continue".',
+      'There is no model picker.',
+      'Voice chat needs a browser with speech recognition (Chrome, Edge or Safari) and microphone permission; it is not in the mobile app.',
+      'Replies are spoken by the server\'s voice when it has one. If nothing can speak on the device, a note says so ("Replies can\'t be read aloud here…") and the replies still appear as text.',
+    ],
+  },
+  trading_terminal: {
+    title: 'Trading terminal (web Chart page) and what the assistant can do on it',
+    where: ['Web app: sidebar "Chart". Top bar: pair, timeframes, chart style, "Indicators", layout menu. Left rail: drawing tools. Right rail: order ticket, TradingGurukul AI, Watchlist, Order book, Price alerts, Flow radar, Objects & data, Trade journal, Community. Bottom: "Paper trading" panel.'],
+    actions: [
+      'Drawing tools (left rail): Trend line, Ray, Extended line, Arrow, Horizontal line, Horizontal ray, Vertical line, Fib retracement, Parallel channel, Long position, Short position, Rectangle, Brush, Path, Text, Callout, Measure. Select a drawing to move it, change its colour or delete it; undo and redo are under the tools.',
+      'Order ticket ("Trade" in the top bar, or the first right-rail button): "Buy" / "Sell", "Market" / "Limit" / "Stop", "Amount (USDT)" with 25% / 50% / 75% / 100%, then "Buy BTC" / "Sell BTC". Paper money only.',
+      '"Paper trading" panel tabs: "Positions" (with "Close"), "Open orders" and "Stop orders" (with "Cancel"), "Fills", "Order history", "Screener"; "This pair only" filters them.',
+      'Price alerts panel: "Alert me when <pair> crosses" Above / Below a price → "Create alert". A fired alert shows a notice and lands in the bell.',
+      'Watchlist: star a pair in the symbol search or with the button in the Watchlist panel.',
+      'Layout menu (top bar): one, two, four, six or eight charts; "Save layout as…" and saved layouts by name.',
+      'The assistant can do all of this for the user: every drawing tool except the freehand Brush and Path (including a Fibonacci retracement of the latest swing and a long/short plan box whose stop and target come from real support and resistance), indicators and chart style, open or close any panel and tab, set and remove price alerts, add and remove watchlist pairs, change the chart grid and save or load layouts, switch the theme, and on the paper account read it, place market, limit and stop orders, cancel orders and close positions. It sees what is on the terminal: open panels, the price, positions and orders, alerts, the watchlist, saved layouts and the drawings (the user\'s and its own).',
+    ],
+    notes: [
+      'Paper trading covers Binance USDT pairs, spot-style: sells only reduce a holding; no shorts, no leverage. Forex pairs can be charted, marked, planned and alerted, not paper traded.',
+      'The assistant places, cancels or closes only when asked to, at most three such actions per answer.',
+      'Alerts, the watchlist, layouts and drawings are saved in the browser, not on the account: another browser starts without them.',
+    ],
+  },
+  active_tracking: {
+    title: 'Active tracking (web chart)',
+    where: ['Web app only: Chart page → the "Track" button over the chart, next to the round TradingGurukul AI button. Asking the assistant to track, watch or monitor a pair switches it on too.'],
+    actions: [
+      'Switched on, the assistant marks the range the price is trading in (a band with a support and a resistance edge) and the button shows the two prices.',
+      'The app watches live prices. When the price clearly leaves the range, the assistant is told, marks the new range and says what to do next; the answer appears in the Chart chat and as a notice with "Open chat", and is read aloud when "Read replies aloud" or voice chat is on.',
+      'Click the button again to stop tracking; the range marks are removed.',
+    ],
+    notes: [
+      'It runs only while the Chart page is open in the browser, on the pair and timeframe shown; changing either asks for a new range.',
+      'Each range update uses one message of the daily AI allowance; at most 10 an hour.',
+      'It is a watch on price levels, not a trade signal, and it places no orders.',
+    ],
   },
   strategies: {
     title: 'Strategies',
-    where: ['Strategies are created only here in the AI chat: ask for one, then save it from the strategy card ("Ready to save" → "Saved").'],
-    actions: ['Saved strategies appear in Backtesting → "New backtest" → "1. Choose a saved strategy", and can be used for live forward tests.'],
-    notes: ['There is no manual strategy editor screen; changes are made by asking the assistant for a new version.'],
+    where: [
+      'Mobile app: strategies are created only in the AI chat: ask for one, then save it from the strategy card ("Ready to save" → "Saved").',
+      'Web app: the sidebar page "Backtest" has a strategy builder ("Strategy" panel: market, direction, entry and exit rules, stop loss, take profit, position size), or ask the assistant docked on that page.',
+    ],
+    actions: ['Saved strategies appear in Backtesting → "New backtest" → "1. Choose a saved strategy" (mobile) or the "Saved strategies" list on the web Backtest page, and can be used for live forward tests.'],
+    notes: ['On mobile there is no manual strategy editor; changes are made by asking the assistant for a new version.'],
   },
   backtests: {
     title: 'Backtesting workspace',
-    where: ['Profile → Settings → "Strategy backtesting" → "Open backtesting", or a backtest card in this chat ("Configure runs and compare results →").'],
+    where: [
+      'Mobile app: Profile → Settings → "Strategy backtesting" → "Open backtesting", or a backtest card in this chat ("Configure runs and compare results →").',
+      'Web app: the sidebar page "Backtest". Build a strategy (or let the docked TradingGurukul AI draft one), set "Test settings" (candles or dates, capital, commission, slippage) and press "Run backtest". Past runs are under "Runs"; pick one to see its "Full analysis". An analysis card in the chat has "Open full analysis".',
+    ],
     actions: [
       '"New backtest": 1. choose a saved strategy, 2. "Historical period" (start/end dates in UTC and timeframe; leave blank for the latest 1,000 closed candles), 3. "Capital and execution" (capital, commission, slippage, spread, sizing), then "Run backtest".',
       '"Run history": open past runs; select up to three completed runs with "Compare this run"; "Load older runs".',
@@ -105,12 +150,27 @@ export const APP_GUIDE = {
     ],
     notes: ['Empty state without strategies: "Save a strategy from an AI conversation…" with "Open AI assistant".'],
   },
+  replay: {
+    title: 'Replay sessions (manual backtesting)',
+    where: ['Web app: the sidebar page "Backtest" → the "Replay" switch next to "Strategy lab". "New session" sets one up; a session in the list opens its overview.'],
+    actions: [
+      '"New session": a name, one to six symbols, a date range, the starting balance and currency, "Practice" or "Prop" mode, then costs and risk (spread, commission, default risk %, auto-breakeven).',
+      'A session\'s page shows its phase, the overview (net profit, win rate, equity curve), every trade with a "Journal" for notes and tags, and "Analytics" (results by direction, exit, session, weekday and month).',
+      'A finished session can be replayed to watch the trades play back, re-attempted from the start, exported as CSV, or shared with a public read-only link.',
+    ],
+    notes: [
+      'Sessions, trades and journal notes are saved to the account.',
+      'The assistant cannot place replay trades or see the replay chart. When a user is in a replay, never tell them what the market did after the replay\'s date.',
+    ],
+  },
   backtest_results: {
     title: 'Backtest results',
-    where: ['Tap a run in "Run history", or "Open results" on a run card in this chat.'],
+    where: ['Mobile: tap a run in "Run history", or "Open results" on a run card in this chat. Web: a run under "Runs" on the Backtest page, or "Open full analysis" on an analysis card.'],
     actions: [
       'Queued/running runs update automatically ("Cancel backtest" is available).',
       'See "Performance" (total return, realized P/L, drawdown, win rate, profit factor, trades, fees, buy-and-hold return, exposure, equity chart), "Run warnings", "Execution settings", "Data provenance" ("Replay archived run", "Inspect archived data") and "Trades" (30 per page).',
+      'Web "Full analysis": robustness score and verdict with its checks; equity and drawdown chart; price chart with entries and exits; risk (Sharpe, Sortino, Calmar, volatility, ulcer index); trade statistics; monthly returns heatmap; trade return distribution; results by side and exit reason; Monte Carlo; trade list.',
+      'Web "Replay test" (third option of the chart switch in the full analysis, next to "Equity" and "Price & trades"): plays the run back candle by candle on its historical data, with the replay date and time (UTC), entries and exits as they happened, the open trade\'s entry price and the equity underneath. Controls: play/pause (Space), back/forward one candle (arrow keys), previous/next trade, speed (1× to 50× candles a second), "Go to" a date and time, "Pause at each trade", a timeline to drag, and "Ask TradingGurukul AI about this moment". The assistant can start it too ("replay this backtest", "show me trade 3").',
     ],
   },
   research: {
@@ -179,7 +239,7 @@ export const APP_GUIDE = {
     notes: [
       'No watchlist or favourites, and no price alerts or notification feed.',
       'No in-app setting for AI response style, explanation level, language or timezone.',
-      'No manual strategy editor; strategies are drafted in this chat.',
+      'Mobile app: no manual strategy editor; strategies are drafted in this chat (the web Backtest page has a builder).',
       'No live-test list screen.',
       'No real-money trading: all trading is virtual.',
     ],

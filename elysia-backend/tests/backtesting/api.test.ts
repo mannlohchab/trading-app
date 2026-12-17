@@ -99,6 +99,30 @@ describe('full workflow', () => {
     expect((await c.get(`/api/v1/backtests/${id}/equity-curve?maxPoints=5`)).status).toBe(400);
   });
 
+  test('the full analysis is computed from the stored run, the same on every read', async () => {
+    const summary = (await c.get(`/api/v1/backtests/${id}`)).body.summary;
+    const res = await c.get(`/api/v1/backtests/${id}/analysis`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ backtestId: id, status: 'COMPLETED' });
+    const a = res.body.analysis;
+    expect(a.trades.total).toBe(summary.totalTrades);
+    expect(a.trades.winRatePercent).toBeCloseTo(Number(summary.winRatePercent), 2);
+    expect(a.performance.finalEquity).toBeCloseTo(Number(summary.finalEquity), 2);
+    expect(a.performance.totalReturnPercent).toBeCloseTo(Number(summary.totalReturnPercent), 2);
+    expect(a.performance.buyAndHoldReturnPercent).toBeCloseTo(Number(summary.buyAndHoldReturnPercent), 2);
+    expect(a.risk.maxDrawdownPercent).toBeCloseTo(Number(summary.maxDrawdownPercent), 1);
+    if (summary.profitFactor !== null) expect(a.trades.profitFactor).toBeCloseTo(Number(summary.profitFactor), 2);
+    expect(a.score).toBeGreaterThanOrEqual(0);
+    expect(a.score).toBeLessThanOrEqual(100);
+    expect(a.checks.length).toBeGreaterThan(4);
+    // The archived candles feed the price chart; every marker sits on a drawn candle.
+    expect(a.price.candles.length).toBeGreaterThan(100);
+    const times = new Set(a.price.candles.map((k: number[]) => k[0]));
+    expect(a.price.markers.every((m: { time: number }) => times.has(m.time))).toBe(true);
+    expect(a.equity.length).toBeGreaterThan(10);
+    expect((await c.get(`/api/v1/backtests/${id}/analysis`)).body).toEqual(res.body);
+  });
+
   test('history lists the user\'s backtests, newest first, with paging', async () => {
     const list = (await c.get('/api/v1/backtests?limit=10')).body;
     expect(list.backtests[0]).toMatchObject({ id, status: 'COMPLETED' });
@@ -150,8 +174,10 @@ describe('validation', () => {
 describe('ownership', () => {
   test('users cannot see, read or cancel each other\'s backtests or use each other\'s strategies', async () => {
     const mine = (await create()).body.id;
+    // Not run yet: no analysis, just its status.
+    expect((await c.get(`/api/v1/backtests/${mine}/analysis`)).body).toEqual({ backtestId: mine, status: 'PENDING', analysis: null });
     const other = (await activeUser(t)).c;
-    for (const path of [`/api/v1/backtests/${mine}`, `/api/v1/backtests/${mine}/trades`, `/api/v1/backtests/${mine}/equity-curve`]) {
+    for (const path of [`/api/v1/backtests/${mine}`, `/api/v1/backtests/${mine}/trades`, `/api/v1/backtests/${mine}/equity-curve`, `/api/v1/backtests/${mine}/analysis`]) {
       expect((await other.get(path)).status).toBe(404);
     }
     expect((await other.post(`/api/v1/backtests/${mine}/cancel`)).status).toBe(404);

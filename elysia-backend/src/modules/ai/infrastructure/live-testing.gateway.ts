@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PaperTradingServices } from '../../paper-trading/paper-trading.service';
 import { ACCOUNT_LIMITS, EXECUTION, PAPER_CURRENCY, PAPER_EXCHANGE } from '../../paper-trading/paper-trading.constants';
 import { PaperError } from '../../paper-trading/paper-trading.errors';
+import { dec } from '../../backtesting';
 import { createAccountSchema, startStrategySchema, liveScheduleFields } from '../../paper-trading/paper-trading.schemas';
 import type { StrategyService } from '../../strategies';
 import { strategyDefinitionSchema, strategyDraftSchema, type StrategyDefinition } from '../../strategies/domain/definition';
@@ -39,6 +40,35 @@ export const liveControlSchema = z.strictObject({
 export const liveAccountReportSchema = z.strictObject({
   accountId: z.uuid(), section: z.enum(['summary', 'orders', 'positions', 'trades', 'transactions']).default('summary'), ...page,
 });
+
+const amount = z.union([z.number().positive(), z.string().regex(/^\d+(\.\d+)?$/)]).transform(v => String(v));
+export const terminalOrderSchema = z.strictObject({
+  symbol: z.string().min(2).max(30),
+  side: z.enum(['BUY', 'SELL']),
+  type: z.enum(['MARKET', 'LIMIT', 'STOP_MARKET']),
+  /** Size in USDT (turned into a quantity at the order's price), in units of the base asset, or as a share of the holding (sells). */
+  amount: amount.optional(),
+  quantity: amount.optional(),
+  sellPercent: z.number().positive().max(100).optional(),
+  price: amount.optional(),
+  stopPrice: amount.optional(),
+}).superRefine((o, ctx) => {
+  const sizes = [o.amount, o.quantity, o.sellPercent].filter(v => v !== undefined).length;
+  if (sizes !== 1) ctx.addIssue({ code: 'custom', message: 'Give exactly one size: amount (USDT), quantity (base asset) or sellPercent.' });
+  if (o.sellPercent !== undefined && o.side !== 'SELL') ctx.addIssue({ code: 'custom', path: ['sellPercent'], message: 'sellPercent is for sells.' });
+  if (o.type === 'LIMIT' && !o.price) ctx.addIssue({ code: 'custom', path: ['price'], message: 'A limit order needs a price.' });
+  if (o.type !== 'LIMIT' && o.price) ctx.addIssue({ code: 'custom', path: ['price'], message: 'Only limit orders take a price.' });
+  if (o.type === 'STOP_MARKET' && !o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'A stop order needs a stopPrice.' });
+  if (o.type !== 'STOP_MARKET' && o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'Only stop orders take a stopPrice.' });
+});
+export const terminalCancelSchema = z.strictObject({ orderId: z.uuid().optional(), symbol: z.string().min(2).max(30).optional() })
+  .refine(v => !(v.orderId && v.symbol), 'Give an orderId or a symbol, not both.');
+
+const terminalNotes = {
+  funds: 'Virtual funds only (paper trading). No real order is placed anywhere.',
+  market: `The terminal trades ${PAPER_EXCHANGE} ${PAPER_CURRENCY} pairs, spot-style: a sell only reduces what is held, there are no shorts and no leverage.`,
+};
+const labelledTerminal = <T extends object>(value: T) => ({ ...value, simulated: true as const, notes: terminalNotes });
 
 const assumptions = {
   funds: 'Virtual funds only. No exchange trading API or real orders are used.',
@@ -132,6 +162,86 @@ export function createLiveTestingGateway({ paper, strategies }: { paper: PaperTr
       return labelled({ ...instance, control: { action: input.action, closePositionRequested: input.closePosition ?? false,
         note: input.action === 'stop' ? 'Stopping prevents further strategy signals. A requested position close still depends on a fresh quote; inspect the account positions/orders for fill status.'
           : input.action === 'pause' ? 'Protective orders for existing positions continue while strategy signals are paused.' : 'Signals resume from the latest closed candle. Candles from the paused period are not traded retrospectively.' } });
+    },
+    // ---- The trading terminal's own paper account (the order ticket on the Chart page) ----------
+
+    /** The account the Chart page trades in: the user's first active one, opened with 100,000 USDT when there is none. */
+    async terminalAccountId(userId: string): Promise<string> {
+      const { accounts } = await paper.accounts.list(userId, 10, 0);
+      const active = accounts.find(a => a.status === 'ACTIVE');
+      return active ? active.id : (await paper.accounts.create(userId, { name: 'Main', initialBalance: '100000' })).id;
+    },
+    /** Cash, equity, open positions and working orders of that account. */
+    async terminalPortfolio(userId: string) {
+      const accountId = await this.terminalAccountId(userId);
+      const [summary, working] = await Promise.all([
+        paper.portfolio.summary(userId, accountId),
+        Promise.all((['PENDING', 'OPEN', 'PARTIALLY_FILLED'] as const).map(status => paper.orders.list(userId, { accountId, status, limit: 50, offset: 0 }))),
+      ]);
+      return labelledTerminal({
+        accountId, currency: summary.currency,
+        cash: summary.cashBalance, available: summary.availableBalance, reserved: summary.reservedBalance,
+        equity: summary.totalEquity, netPnl: summary.netPnl, returnPercent: summary.returnPercent, realizedPnl: summary.realizedPnl, fees: summary.totalFees,
+        positions: summary.openPositions.map(p => ({ id: p.id, symbol: p.symbol, side: p.side, quantity: p.quantity, averageEntryPrice: p.averageEntryPrice, markPrice: p.markPrice, unrealizedPnl: p.unrealizedPnl })),
+        openOrders: working.flatMap(page => page.orders).map(o => ({ id: o.id, symbol: o.symbol, side: o.side, type: o.type, quantity: o.quantity, price: o.price, stopPrice: o.stopPrice, status: o.status, createdAt: o.createdAt })),
+      });
+    },
+    /**
+     * Places an order from the terminal's ticket. Sells only reduce what is held (the terminal is
+     * spot-style, no shorts). `amount` is in USDT and is turned into a quantity at the order's price.
+     */
+    async placeTerminalOrder(userId: string, raw: z.input<typeof terminalOrderSchema>) {
+      const input = terminalOrderSchema.parse(raw);
+      const accountId = await this.terminalAccountId(userId);
+      const symbol = input.symbol.toUpperCase();
+      const rules = await paper.repo.symbolRules(PAPER_EXCHANGE, symbol);
+      if (!rules || rules.quoteAsset !== PAPER_CURRENCY) {
+        throw new PaperError('UNKNOWN_SYMBOL', `Paper trading covers ${PAPER_EXCHANGE} ${PAPER_CURRENCY} pairs only, and ${symbol} is not one. For a forex pair, draw the plan on the chart (control_chart position) and set alerts instead.`);
+      }
+      let quantity: string;
+      if (input.quantity !== undefined) quantity = dec.floorToStep(dec.from(input.quantity), rules.lotSize);
+      else if (input.sellPercent !== undefined) {
+        const held = (await paper.portfolio.summary(userId, accountId)).openPositions.find(p => p.symbol === symbol);
+        if (!held) throw new PaperError('VALIDATION_ERROR', `There is no ${symbol} position to sell.`);
+        quantity = dec.floorToStep(dec.div(dec.mul(held.quantity, dec.from(input.sellPercent)), '100'), rules.lotSize);
+      } else {
+        const reference = input.type === 'LIMIT' ? input.price! : input.type === 'STOP_MARKET' ? input.stopPrice! : (await paper.quotes.quote(rules))?.last;
+        if (!reference) throw new PaperError('STALE_PRICE', `There is no live price for ${symbol} right now; give a quantity instead of an amount, or try again.`);
+        quantity = dec.floorToStep(dec.div(dec.from(input.amount!), dec.from(reference)), rules.lotSize);
+      }
+      if (dec.cmp(quantity, '0') <= 0) throw new PaperError('VALIDATION_ERROR', `That size is below the smallest ${symbol} order (${rules.lotSize} ${rules.baseAsset}).`);
+      const { order } = await paper.orders.place(userId, {
+        accountId, symbol, side: input.side, type: input.type, quantity,
+        ...(input.type === 'LIMIT' && { price: dec.from(input.price!) }),
+        ...(input.type === 'STOP_MARKET' && { stopPrice: dec.from(input.stopPrice!) }),
+        reduceOnly: input.side === 'SELL',
+        idempotencyKey: `ai-${crypto.randomUUID()}`,
+      });
+      return labelledTerminal({ order: { id: order.id, symbol: order.symbol, side: order.side, type: order.type, status: order.status, quantity: order.quantity, price: order.price, stopPrice: order.stopPrice, filledQuantity: order.filledQuantity, averageFillPrice: order.averageFillPrice, commission: order.commission, rejectReason: order.rejectReason } });
+    },
+    /** Cancels one working order, the working orders of a pair, or all of them. */
+    async cancelTerminalOrders(userId: string, raw: z.input<typeof terminalCancelSchema>) {
+      const input = terminalCancelSchema.parse(raw);
+      const accountId = await this.terminalAccountId(userId);
+      const working = (await Promise.all((['PENDING', 'OPEN', 'PARTIALLY_FILLED'] as const).map(status => paper.orders.list(userId, { accountId, status, limit: 50, offset: 0 })))).flatMap(page => page.orders);
+      const symbol = input.symbol?.toUpperCase();
+      const targets = input.orderId ? working.filter(o => o.id === input.orderId) : symbol ? working.filter(o => o.symbol === symbol) : working;
+      if (input.orderId && !targets.length) throw new PaperError('NOT_FOUND', 'That order is not working any more (it filled or was already cancelled).');
+      const cancelled: { id: string; symbol: string; side: string; type: string }[] = [];
+      for (const o of targets) {
+        await paper.orders.cancel(userId, o.id);
+        cancelled.push({ id: o.id, symbol: o.symbol, side: o.side, type: o.type });
+      }
+      return labelledTerminal({ cancelled, remainingWorkingOrders: working.length - cancelled.length });
+    },
+    /** Closes the open position in a pair at the market. */
+    async closeTerminalPosition(userId: string, rawSymbol: string) {
+      const symbol = z.string().min(2).max(30).parse(rawSymbol).toUpperCase();
+      const accountId = await this.terminalAccountId(userId);
+      const held = (await paper.portfolio.summary(userId, accountId)).openPositions.find(p => p.symbol === symbol);
+      if (!held) throw new PaperError('NOT_FOUND', `There is no open ${symbol} position.`);
+      const result = await paper.positions.close(userId, held.id);
+      return labelledTerminal({ closed: { symbol, quantity: held.quantity, averageEntryPrice: held.averageEntryPrice }, result });
     },
     async account(userId: string, raw: z.input<typeof liveAccountReportSchema>) {
       const { accountId, section, limit, offset } = liveAccountReportSchema.parse(raw);

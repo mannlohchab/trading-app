@@ -5,6 +5,9 @@ import { TIMEFRAMES } from '../../market/domain/market-options';
 import type { MarketSummary } from '../../market/domain/analysis';
 import type { strategyDraftSchema } from '../../strategies';
 import { buildChart, CHART_OVERLAYS, CHART_WARMUP, type ChartCandleInput } from '../domain/chart';
+import { AI_EXCHANGES, normalizeSymbol, resolveExchange } from '../domain/market-symbol';
+import { createAppControlTools } from './app-control-tools';
+import { createTerminalTools } from './terminal-tools';
 import { APP_GUIDE, GUIDE_TOPICS, guideIndex } from '../domain/app-guide';
 import { defineTool, ToolInputError, type AssistantTool } from './tool-definition';
 export { ToolInputError, type AssistantTool, type ToolOutcome } from './tool-definition';
@@ -21,13 +24,14 @@ import type { PreviewBacktestRequest } from '../../backtesting/backtesting.schem
 
 export type TickerView = { symbol: string; lastPrice: string; priceChangePercent: string; highPrice: string; lowPrice: string; quoteVolume: string; time: number };
 
+/** Market data for the assistant. `exchange` defaults to the gateway's own (BINANCE); FOREX is spot forex. */
 export interface MarketGateway {
   readonly exchange: string;
-  searchSymbols(query: string, quoteAsset?: string): Promise<{ symbol: string; baseAsset: string; quoteAsset: string }[]>;
-  tickers(symbols: string[]): Promise<TickerView[]>;
-  topMovers(quoteAsset: string, sort: 'volume' | 'gainers' | 'losers', limit: number): Promise<TickerView[]>;
-  analyze(symbol: string, timeframe: (typeof TIMEFRAMES)[number], candles: number): Promise<{ summary: MarketSummary | null; source: 'exchange' | 'store' }>;
-  candles(symbol: string, timeframe: (typeof TIMEFRAMES)[number], limit: number): Promise<{ candles: ChartCandleInput[]; source: 'exchange' | 'store' }>;
+  searchSymbols(query: string, quoteAsset?: string, exchange?: string): Promise<{ symbol: string; baseAsset: string; quoteAsset: string }[]>;
+  tickers(symbols: string[], exchange?: string): Promise<TickerView[]>;
+  topMovers(quoteAsset: string, sort: 'volume' | 'gainers' | 'losers', limit: number, exchange?: string): Promise<TickerView[]>;
+  analyze(symbol: string, timeframe: (typeof TIMEFRAMES)[number], candles: number, exchange?: string): Promise<{ summary: MarketSummary | null; source: 'exchange' | 'store' }>;
+  candles(symbol: string, timeframe: (typeof TIMEFRAMES)[number], limit: number, exchange?: string): Promise<{ candles: ChartCandleInput[]; source: 'exchange' | 'store' }>;
 }
 
 export interface StrategyDraftChecker {
@@ -65,7 +69,8 @@ export interface BacktestGateway {
   }>;
 }
 
-const symbol = z.string().min(2).max(30).describe('Exchange symbol such as BTCUSDT (base + quote asset, no separator)');
+const symbol = z.string().min(2).max(30).describe('Symbol, base + quote with no separator: BTCUSDT (crypto), EURUSD or USDINR (spot forex)');
+const exchangeArg = z.enum(AI_EXCHANGES).optional().describe('BINANCE for crypto, FOREX for spot forex. Omit to infer from the symbol.');
 
 // ---- Compact strategy schema for models -----------------------------------------------------------
 // Models get a compact flat indicator schema; arguments are then normalized and checked
@@ -102,6 +107,10 @@ export function createTools(
   /** Drafts produced earlier in this turn, so run_backtest can reference draftId. */
   const drafts = new Map<string, { name: string; definition: unknown; summary: string[] }>();
   return [
+    // Drive the web app: change the live chart (indicators, marks) and open pages.
+    ...createAppControlTools(market),
+    // Operate the trading terminal: panels, alerts, watchlist, layouts, and the paper account's orders.
+    ...createTerminalTools(liveTesting),
     defineTool(
       'get_app_guide',
       'How the TradingGurukul app works: where each feature is, the exact screen and button names, and what is not available. Call before telling the user how to do something in the app. Pass 1-3 topics; omit topics to list them.',
@@ -116,19 +125,30 @@ export function createTools(
     ),
     defineTool(
       'search_symbols',
-      'Find tradable crypto pairs by coin name or ticker. Use when unsure of the exact symbol.',
-      z.strictObject({ query: z.string().min(1).max(30).describe('Coin ticker or name fragment, e.g. "sol"'), quoteAsset: z.string().max(10).optional().describe('e.g. USDT') }),
-      async ({ query, quoteAsset }) => ({ result: { exchange: market.exchange, matches: await market.searchSymbols(query, quoteAsset) } }),
+      'Find tradable pairs by name or ticker: crypto on BINANCE (default), spot forex on FOREX. Use when unsure of the exact symbol.',
+      z.strictObject({ query: z.string().min(1).max(30).describe('Ticker or name fragment, e.g. "sol" or "eur"'), quoteAsset: z.string().max(10).optional().describe('e.g. USDT'), exchange: exchangeArg }),
+      async ({ query, quoteAsset, exchange }) => {
+        const ex = exchange ?? market.exchange;
+        return { result: { exchange: ex, matches: await market.searchSymbols(query, quoteAsset, ex) } };
+      },
     ),
     defineTool(
       'get_tickers',
       'Latest price and 24-hour statistics for up to 10 pairs.',
-      z.strictObject({ symbols: z.array(symbol).min(1).max(10) }),
-      async ({ symbols }) => {
-        const tickers = await market.tickers(symbols.map(s => s.toUpperCase()));
+      z.strictObject({ symbols: z.array(symbol).min(1).max(10), exchange: exchangeArg }),
+      async ({ symbols, exchange }) => {
+        // Crypto and forex can be mixed in one call: group by each symbol's exchange.
+        const groups = new Map<string, string[]>();
+        for (const raw of symbols) {
+          const s = normalizeSymbol(raw);
+          const ex = resolveExchange(s, exchange);
+          groups.set(ex, [...(groups.get(ex) ?? []), s]);
+        }
+        const pages = await Promise.all([...groups].map(async ([ex, list]) => (await market.tickers(list, ex)).map(t => ({ exchange: ex, ...t }))));
+        const tickers = pages.flat();
         return {
-          result: { exchange: market.exchange, observedAt: new Date().toISOString(), tickers },
-          blocks: tickers.map(t => ({ type: 'ticker' as const, data: { exchange: market.exchange, ...t } })),
+          result: { observedAt: new Date().toISOString(), tickers },
+          blocks: tickers.map(t => ({ type: 'ticker' as const, data: t })),
         };
       },
     ),
@@ -154,14 +174,16 @@ export function createTools(
       'Technical snapshot of one pair computed from recent candles: trend, SMA/EMA, RSI, MACD, Bollinger Bands, ATR volatility, volume and recent support/resistance.',
       z.strictObject({
         symbol,
+        exchange: exchangeArg,
         timeframe: z.enum(TIMEFRAMES).describe('Candle size'),
         candles: z.number().int().min(50).max(300).default(200).describe('How many recent candles to analyze'),
       }),
-      async ({ symbol, timeframe, candles }) => {
-        const upper = symbol.toUpperCase();
-        const { summary, source } = await market.analyze(upper, timeframe, candles);
+      async ({ symbol, exchange, timeframe, candles }) => {
+        const upper = normalizeSymbol(symbol);
+        const ex = resolveExchange(upper, exchange);
+        const { summary, source } = await market.analyze(upper, timeframe, candles, ex);
         if (!summary) throw new ToolInputError(`Not enough candle data for ${upper} on ${timeframe}.`);
-        const data = { exchange: market.exchange, symbol: upper, timeframe, source, ...summary };
+        const data = { exchange: ex, symbol: upper, timeframe, source, ...summary };
         return { result: data, blocks: [{ type: 'market_analysis' as const, data }] };
       },
     ),
@@ -170,17 +192,19 @@ export function createTools(
       'Show the user a price chart of one pair drawn from real candles, optionally with moving averages and recent support/resistance lines. Use when the user asks to see a chart or graph, or when a picture makes a trend, level or crossover clearer. Returns the values drawn so you can describe them.',
       z.strictObject({
         symbol,
+        exchange: exchangeArg,
         timeframe: z.enum(TIMEFRAMES).describe('Candle size'),
         candles: z.number().int().min(20).max(150).default(60).describe('How many recent candles to show'),
         chartType: z.enum(['candle', 'line']).default('candle'),
         overlays: z.array(z.enum(CHART_OVERLAYS)).max(4).default(['SUPPORT_RESISTANCE']).describe('Lines to draw on the chart'),
       }),
-      async ({ symbol, timeframe, candles, chartType, overlays }) => {
+      async ({ symbol, exchange, timeframe, candles, chartType, overlays }) => {
         if (chartCount >= MAX_CHARTS_PER_TURN) throw new ToolInputError(`At most ${MAX_CHARTS_PER_TURN} charts per answer; the user already sees them.`);
-        const upper = symbol.toUpperCase();
+        const upper = normalizeSymbol(symbol);
+        const ex = resolveExchange(upper, exchange);
         // Extra history so moving averages are defined from the first visible candle.
-        const history = await market.candles(upper, timeframe, candles + CHART_WARMUP + 1);
-        const chart = buildChart({ exchange: market.exchange, symbol: upper, timeframe, chartType, candles: history.candles, visible: candles, overlays, source: history.source });
+        const history = await market.candles(upper, timeframe, candles + CHART_WARMUP + 1, ex);
+        const chart = buildChart({ exchange: ex, symbol: upper, timeframe, chartType, candles: history.candles, visible: candles, overlays, source: history.source });
         if (!chart) throw new ToolInputError(`Not enough candle data for ${upper} on ${timeframe}.`);
         chartCount++;
         const first = chart.candles[0]!, last = chart.candles.at(-1)!;

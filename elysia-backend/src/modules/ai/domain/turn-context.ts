@@ -21,6 +21,58 @@ export type ClientTurnContext = {
   exchange?: string;
   /** The screen the user came from when they opened the assistant. */
   from?: AppScreen;
+  /** The saved backtest open on the Backtest page (validated as a uuid at the HTTP edge). */
+  backtestId?: string;
+  /** The replay of that backtest, when the user has it on screen: the moment it is at and the account then. */
+  backtestReplay?: BacktestReplayMoment;
+  /** The chart on screen (validated at the HTTP edge). */
+  timeframe?: string;
+  chart?: { style?: string; indicators?: string[]; drawings?: number; aiDrawings?: number };
+  /** The trading terminal around the chart, as the app shows it now (validated at the HTTP edge). */
+  terminal?: TerminalState;
+  /** Voice chat: the reply is read aloud to the user. */
+  voice?: boolean;
+  /** Active tracking is on for the chart; `low`/`high` are the range being watched, once set. */
+  tracking?: { low?: number; high?: number };
+};
+
+/** What is on the user's trading terminal: sent by the app, so it is context, never proof for an action. */
+export type TerminalState = {
+  /** Last price of the pair on the chart. */
+  price?: number;
+  /** Panels open, by the names the app shows. */
+  panels?: string[];
+  /** Charts on screen, e.g. ["BTCUSDT 1h", "ETHUSDT 4h"]. */
+  charts?: string[];
+  alerts?: { symbol: string; condition: 'above' | 'below'; price: number; active: boolean }[];
+  watchlist?: string[];
+  /** Names of the layouts they saved. */
+  layouts?: string[];
+  /** Drawings on the chart's pair: the tool, its prices, its text, and whether the assistant drew it. */
+  drawings?: { tool: string; prices: number[]; text?: string; byAi?: boolean }[];
+  account?: {
+    equity: number;
+    available: number;
+    positions: { symbol: string; quantity: number; entry: number; unrealized?: number }[];
+    orders: { symbol: string; side: 'buy' | 'sell'; type: 'market' | 'limit' | 'stop'; price?: number; quantity: number }[];
+  };
+};
+
+/** Where the on-screen replay of a backtest stands. Numbers come from the stored run, sent by the app. */
+export type BacktestReplayMoment = {
+  /** ISO time (UTC) of the candle the replay is at. */
+  at: string;
+  bar: number;
+  bars: number;
+  playing: boolean;
+  price: number;
+  equity: number;
+  returnPercent: number;
+  closedTrades: number;
+  wins: number;
+  position?: 'LONG' | 'SHORT';
+  entryPrice?: number;
+  unrealized?: number;
 };
 
 /** Each section is omitted when its source is unavailable or failed; absence is not "none". */
@@ -36,8 +88,8 @@ export type UserSnapshot = {
 export const SNAPSHOT_LIMITS = { strategies: 3, backtests: 3, liveTests: 3, assets: 8 } as const;
 
 const SCREEN_LABEL: Record<AppScreen, string> = {
-  home: 'Home', markets: 'Markets tab', market: 'Market tab', instrument: 'a crypto pair page', stock: 'a stock page',
-  ai: 'the AI tab', portfolio_holdings: 'the Portfolio holdings table', backtests: 'the Backtests workspace',
+  home: 'Home', markets: 'Markets tab', market: 'Market tab', instrument: 'the Chart page', stock: 'a stock page',
+  ai: 'the AI tab', portfolio_holdings: 'the Portfolio holdings table', backtests: 'the Backtest page (replay sessions, their journal and analytics)',
   backtest_result: 'a backtest result', research: 'the Research screen', live_test: 'a live forward test',
   community: 'Community', news: 'News', calendar: 'Calendar', profile: 'Profile and settings',
 };
@@ -50,16 +102,74 @@ const name = (value: string | null | undefined, max = 60) => {
 const market = (symbol: string | null, timeframe: string | null) => [symbol, timeframe].filter(Boolean).join(' ') || 'unknown market';
 const pct = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n * 100) / 100}%`;
 
+/** The chart the user is looking at, so "this chart" and "here" mean exactly what they see. */
+function describeChart(client: ClientTurnContext): string {
+  const c = client.chart ?? {};
+  const parts = [`their ${client.symbol}${client.timeframe ? ` ${client.timeframe}` : ''} chart${c.style ? ` (${c.style})` : ''}`];
+  parts.push(c.indicators?.length ? `with ${c.indicators.join(', ')}` : 'with no indicators');
+  const marks = [c.drawings ? `${c.drawings} drawing${c.drawings === 1 ? '' : 's'} of theirs` : '', c.aiDrawings ? `${c.aiDrawings} mark${c.aiDrawings === 1 ? '' : 's'} you drew` : ''].filter(Boolean);
+  if (marks.length) parts.push(`and ${marks.join(' and ')}`);
+  return `${parts.join(' ')}. "This chart" means it${client.timeframe ? `: use ${client.timeframe} unless they name another timeframe` : ''}; control_chart changes it.`;
+}
+
+/** The terminal as lines of the prompt: what is open, what they hold, what they marked. */
+function describeTerminal(t: TerminalState, symbol?: string): string[] {
+  const lines: string[] = [];
+  const screen = [
+    t.price !== undefined && symbol ? `${symbol} last traded at ${t.price}` : '',
+    t.charts && t.charts.length > 1 ? `${t.charts.length} charts on screen (${t.charts.join(', ')})` : '',
+    t.panels?.length ? `panels open: ${t.panels.join(', ')}` : 'no side panels open',
+  ].filter(Boolean);
+  lines.push(`- Their trading terminal now: ${screen.join('; ')}. control_terminal opens panels and changes the layout.`);
+  if (t.account) {
+    const a = t.account;
+    const positions = a.positions.length
+      ? a.positions.map(p => `${p.symbol} ${p.quantity} from ${p.entry}${p.unrealized !== undefined ? ` (${p.unrealized >= 0 ? '+' : ''}${p.unrealized})` : ''}`).join('; ')
+      : 'none';
+    const orders = a.orders.length ? a.orders.map(o => `${o.side} ${o.type} ${o.symbol} ${o.quantity}${o.price !== undefined ? ` at ${o.price}` : ''}`).join('; ') : 'none';
+    lines.push(`- Paper account (as the app shows it): equity ${a.equity} USDT, available ${a.available}; open positions: ${positions}; working orders: ${orders}. Read exact, current figures and order ids with get_trading_account before you size, sell, cancel or close.`);
+  }
+  if (t.alerts) lines.push(t.alerts.length ? `- Price alerts set: ${t.alerts.map(a => `${a.symbol} ${a.condition} ${a.price}${a.active ? '' : ' (fired or paused)'}`).join('; ')}.` : '- Price alerts set: none.');
+  if (t.watchlist) lines.push(t.watchlist.length ? `- Watchlist: ${t.watchlist.join(', ')}.` : '- Watchlist: empty.');
+  if (t.layouts?.length) lines.push(`- Saved layouts: ${t.layouts.map(l => name(l, 40)).join(', ')}.`);
+  if (t.drawings?.length) {
+    const one = (d: NonNullable<TerminalState['drawings']>[number]) => `${d.tool}${d.prices.length ? ` at ${d.prices.join(' → ')}` : ''}${d.text ? ` ${name(d.text, 40)}` : ''}`;
+    const mine = t.drawings.filter(d => d.byAi).map(one), theirs = t.drawings.filter(d => !d.byAi).map(one);
+    lines.push(`- Drawings on this chart: ${[theirs.length ? `theirs: ${theirs.join('; ')}` : '', mine.length ? `yours: ${mine.join('; ')}` : ''].filter(Boolean).join('. ')}.`);
+  }
+  return lines;
+}
+
+/** The moment the backtest replay is showing, so "here" and "this moment" mean that date and time. */
+function describeReplay(r: BacktestReplayMoment): string {
+  const when = `${r.at.slice(0, 10)} ${r.at.slice(11, 16)} UTC`;
+  const position = r.position
+    ? `in a ${r.position.toLowerCase()} trade${r.entryPrice !== undefined ? ` from ${r.entryPrice}` : ''}${r.unrealized !== undefined ? ` (open profit ${r.unrealized})` : ''}`
+    : 'with no open trade';
+  return `the replay of this backtest, ${r.playing ? 'playing' : 'paused'} at ${when} (candle ${r.bar} of ${r.bars}): price ${r.price}, equity ${r.equity} (${pct(r.returnPercent)}), ${r.closedTrades} trade${r.closedTrades === 1 ? '' : 's'} closed so far (${r.wins} won), ${position}. "Here", "now" and "this moment" mean that date and time; read the trades around it with get_backtest (section trades), and move the replay with replay_backtest.`;
+}
+
 /** The "This user right now" section of the system prompt. */
 export function renderTurnContext(snapshot: UserSnapshot, client: ClientTurnContext = {}): string[] {
   const lines: string[] = [];
 
   if (client.mode === 'analysis' && client.symbol) {
     lines.push(`- Assistant mode: Market analysis of ${client.symbol}${client.exchange ? ` on ${client.exchange}` : ''}. A question that names no pair is about this pair.`);
+    if (client.timeframe || client.chart) lines.push(`- On screen: ${describeChart(client)}`);
   } else if (client.mode === 'portfolio') {
     lines.push('- Assistant mode: Portfolio. Questions are about the holdings in their Portfolio table unless they say otherwise.');
   }
   if (client.from && client.from !== 'ai') lines.push(`- They opened the assistant from ${SCREEN_LABEL[client.from]}.`);
+  if (client.terminal) lines.push(...describeTerminal(client.terminal, client.symbol));
+  if (client.tracking) {
+    const { low, high } = client.tracking;
+    lines.push(low !== undefined && high !== undefined
+      ? `- Active tracking is on: the app is watching the range ${low} to ${high} on their chart and messages you when price leaves it. Use track_range to set a new range.`
+      : '- Active tracking is on but no range is set yet: call track_range for the pair and timeframe on their chart.');
+  }
+  if (client.voice) lines.push('- Voice chat: this reply is read aloud. Answer in two to four short spoken sentences, numbers written plainly, no tables, lists, headings or symbols.');
+  if (client.backtestId) lines.push(`- On screen: their saved backtest ${client.backtestId}. "This backtest" or "this run" means it; pass this id to analyze_backtest, get_backtest or replay_backtest. Never write the id in a reply.`);
+  if (client.backtestId && client.backtestReplay) lines.push(`- Also on screen: ${describeReplay(client.backtestReplay)}`);
 
   const { strategies, backtests, liveTests, holdings } = snapshot;
   if (strategies) {

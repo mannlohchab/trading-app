@@ -116,7 +116,7 @@ export default function CommunityUserPage() {
                 </h2>
                 {profile.user.username && <p className="truncate text-body text-ex-muted">@{profile.user.username}</p>}
                 {profile.user.verified && (
-                  <p className="mt-2 text-body text-ex-text">Rivume's research desk. A market note every day: what moved, where the volume went and the headlines behind it.</p>
+                  <p className="mt-2 text-body text-ex-text">TradingGurukul's research desk. A market note every day: what moved, where the volume went and the headlines behind it.</p>
                 )}
                 <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-body text-ex-muted">
                   <Count value={profile.followerCount} one="follower" many="followers" />

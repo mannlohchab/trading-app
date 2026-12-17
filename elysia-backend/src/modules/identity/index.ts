@@ -23,7 +23,11 @@ export type { SmsSender } from './application/ports';
 export { ConsoleSmsSender } from './infrastructure/console-sms-sender';
 export { ACCOUNT_PURGE_JOB } from './infrastructure/drizzle-account-deletion.store';
 
-export function createIdentityModule(deps: { db: AppDatabase; config: AuthConfig; sms: SmsSender; clientIp: ClientIpResolver; clock?: Clock }) {
+export function createIdentityModule(deps: {
+  db: AppDatabase; config: AuthConfig; sms: SmsSender; clientIp: ClientIpResolver; clock?: Clock;
+  /** Called after an account asked to be deleted (it is deactivated at once). Failures are the callee's to handle. */
+  onDeletionRequested?: (userId: string) => unknown;
+}) {
   const clock = deps.clock ?? systemClock;
   const accounts = new DrizzleAccountRepository(deps.db);
   // A key derived from the auth secret, used only for OTP hashing.
@@ -41,7 +45,7 @@ export function createIdentityModule(deps: { db: AppDatabase; config: AuthConfig
 
   return {
     auth,
-    routes: new Elysia().use(authRoutes(auth, deps.clientIp)).use(accountRoutes(deletion, signedIn)),
+    routes: new Elysia().use(authRoutes(auth, deps.clientIp)).use(accountRoutes(deletion, signedIn, deps.onDeletionRequested)),
     requireActiveUser: requireActiveUser(auth, phoneVerification),
     requireSignedInUser: signedIn,
   };

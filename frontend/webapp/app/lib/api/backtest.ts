@@ -198,10 +198,10 @@ export const isActive = (status: RunStatus) => status === "PENDING" || status ==
 
 const FX_CODES = new Set(["USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "INR", "CNH", "SGD", "HKD", "SEK", "NOK", "DKK", "ZAR", "MXN", "TRY", "PLN", "XAU", "XAG"]);
 
-/** Spot forex and metals (EURUSD, XAUUSD) are on FX; everything else is Binance crypto. Same rule as the backend. */
+/** Spot forex (EURUSD, USDINR) is on FOREX; everything else is Binance crypto. Same rule as the backend. */
 export function exchangeForSymbol(symbol: string): "FOREX" | "BINANCE" {
   const s = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
   return s.length === 6 && FX_CODES.has(s.slice(0, 3)) && FX_CODES.has(s.slice(3)) ? "FOREX" : "BINANCE";
 }
 
-export const POPULAR_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "XAUUSD"];
+export const POPULAR_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDINR"];

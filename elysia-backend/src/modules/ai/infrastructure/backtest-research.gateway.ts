@@ -189,6 +189,8 @@ export function backtestResearchGateway(deps: { backtests: BacktestingService; e
       return deps.backtests.list(userId, { ...options, ...(before && { before: new Date(before) }) });
     },
     async get(userId: string, id: string) { return backtestView(await deps.backtests.get(userId, uuid.parse(id))); },
+    /** Full testing analysis of a completed run; `analysis` is null while it is queued or running. */
+    async analysis(userId: string, id: string) { return deps.backtests.analysis(userId, uuid.parse(id)); },
     async trades(userId: string, id: string, raw: z.input<typeof researchTradesSchema> = {}) {
       const { limit, offset } = researchTradesSchema.parse(raw);
       const result = await deps.backtests.trades(userId, uuid.parse(id), limit, offset);

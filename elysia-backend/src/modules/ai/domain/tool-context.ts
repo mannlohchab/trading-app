@@ -13,6 +13,7 @@ export function historyReferences(metadata: MessageMetadata | null | undefined):
   for (const block of (metadata?.blocks ?? []).slice(-12)) {
     if (block.type === 'research_run') references.push({ kind: block.data.kind, id: block.data.id, observedStatus: block.data.status });
     else if (block.type === 'backtest_result' && block.data.backtestId) references.push({ kind: 'backtest', id: block.data.backtestId });
+    else if (block.type === 'backtest_analysis') references.push({ kind: 'backtest', id: block.data.backtestId });
     else if (block.type === 'strategy_draft') references.push(block.savedStrategyId
       ? { kind: 'strategy', strategyId: block.savedStrategyId }
       : { kind: 'unsaved_strategy', draft: block.draft });

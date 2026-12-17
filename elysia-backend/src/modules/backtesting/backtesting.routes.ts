@@ -59,6 +59,7 @@ export function backtestingRoutes(service: BacktestingService, requireActiveUser
   });
 
   routes.get('/:id', async c => await service.get(c.user.id, id(c.params)));
+  routes.get('/:id/analysis', async c => await service.analysis(c.user.id, id(c.params)));
   routes.get('/:id/dataset', async c => await service.snapshot(c.user.id, id(c.params)));
   routes.post('/:id/replay', async c => Response.json(await service.replay(c.user.id, id(c.params)), { status: 202 }), { parse: 'none' });
 

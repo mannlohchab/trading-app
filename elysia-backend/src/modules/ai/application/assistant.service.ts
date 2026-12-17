@@ -4,7 +4,9 @@ import { renderHistoryReferences, stripReferenceEcho, toolResultContent } from '
 import { CODE_REMOVED_FALLBACK, createCodeFilter } from '../domain/code-filter';
 import { createToolMarkupFilter, stripToolMarkup } from '../domain/tool-markup';
 import { CONVERSATION_LIMITS, selectHistory, titleFromMessage } from '../domain/conversation';
-import { buildSystemPrompt } from '../domain/prompt';
+import { buildSystemPrompt, groupGuidance } from '../domain/prompt';
+import { groupOfTool, groupsForTurn, missingGroups } from '../domain/tool-routing';
+import { LOAD_TOOLS, loadToolsTool } from './load-tools';
 import { decideQuota, startOfUtcDay, type UsageLimits } from '../domain/usage-policy';
 import { AiProviderError } from './errors';
 import type {
@@ -123,12 +125,26 @@ export class AssistantService {
         this.deps.persona.forUser(input.userId),
         this.deps.snapshot?.forUser(input.userId).catch(error => { this.deps.log?.('User snapshot failed', error); return {}; }) ?? {},
       ]);
-      const tools = this.deps.tools(input.userId);
+      // Only the tool groups this turn seems to need are offered (and their prompt sections sent):
+      // the full set is most of every request and made each step slow. load_tools adds a group.
+      const loaded = groupsForTurn({
+        context: input.context,
+        message: content,
+        recent: history.slice(-4).map(m => m.content),
+        hasRunCards: history.some(m => m.role === 'ASSISTANT' && (m.references?.length ?? 0) > 0),
+      });
+      const tools = [...this.deps.tools(input.userId), loadToolsTool(loaded, group => groupGuidance(group, persona, clock.now()))];
+      const offered = () => tools.filter(t => {
+        if (t.spec.name === LOAD_TOOLS) return missingGroups(loaded).length > 0;
+        const group = groupOfTool(t.spec.name);
+        return !group || loaded.has(group);
+      });
       const base: ChatMessage[] = [
         { role: 'system', content: buildSystemPrompt(persona, clock.now(), {
           webResearch: this.deps.webResearch,
           userContext: renderTurnContext(snapshot, input.context),
           historyReferences: renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? [])),
+          groups: new Set(loaded),
         }) },
         ...history.filter(m => m.content).map(m => m.role === 'USER' ? { role: 'user' as const, content: m.content } : { role: 'assistant' as const, content: stripToolMarkup(m.content) }),
         { role: 'user', content },
@@ -161,7 +177,7 @@ export class AssistantService {
             for await (const event of this.provider(model).stream({
               model: model.providerModel,
               messages: [...base, ...turn, ...finalNote],
-              tools: allowTools ? tools.map(t => t.spec) : undefined,
+              tools: allowTools ? offered().map(t => t.spec) : undefined,
               maxOutputTokens: model.maxOutputTokens,
               temperature: 0.3,
               ...(model.reasoningEffort && { reasoningEffort: model.reasoningEffort }),

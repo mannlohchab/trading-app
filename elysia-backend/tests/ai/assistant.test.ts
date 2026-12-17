@@ -92,7 +92,11 @@ describe('assistant turns', () => {
     expect(blocks[1].data).toMatchObject({ exchange: 'BINANCE', symbol: 'BTCUSDT', lastPrice: '73886.01' });
     expect(res.body.assistantMessage.metadata.toolCalls).toEqual([{ name: 'get_tickers', arguments: { symbols: ['btcusdt'] }, ok: true, durationMs: expect.any(Number) }]);
     expect(res.body.assistantMessage.tokenUsage).toMatchObject({ inputTokens: 350, outputTokens: 22 });
-    expect(t.model.requests[0]!.tools!.map(x => x.name)).toEqual(expect.arrayContaining(['search_symbols', 'get_tickers', 'get_top_movers', 'analyze_market', 'show_chart', 'draft_strategy', 'run_backtest', 'get_my_holdings', 'run_research', 'start_live_test', 'get_backtesting_capabilities']));
+    // A price check is sent with the everyday tools; the strategy, research and live-test tools stay
+    // unloaded (they are most of the request's size) and can be added with load_tools.
+    const offered = t.model.requests[0]!.tools!.map(x => x.name);
+    expect(offered).toEqual(expect.arrayContaining(['search_symbols', 'get_tickers', 'get_top_movers', 'analyze_market', 'show_chart', 'get_my_holdings', 'load_tools']));
+    for (const heavy of ['draft_strategy', 'run_backtest', 'run_research', 'start_live_test']) expect(offered).not.toContain(heavy);
   });
 
   test('market analysis uses server-computed indicators', async () => {

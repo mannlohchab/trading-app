@@ -14,7 +14,7 @@ import { createTools, type BacktestGateway, type PortfolioGateway } from './appl
 import type { BacktestResearchGateway } from './infrastructure/backtest-research.gateway';
 import type { LiveTestingGateway } from './infrastructure/live-testing.gateway';
 import type { UsageLimits } from './domain/usage-policy';
-import { aiRoutes } from './http/ai.routes';
+import { aiRoutes, type SpeechSynthesizer } from './http/ai.routes';
 import { DrizzleConversationRepository } from './infrastructure/drizzle-conversation.repository';
 import { DrizzleUsageRepository } from './infrastructure/drizzle-usage.repository';
 import { GeminiScriptLlm } from './infrastructure/gemini-script';
@@ -73,6 +73,8 @@ export function createAiModule(deps: {
     firecrawlBaseUrl: string;
     firecrawlApiKey?: string;
   };
+  /** Voice chat: reads replies aloud. Defaults to the OpenRouter voice of Morning Decode when that is configured. */
+  speech?: SpeechSynthesizer;
   /** Optional headlines for the shared daily briefing. */
   newsHeadlines?: { latest(limit: number): Promise<NewsHeadline[]> };
   clock?: Clock;
@@ -145,6 +147,8 @@ export function createAiModule(deps: {
     ? new OpenRouterTts({ apiKey: md.openRouter.apiKey, model: md.openRouter.ttsModel, voice: md.openRouter.voice })
     : undefined;
 
+  const speech = deps.speech ?? tts;
+
   const morningDecode = new MorningDecodeService({
     db: deps.db,
     market: deps.market,
@@ -166,9 +170,11 @@ export function createAiModule(deps: {
     conversations,
     memories,
     morningDecode,
+    /** The model that writes briefing text, when one is configured (also used for the community's daily research note). */
+    briefScript: script,
     /** @deprecated alias */
     dailyBrief: morningDecode,
-    routes: aiRoutes({ assistant, conversations, morningDecode, memories, requireActiveUser: deps.requireActiveUser }),
+    routes: aiRoutes({ assistant, conversations, morningDecode, memories, requireActiveUser: deps.requireActiveUser, ...(speech && { speech }), now: () => clock.now().getTime() }),
     async startScheduling(everyMs = 30 * 60_000) {
       await warmMorningDecode();
       warmTimer = setInterval(() => void warmMorningDecode(), everyMs);

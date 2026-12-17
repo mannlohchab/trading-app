@@ -16,6 +16,7 @@ import type { BacktestStatus, BacktestingRepository, JobRow } from './backtestin
 import type { CreateBacktestRequest, PreviewBacktestRequest } from './backtesting.schemas';
 import { positionSizingSchema, settingsSchema, riskStatisticsSchema } from './backtesting.schemas';
 import { computeRiskStatistics } from './research/risk-statistics';
+import { analyzeBacktest } from './research/analysis';
 import type {
   BacktestMetrics, BacktestSettings, BacktestWarning, DatasetCandle, DatasetInfo, EngineInput, EngineResult, SymbolSpec,
 } from './backtesting.types';
@@ -23,7 +24,7 @@ import { EngineError, type BacktestEngine } from './engines/backtest-engine.inte
 import { definitionToPine } from './engines/resin/definition-to-pine';
 import { dec } from './utils/decimal';
 import { computeMetrics, downsampleEquity } from './utils/metrics';
-import { alignDown, candlesBefore, DatasetError, definitionWarnings, expectedCandleCount, maxLookback, requiredCandles, validateDataset } from './utils/validation';
+import { alignDown, candlesBefore, DatasetError, openSlotsBefore, definitionWarnings, expectedCandleCount, forexMarketClosed, maxLookback, requiredCandles, validateDataset } from './utils/validation';
 
 // Preserve the public import path used by other modules while keeping repository imports acyclic.
 export { BacktestError } from './backtesting.errors';
@@ -94,7 +95,7 @@ export class BacktestingService {
 
     const timeframe = request.market?.timeframe ?? definition.market.timeframe;
     const symbol = await this.resolveSymbol(request.market?.exchange ?? definition.market.exchange, request.market?.symbol ?? definition.market.symbol);
-    const range = this.resolveRange(timeframe, request.range?.start, request.range?.end, request.candles ?? DEFAULTS.lookbackCandles, LIMITS.maxCandles, LIMITS.minCandles);
+    const range = this.resolveRange(timeframe, request.range?.start, request.range?.end, request.candles ?? DEFAULTS.lookbackCandles, LIMITS.maxCandles, LIMITS.minCandles, closedFor(symbol, timeframe));
     const warmup = warmupCandles(definition);
     const settings = resolveSettings(request.settings, definition);
     const source = definitionToPine(stored.name, { ...definition, market: { ...definition.market, exchange: symbol.exchange, symbol: symbol.symbol, timeframe } });
@@ -136,8 +137,8 @@ export class BacktestingService {
     if (!validated.ok) throw new BacktestError('VALIDATION_ERROR', 'The strategy definition is invalid.', { fields: validated.errors });
     const definition = validated.draft.definition;
     const timeframe = request.market?.timeframe ?? definition.market.timeframe;
-    await this.resolveSymbol(request.market?.exchange ?? definition.market.exchange, request.market?.symbol ?? definition.market.symbol);
-    this.resolveRange(timeframe, request.range?.start, request.range?.end, request.candles ?? DEFAULTS.lookbackCandles, LIMITS.maxCandles, LIMITS.minCandles);
+    const symbol = await this.resolveSymbol(request.market?.exchange ?? definition.market.exchange, request.market?.symbol ?? definition.market.symbol);
+    this.resolveRange(timeframe, request.range?.start, request.range?.end, request.candles ?? DEFAULTS.lookbackCandles, LIMITS.maxCandles, LIMITS.minCandles, closedFor(symbol, timeframe));
     return validated.draft;
   }
 
@@ -210,6 +211,33 @@ export class BacktestingService {
     return { backtestId: id, status: row.status, initialCapital: dec.from(row.initialBalance), points };
   }
 
+  /**
+   * The full testing analysis of a completed run (performance, risk, trade statistics, calendar
+   * returns, Monte Carlo, robustness checks), computed from its stored trades, equity curve and
+   * archived candles. Runs that are not finished return their status and no analysis.
+   */
+  async analysis(userId: string, id: string) {
+    const { repo } = this.deps;
+    const row = await repo.getForUser(userId, id);
+    if (!row) throw new BacktestError('NOT_FOUND', 'Backtest not found.');
+    if (row.status !== 'COMPLETED') return { backtestId: id, status: row.status, analysis: null };
+    const [result, trades, snapshot] = await Promise.all([repo.result(id), repo.trades(id, LIMITS.maxTrades, 0), repo.snapshot(id)]);
+    const stored = (result?.metrics ?? {}) as Record<string, unknown> & { equityCurve?: { time: number; equity: string }[] };
+    const config = configurationSchema.safeParse(row.configuration);
+    const range = { start: config.success ? config.data.range.start : row.startTime, end: config.success ? config.data.range.end : row.endTime };
+    const input = snapshot?.payload.input as EngineInput | undefined;
+    const analysis = analyzeBacktest({
+      initialCapital: row.initialBalance,
+      range,
+      equityCurve: stored.equityCurve ?? [],
+      trades: trades.trades.flatMap(t => t.exitTime === null ? [] : [{ ...t, exitTime: t.exitTime, side: t.side === 'SELL' ? 'SHORT' : t.side === 'BUY' ? 'LONG' : t.side, profitPercent: (t as { profitPercent?: string }).profitPercent ?? null }]),
+      metrics: stored,
+      candles: input?.candles,
+      monteCarlo: { seed: seedFrom(id) },
+    });
+    return { backtestId: id, status: row.status, analysis };
+  }
+
   // ---- Cancel ----------------------------------------------------------------------------------
 
   async cancel(userId: string, id: string) {
@@ -243,7 +271,7 @@ export class BacktestingService {
       const symbol = await this.resolveSymbol(request.market?.exchange ?? definition.market.exchange, request.market?.symbol ?? definition.market.symbol);
       const timeframe = request.market?.timeframe ?? definition.market.timeframe;
       const required = LIMITS.minCandles;
-      const range = this.resolveRange(timeframe, request.range?.start, request.range?.end, Math.max(request.candles ?? DEFAULTS.previewCandles, required), LIMITS.maxPreviewCandles, required);
+      const range = this.resolveRange(timeframe, request.range?.start, request.range?.end, Math.max(request.candles ?? DEFAULTS.previewCandles, required), LIMITS.maxPreviewCandles, required, closedFor(symbol, timeframe));
       const settings = resolveSettings(request.settings, definition);
       const { candles, dataset } = await this.loadDataset(symbol, timeframe, range, required, warmupCandles(definition));
       const actualDefinition = { ...definition, market: { exchange: symbol.exchange, symbol: symbol.symbol, timeframe } };
@@ -374,15 +402,15 @@ export class BacktestingService {
   }
 
   /** [start, end) in UTC ms. End defaults to now and never passes it; only closed candles count. */
-  private resolveRange(tf: Timeframe, start: number | undefined, end: number | undefined, defaultCandles: number, maxCandles: number, minCandles: number) {
+  private resolveRange(tf: Timeframe, start: number | undefined, end: number | undefined, defaultCandles: number, maxCandles: number, minCandles: number, marketClosed?: (openTime: number) => boolean) {
     const now = this.deps.clock.now().getTime();
     if ((start !== undefined && start > now) || (end !== undefined && end > now)) throw new BacktestError('VALIDATION_ERROR', 'Historical ranges cannot extend into the future. Use live paper testing for future candles.');
     const rangeEnd = end ?? now;
     // Default: the last N fully closed candles (the candle containing `rangeEnd` is not closed yet,
-    // unless rangeEnd falls exactly on a boundary).
-    const rangeStart = start ?? candlesBefore(tf, alignDown(tf, rangeEnd), defaultCandles);
+    // unless rangeEnd falls exactly on a boundary), counting only hours the market was open.
+    const rangeStart = start ?? openSlotsBefore(tf, alignDown(tf, rangeEnd), defaultCandles, marketClosed);
     if (rangeEnd <= rangeStart) throw new BacktestError('VALIDATION_ERROR', 'The range end must be after its start.', { fields: { range: 'end must be after start' } });
-    const expectedCandles = expectedCandleCount(tf, rangeStart, rangeEnd);
+    const expectedCandles = expectedCandleCount(tf, rangeStart, rangeEnd, marketClosed);
     if (expectedCandles > maxCandles) {
       throw new BacktestError('RANGE_TOO_LARGE', `The range covers ${expectedCandles} ${tf} candles; the maximum is ${maxCandles}.`, { expectedCandles, maxCandles });
     }
@@ -394,7 +422,8 @@ export class BacktestingService {
 
   private async loadDataset(symbol: SymbolSpec & { id: string }, tf: Timeframe, range: { start: number; end: number; expectedCandles: number }, minCandles: number, warmup = 0) {
     const { repo, history } = this.deps;
-    const historyStart = warmup ? candlesBefore(tf, alignDown(tf, range.start), warmup) : range.start;
+    const closed = closedFor(symbol, tf);
+    const historyStart = warmup ? openSlotsBefore(tf, alignDown(tf, range.start), warmup, closed) : range.start;
     const expected = expectedCandleCount(tf, historyStart, range.end);
     try {
       const stored = await repo.countCandles(symbol.id, tf, historyStart, range.end);
@@ -404,8 +433,8 @@ export class BacktestingService {
       throw error;
     }
     const raw = await repo.loadCandles(symbol.id, tf, historyStart, range.end);
-    const report = validateDataset(raw, tf, { start: range.start, end: range.end, now: this.deps.clock.now().getTime() }, minCandles);
-    const pre = warmup ? validateDataset(raw, tf, { start: historyStart, end: range.start, now: this.deps.clock.now().getTime() }, warmup).candles : [];
+    const report = validateDataset(raw, tf, { start: range.start, end: range.end, now: this.deps.clock.now().getTime() }, minCandles, closed);
+    const pre = warmup ? validateDataset(raw, tf, { start: historyStart, end: range.start, now: this.deps.clock.now().getTime() }, warmup, closed).candles : [];
     const candles = [...pre, ...report.candles].map(({ openTime, closeTime, open, high, low, close, volume }) => ({ openTime, closeTime, open, high, low, close, volume }));
     const dataset: DatasetInfo = {
       candles: report.candles.length,
@@ -463,7 +492,12 @@ export class BacktestingService {
 }
 
 const payloadSchema = z.object({ backtestJobId: z.uuid() });
+/** A fixed Monte Carlo seed per run, so a report never changes between reads. */
+const seedFrom = (id: string) => Number.parseInt(createHash('sha256').update(id).digest('hex').slice(0, 8), 16);
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const isForex = (symbol: SymbolSpec) => symbol.exchange === 'FOREX' || symbol.assetType === 'forex';
+/** Spot forex closes at weekends; those hours have no candles by design. */
+const closedFor = (symbol: SymbolSpec, tf: Timeframe) => (isForex(symbol) ? (openTime: number) => forexMarketClosed(tf, openTime) : undefined);
 const warmupCandles = (def: StrategyDefinition) => Math.max(LIMITS.warmupMargin, maxLookback(def) * 5);
 
 function riskStatisticsFor(options: z.infer<typeof riskStatisticsSchema> | undefined, candles: DatasetCandle[], equity: string[], missing: number) {

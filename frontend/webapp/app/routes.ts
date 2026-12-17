@@ -15,6 +15,9 @@ export default [
     route("c/:id", "routes/chat.tsx"),
     route("market", "routes/market.tsx"),
     route("chart", "routes/chart.tsx"),
+    // Strategy lab: build rules, run them on history, read the analysis (?run=<id>).
+    route("backtest", "routes/backtest.tsx"),
+    // Replay sessions, traded by hand.
     route("backtests", "routes/backtests.tsx"),
     route("backtests/new", "routes/backtest-new.tsx"),
     route("backtests/:id", "routes/backtest-detail.tsx"),

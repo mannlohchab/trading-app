@@ -11,7 +11,7 @@ const THEMES: Record<LandingThemeName, { accent: Triple; hi: Triple }> = {
 };
 
 /** Same key the landing site writes. */
-const KEY = "rivume-theme-v3";
+const KEY = "tg-theme-v3";
 
 export type LandingTheme = { name: LandingThemeName; accent: Triple; hi: Triple };
 

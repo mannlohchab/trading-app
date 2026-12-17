@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { conversations, messages } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import { historyReferences, stripReferenceEcho } from '../domain/tool-context';
@@ -10,14 +10,14 @@ const toMessage = (r: MessageRow): StoredMessage => ({
   modelProvider: r.modelProvider, modelName: r.modelName, tokenUsage: r.tokenUsage, createdAt: r.createdAt,
 });
 const toConversation = (r: typeof conversations.$inferSelect): Conversation => ({
-  id: r.id, title: r.title, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt,
+  id: r.id, title: r.title, page: r.page, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt,
 });
 
 export class DrizzleConversationRepository implements ConversationRepository {
   constructor(private readonly db: AppDatabase) {}
 
-  async create(userId: string, title: string | null) {
-    const [row] = await this.db.insert(conversations).values({ userId, title }).returning();
+  async create(userId: string, title: string | null, page: string | null = null) {
+    const [row] = await this.db.insert(conversations).values({ userId, title, page }).returning();
     return toConversation(row!);
   }
 
@@ -27,9 +27,11 @@ export class DrizzleConversationRepository implements ConversationRepository {
     return row ? toConversation(row) : null;
   }
 
-  async list(userId: string, { status, limit, before }: { status: 'ACTIVE' | 'ARCHIVED'; limit: number; before?: Date }) {
+  async list(userId: string, { status, limit, before, page }: { status: 'ACTIVE' | 'ARCHIVED'; limit: number; before?: Date; page?: string }) {
+    // Chats from before pages had their own belong to the main AI chat.
+    const onPage = page === undefined ? undefined : page === 'home' ? or(eq(conversations.page, page), isNull(conversations.page)) : eq(conversations.page, page);
     const rows = await this.db.select().from(conversations)
-      .where(and(eq(conversations.userId, userId), eq(conversations.status, status), before ? lt(conversations.updatedAt, before) : undefined))
+      .where(and(eq(conversations.userId, userId), eq(conversations.status, status), before ? lt(conversations.updatedAt, before) : undefined, onPage))
       .orderBy(desc(conversations.updatedAt))
       .limit(limit);
     return rows.map(toConversation);

@@ -14,7 +14,7 @@ export function Aurora({ intensity = "strong", className = "" }: { intensity?: "
   );
 }
 
-/** The Rivume mark: a small aurora-gradient orb. */
+/** The TradingGurukul mark: a small aurora-gradient orb. */
 export function AuroraOrb({ className = "size-6" }: { className?: string }) {
   return (
     <span

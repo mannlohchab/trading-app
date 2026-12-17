@@ -66,7 +66,8 @@ export type ModelProfile = {
 // ---------------------------------------------------------------------------
 
 export type ConversationStatus = 'ACTIVE' | 'ARCHIVED' | 'DELETED';
-export type Conversation = { id: string; title: string | null; status: ConversationStatus; createdAt: Date; updatedAt: Date };
+/** `page`: the web app page whose chat it is; null for older chats, which belong to the main AI chat (home). */
+export type Conversation = { id: string; title: string | null; page: string | null; status: ConversationStatus; createdAt: Date; updatedAt: Date };
 
 export type MessageMetadata = {
   blocks?: ResponseBlock[];
@@ -91,10 +92,11 @@ export type StoredMessage = {
 };
 
 export interface ConversationRepository {
-  create(userId: string, title: string | null): Promise<Conversation>;
+  create(userId: string, title: string | null, page?: string | null): Promise<Conversation>;
   /** Null when missing, deleted or owned by someone else. */
   find(userId: string, conversationId: string): Promise<Conversation | null>;
-  list(userId: string, options: { status: 'ACTIVE' | 'ARCHIVED'; limit: number; before?: Date }): Promise<Conversation[]>;
+  /** `page` filters to one page's chats; page `home` also includes chats with no page. */
+  list(userId: string, options: { status: 'ACTIVE' | 'ARCHIVED'; limit: number; before?: Date; page?: string }): Promise<Conversation[]>;
   update(userId: string, conversationId: string, changes: { title?: string; status?: ConversationStatus }): Promise<Conversation | null>;
   /** Oldest first. `before` pages backwards from a message id. */
   messages(conversationId: string, options: { limit: number; beforeId?: string }): Promise<StoredMessage[]>;

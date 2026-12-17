@@ -1,0 +1,2 @@
+ALTER TABLE "conversations" ADD COLUMN "page" varchar(20);--> statement-breakpoint
+CREATE INDEX "conversations_user_page_updated_idx" ON "conversations" USING btree ("user_id","page","updated_at" DESC NULLS FIRST);

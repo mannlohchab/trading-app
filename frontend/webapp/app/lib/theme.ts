@@ -8,6 +8,8 @@ export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
 export const THEME_KEY = "app.theme";
+/** The standalone terminal (public/terminal, where replay sessions run) reads this key; it is kept in step. */
+const TERMINAL_THEME_KEY = "terminal.theme";
 const META_COLOR: Record<ResolvedTheme, string> = { dark: "#0b0b0d", light: "#f5f5f7" };
 
 const listeners = new Set<() => void>();
@@ -22,6 +24,9 @@ export function getPreference(): ThemePreference {
   try {
     const v = window.localStorage.getItem(THEME_KEY);
     if (v === "light" || v === "dark" || v === "system") return v;
+    // A choice made before this setting existed (or in the terminal) still counts.
+    const t = window.localStorage.getItem(TERMINAL_THEME_KEY);
+    if (t === "light" || t === "dark") return t;
   } catch {}
   return "dark";
 }
@@ -37,6 +42,9 @@ export function currentTheme(): ResolvedTheme {
 }
 
 function apply(theme: ResolvedTheme) {
+  try {
+    window.localStorage.setItem(TERMINAL_THEME_KEY, theme);
+  } catch {}
   const root = document.documentElement;
   if (root.dataset.theme === theme) return;
   root.dataset.theme = theme;
@@ -108,7 +116,7 @@ export function useThemePreference(): ThemePreference {
  * Runs in <head> before the page paints (stringified into root.tsx), so the first frame already
  * has the right theme. Keep in sync with getPreference/resolveTheme above.
  */
-export const THEME_BOOT_SCRIPT = `(function(){try{var p=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(p!=="light"&&p!=="dark"&&p!=="system")p="dark";var t=p==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):p;var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"${META_COLOR.light}":"${META_COLOR.dark}")}catch(e){document.documentElement.dataset.theme="dark"}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){try{var p=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(p!=="light"&&p!=="dark"&&p!=="system")p=localStorage.getItem(${JSON.stringify(TERMINAL_THEME_KEY)});if(p!=="light"&&p!=="dark"&&p!=="system")p="dark";var t=p==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):p;var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"${META_COLOR.light}":"${META_COLOR.dark}")}catch(e){document.documentElement.dataset.theme="dark"}})();`;
 
 /** The theme actually showing ("system" resolved), re-rendering when it changes. */
 export function useResolvedTheme(): ResolvedTheme {

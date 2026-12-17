@@ -11,6 +11,17 @@ import { dec } from './utils/decimal';
 import { BacktestError } from './backtesting.errors';
 import { LIMITS } from './backtesting.constants';
 
+/**
+ * The smallest order size to assume when the catalog has none. Forex data providers publish prices
+ * but no order step, which used to make every forex pair "not an active market" for backtests.
+ * Spot forex is sized in units of the base currency (a micro lot is 1,000 of them) and metals in
+ * hundredths of an ounce. Other exchanges must state their step.
+ */
+export function defaultLotStep(exchange: string, baseAsset: string): string | null {
+  if (exchange !== 'FOREX') return null;
+  return /^X(AU|AG|PT|PD)$/.test(baseAsset.toUpperCase()) ? '0.01' : '1';
+}
+
 export type JobRow = typeof backtestJobs.$inferSelect;
 export type BacktestStatus = JobRow['status'];
 type Tx = Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
@@ -65,10 +76,11 @@ export class BacktestingRepository {
       .from(tradingSymbols)
       .innerJoin(exchanges, eq(exchanges.id, tradingSymbols.exchangeId))
       .where(and(eq(exchanges.code, exchange), eq(tradingSymbols.symbol, symbol), eq(tradingSymbols.isActive, true)));
-    if (!row || !row.s.priceTickSize || !row.s.quantityStepSize) return null;
+    const step = row?.s.quantityStepSize ?? (row ? defaultLotStep(row.code, row.s.baseAsset) : null);
+    if (!row || !row.s.priceTickSize || !step) return null;
     return {
       id: row.s.id, exchange: row.code, symbol: row.s.symbol, baseAsset: row.s.baseAsset, quoteAsset: row.s.quoteAsset,
-      tickSize: dec.from(row.s.priceTickSize), lotSize: dec.from(row.s.quantityStepSize),
+      tickSize: dec.from(row.s.priceTickSize), lotSize: dec.from(step),
     };
   }
 

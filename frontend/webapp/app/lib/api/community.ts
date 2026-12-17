@@ -8,7 +8,7 @@ export interface CommunityAuthor {
   username: string | null;
   displayName: string | null;
   avatarUrl: string | null;
-  /** The rivume.ai account. */
+  /** The tradinggurukul.ai account. */
   verified?: boolean;
 }
 

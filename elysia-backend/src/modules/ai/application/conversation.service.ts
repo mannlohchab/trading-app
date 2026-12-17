@@ -14,11 +14,11 @@ export type SaveDraftResult =
 export class ConversationService {
   constructor(private readonly deps: { conversations: ConversationRepository; strategies: StrategySaver }) {}
 
-  create(userId: string, title?: string) {
-    return this.deps.conversations.create(userId, title?.trim().slice(0, CONVERSATION_LIMITS.titleMaxChars) || null);
+  create(userId: string, title?: string, page?: string) {
+    return this.deps.conversations.create(userId, title?.trim().slice(0, CONVERSATION_LIMITS.titleMaxChars) || null, page ?? null);
   }
-  list(userId: string, options: { status?: 'ACTIVE' | 'ARCHIVED'; limit?: number; before?: Date }) {
-    return this.deps.conversations.list(userId, { status: options.status ?? 'ACTIVE', limit: Math.min(100, Math.max(1, options.limit ?? 30)), before: options.before });
+  list(userId: string, options: { status?: 'ACTIVE' | 'ARCHIVED'; limit?: number; before?: Date; page?: string }) {
+    return this.deps.conversations.list(userId, { status: options.status ?? 'ACTIVE', limit: Math.min(100, Math.max(1, options.limit ?? 30)), before: options.before, page: options.page });
   }
   get(userId: string, conversationId: string) {
     return this.deps.conversations.find(userId, conversationId);

@@ -16,7 +16,7 @@ const deletionErrors = {
 } as const;
 
 /** POST /api/v1/me/deletion-request: deactivates the account now and schedules permanent deletion. */
-export function accountRoutes(deletion: AccountDeletionService, requireSignedInUser: UserGuard) {
+export function accountRoutes(deletion: AccountDeletionService, requireSignedInUser: UserGuard, onDeletionRequested?: (userId: string) => unknown) {
   return new Elysia()
     .resolve(({ request }) => requireSignedInUser(request))
     .post('/api/v1/me/deletion-request', async c => {
@@ -31,6 +31,8 @@ export function accountRoutes(deletion: AccountDeletionService, requireSignedInU
         const [status, error] = deletionErrors[result.error];
         return Response.json({ error, code: result.error }, { status });
       }
+      // Other parts of the app (the community) hide the account's content; never let that fail the request.
+      void Promise.resolve().then(() => onDeletionRequested?.(c.user.id)).catch(() => {});
       return Response.json({ status: 'DELETION_REQUESTED', purgeAfter: result.purgeAfter.toISOString() }, { status: 202 });
     }, { parse: 'none' });
 }

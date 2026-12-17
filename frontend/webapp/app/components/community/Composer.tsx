@@ -363,7 +363,7 @@ function ComposerBody({
 
       <footer className="flex min-h-14 items-center gap-3 border-t border-fg/[0.06] px-5 py-2.5">
         <p role={error ? "alert" : undefined} className={`min-w-0 flex-1 text-label ${error ? "text-ex-down" : "text-ex-muted"}`}>
-          {error || (items.some((a) => a.state === "processing") ? "You can post now. The video appears for everyone once it's processed." : replyTo ? "" : "Anyone on Rivume can reply.")}
+          {error || (items.some((a) => a.state === "processing") ? "You can post now. The video appears for everyone once it's processed." : replyTo ? "" : "Anyone on TradingGurukul can reply.")}
         </p>
         <span className={`shrink-0 font-mono text-micro ${over ? "text-ex-down" : "text-ex-muted"}`}>{length > max - 300 ? max - length : ""}</span>
         <Button variant="primary" disabled={!canPost} onClick={() => void submit()} className="rounded-full px-5" title="Post (Ctrl+Enter)">

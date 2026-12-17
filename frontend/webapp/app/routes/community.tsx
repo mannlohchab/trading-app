@@ -1,5 +1,5 @@
 // Community: a feed of threads, in the manner of Threads. Posts carry text, photos or a video and
-// an optional symbol; replies make threads; rivume.ai posts research every day. The community
+// an optional symbol; replies make threads; tradinggurukul.ai posts research every day. The community
 // service behind the API stores it all (see lib/api/community.ts).
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -63,7 +63,7 @@ export default function CommunityPage() {
   const emptyText = filterSymbol
     ? `Nothing about ${pairName(filterSymbol)} here yet.`
     : tab === "editors"
-      ? "No research yet. rivume.ai posts a note every day."
+      ? "No research yet. tradinggurukul.ai posts a note every day."
       : tab === "following"
         ? "Posts from people you follow will show up here."
         : tab === "saved"

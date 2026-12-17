@@ -39,7 +39,7 @@ export type TrackingState = {
 /** How a chart is named in `wanted`. */
 export const chartKey = (symbol: string, interval: string) => `${symbol}|${interval}`;
 
-const KEY = "rivume.tracking";
+const KEY = "tg.tracking";
 const MAX_RANGES = 12;
 /** A saved range is reused when the user comes back to its pair within this long. */
 export const RANGE_MAX_AGE_MS = 12 * 3_600_000;
@@ -259,7 +259,7 @@ export const setChartChatVisible = (visible: boolean) => {
 export const chartChatVisible = () => chatVisible;
 
 /** Opens the chart's floating chat (the tracking toast's "Open chat"). */
-const OPEN_CHAT_EVENT = "rivume:open-chart-ai";
+const OPEN_CHAT_EVENT = "tg:open-chart-ai";
 export function openChartChat() {
   window.dispatchEvent(new Event(OPEN_CHAT_EVENT));
 }

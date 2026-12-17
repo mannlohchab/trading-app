@@ -24,6 +24,7 @@ import { FakeFeed, FakeProvider } from './fake-market';
 import { createTestDb } from './test-db';
 
 export const TEST_ORIGIN = 'http://localhost:4001';
+export const TEST_COMMUNITY_SECRET = 'test-community-secret-test-community';
 
 /** Records texts instead of sending them, so tests can read the OTP. */
 export class FakeSms implements SmsSender {
@@ -72,12 +73,19 @@ const authConfig = (overrides: Partial<AuthConfig> = {}): AuthConfig => ({
 export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingDatabase?: () => Promise<boolean>; aiLimits?: { turnsPerDay: number; tokensPerDay: number }; aiConfigured?: boolean; backtestEngine?: import('../../src/modules/backtesting').BacktestEngine; signalEngine?: import('../../src/modules/backtesting').StrategySignalEngine; newsSources?: NewsSource[]; calendarRequest?: CalendarRequest;
   /** A real model instead of the scripted fake (bench/agent-eval.ts). */
   chat?: { providers: import('../../src/modules/ai').ChatModelProvider[]; models: import('../../src/modules/ai').ModelProfile[]; defaultModelId: string };
+  /** Voice chat: a text-to-speech provider for POST /api/v1/ai/speech. */
+  speech?: import('../../src/modules/ai/http/ai.routes').SpeechSynthesizer;
+  /** Where the community service listens (tests start a stand-in or the real one), and a model for the daily research note. */
+  community?: { url?: string; secret?: string; script?: import('../../src/modules/community').ResearchDeps['script']; deactivateRetryMs?: readonly number[] };
 } = {}) {
   const database = await createTestDb();
   const sms = new FakeSms();
   const clock = new FakeClock();
   // Tests act as a trusted reverse proxy that sets X-Forwarded-For.
-  const identity = createIdentityModule({ db: database.appDb, config: authConfig(options.auth), sms, clock, clientIp: clientIpResolver('x-forwarded-for') });
+  const identity = createIdentityModule({
+    db: database.appDb, config: authConfig(options.auth), sms, clock, clientIp: clientIpResolver('x-forwarded-for'),
+    onDeletionRequested: userId => community.deactivateAuthor(userId),
+  });
   const profiles = createProfilesModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
   const calendar = createCalendarModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, request: options.calendarRequest ?? (async () => Response.json([])), now: () => clock.now().getTime() });
   const provider = new FakeProvider();
@@ -107,12 +115,22 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
     market: market.service, strategies: strategies.service, profiles: profiles.service, portfolio: portfolio.service,
     research: backtestResearchGateway({ backtests: backtesting.service, experiments: backtesting.experiments, strategies: strategies.service }),
     liveTesting: createLiveTestingGateway({ paper: paperTrading.services, strategies: strategies.service }),
-    backtest: backtestGateway(backtesting.service), clock, morningDecode: undefined,
+    backtest: backtestGateway(backtesting.service), clock, morningDecode: undefined, ...(options.speech && { speech: options.speech }),
   });
 
   const news = createNewsModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, sources: options.newsSources ?? [], clock });
   const community = createCommunityModule({
-    db: database.appDb, requireActiveUser: identity.requireActiveUser, instruments: marketInstrumentResolver(market.service), publicBaseUrl: TEST_ORIGIN, clock,
+    db: database.appDb, requireActiveUser: identity.requireActiveUser, instruments: marketInstrumentResolver(market.service), publicBaseUrl: TEST_ORIGIN,
+    // Nothing listens on port 9 unless a test starts a community service and passes its address.
+    upstream: { url: options.community?.url ?? 'http://127.0.0.1:9', secret: options.community?.secret ?? TEST_COMMUNITY_SECRET },
+    research: {
+      exchange: 'BINANCE', quoteAsset: 'USDT', clock,
+      tickers: limit => market.service.tickerList({ exchange: 'BINANCE', quoteAsset: 'USDT', sort: 'volume', limit }),
+      headlines: async limit => (await news.service.list({ limit })).articles.map(a => ({ title: a.title, publisher: a.publisher.name })),
+      script: options.community?.script,
+    },
+    // No background retries unless a test asks for them.
+    deactivateRetryMs: options.community?.deactivateRetryMs ?? [],
   });
   const terminal = createTerminalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub }, account: betterAuthAccount(identity.auth), clock });
   const replay = createReplayModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, events: calendar.events });
