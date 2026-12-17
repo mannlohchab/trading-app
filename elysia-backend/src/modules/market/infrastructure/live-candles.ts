@@ -1,5 +1,5 @@
 // Builds live candles from a stream of prices, for sources that stream prices but not bars
-// (TrueData ticks, FastForex quotes). Each candle topic gets a forming bar; a bar is emitted as
+// (TrueData ticks, FastForex and EODHD quotes). Each candle topic gets a forming bar; a bar is emitted as
 // closed when the first price of the next bucket arrives, but only if it was seen from its start.
 import type { Timeframe } from '../domain/market-options';
 import { normalizeDecimal } from '../domain/rules';
@@ -56,9 +56,11 @@ export class LiveCandleBuilder {
 
   /**
    * One price for `topic` at `at` (Unix ms). `dayVolume` is the session's running total where the
-   * source has one; each bar gets the increase since the previous price.
+   * source has one; each bar gets the increase since the previous price. `quiet` skips emitting the
+   * forming bar (a bar that closes is still emitted), for sources that coalesce bursts of prices
+   * and emit `forming()` on their own schedule.
    */
-  update(topic: CandleTopic, price: Decimal, at: number, dayVolume?: number) {
+  update(topic: CandleTopic, price: Decimal, at: number, dayVolume?: number, options?: { quiet?: boolean }) {
     const k = key(topic);
     const { bucketStart, nextBucketStart } = this.options;
     const openTime = bucketStart(at, topic.timeframe);
@@ -89,7 +91,13 @@ export class LiveCandleBuilder {
       c.volume = normalizeDecimal(String(Number(c.volume) + delta));
       bar.lastVolume = dayVolume;
     }
-    this.options.emit(topic, { ...c });
+    if (!options?.quiet) this.options.emit(topic, { ...c });
+  }
+
+  /** A copy of the bar now forming for `topic`, if a price has arrived for it. */
+  forming(topic: CandleTopic): Candle | undefined {
+    const bar = this.bars.get(key(topic));
+    return bar ? { ...bar.candle } : undefined;
   }
 }
 

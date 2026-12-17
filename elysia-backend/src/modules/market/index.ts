@@ -1,6 +1,6 @@
 // Market module: instrument catalog, tickers, candles and live data. Crypto from Binance; forex
-// from FastForex (spot), Dhan (NSE currency futures) or the TradingView gateway, in that order of
-// preference; NSE equities and indices from TrueData or the gateway. Other sources are added by
+// from EODHD (spot), FastForex (spot), Dhan (NSE currency futures) or the TradingView gateway, in
+// that order of preference; NSE equities and indices from TrueData or the gateway. Other sources are added by
 // registering more adapters.
 import type { AppDatabase } from '../../db/types';
 import type { UserGuard } from '../identity';
@@ -15,6 +15,9 @@ import { DhanHttp, type DhanCredentials } from './infrastructure/dhan/dhan-http'
 import { DhanLiveFeed } from './infrastructure/dhan/dhan-live-feed';
 import { DhanRestProvider } from './infrastructure/dhan/dhan-rest.provider';
 import { DrizzleCandleRepository } from './infrastructure/drizzle-candle.repository';
+import { EodhdHttp } from './infrastructure/eodhd/eodhd-http';
+import { EodhdLiveFeed } from './infrastructure/eodhd/eodhd-live-feed';
+import { EodhdRestProvider } from './infrastructure/eodhd/eodhd-rest.provider';
 import { FastForexHttp } from './infrastructure/fastforex/fastforex-http';
 import { FastForexLiveFeed } from './infrastructure/fastforex/fastforex-live-feed';
 import { FastForexRestProvider } from './infrastructure/fastforex/fastforex-rest.provider';
@@ -58,6 +61,31 @@ export function dhanAdapters(credentials: DhanCredentials): ExchangeAdapters {
     seed: (symbol, timeframe) => provider.fetchCandles(symbol, timeframe, { limit: 1 }).then(c => c.at(-1) ?? null),
     log: dhanLog,
   });
+  return { provider, feed };
+}
+
+export type EodhdSettings = { apiKey: string; baseUrl?: string; streamUrl?: string };
+
+/**
+ * Spot forex as the FOREX exchange through EODHD: candles from its intraday and daily bars, live
+ * prices from its WebSocket stream (every pair on one connection), and the day's open, high, low
+ * and previous close from its delayed quotes. The stream also records minute bars that fill the
+ * hours EODHD's REST history runs behind.
+ */
+export function eodhdAdapters(settings: EodhdSettings): ExchangeAdapters {
+  const log = (message: string, error?: unknown) => console.warn(`[market:eodhd] ${message}`, error ?? '');
+  const info = (message: string) => console.info(`[market:eodhd] ${message}`);
+  const provider = new EodhdRestProvider({ http: new EodhdHttp({ apiKey: settings.apiKey, baseUrl: settings.baseUrl }), log });
+  const feed = new EodhdLiveFeed({
+    apiKey: settings.apiKey,
+    url: settings.streamUrl,
+    stats: { cached: s => provider.cachedStats(s), refresh: s => provider.refreshStats(s) },
+    seed: (symbol, timeframe) => provider.fetchCandles(symbol, timeframe, { limit: 1 }).then(c => c.at(-1) ?? null),
+    log,
+    info,
+  });
+  provider.live = feed;
+  info('FOREX is served from EODHD; the live stream starts when forex data is first requested and then stays connected');
   return { provider, feed };
 }
 

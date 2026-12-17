@@ -57,6 +57,13 @@ const trueDataConfig = (() => {
   return { user, password, port, url: env.TRUEDATA_FEED_URL?.trim() || undefined };
 })();
 
+/** EODHD spot forex: REST history and quotes, and the WebSocket stream, all on one API key. */
+const eodhdConfig = (() => {
+  const apiKey = env.EODHD_API_KEY?.trim();
+  if (!apiKey) return undefined;
+  return { apiKey, baseUrl: env.EODHD_BASE_URL?.trim() || undefined, streamUrl: env.EODHD_STREAM_URL?.trim() || undefined };
+})();
+
 /** FastForex spot forex. Candles need the Premium plan; streaming is an add-on. */
 const fastForexConfig = (() => {
   const apiKey = env.FASTFOREX_API_KEY?.trim();
@@ -229,9 +236,11 @@ export const config = {
     },
   },
   market: {
-    /** Spot forex from FastForex; when set it serves FOREX instead of Dhan and the gateway. */
+    /** Spot forex from EODHD; when set it serves FOREX instead of FastForex, Dhan and the gateway. */
+    eodhd: eodhdConfig,
+    /** Spot forex from FastForex, when its key is set and EODHD's is not. */
     fastForex: fastForexConfig,
-    /** Forex as NSE currency futures from Dhan, when its token is set and FastForex is not. */
+    /** Forex as NSE currency futures from Dhan, when its token is set and neither spot source is. */
     dhan: dhanConfig,
     /** NSE equities and indices come from TrueData when its login is configured (the gateway otherwise). */
     trueData: trueDataConfig,

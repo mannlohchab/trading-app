@@ -4,8 +4,8 @@
 // and low. FastForex days run 00:00–24:00 UTC, so candles are UTC-aligned.
 import type { MarketDataProvider } from '../../application/ports';
 import type { Timeframe } from '../../domain/market-options';
-import { normalizeDecimal } from '../../domain/rules';
 import type { Candle, Instrument, Ticker } from '../../domain/types';
+import { makeTicker, price, type DailyStats } from '../forex-ticker';
 import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { FASTFOREX_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type FastForexListing } from './fastforex-catalog';
 import { FastForexHistoryLimitError, OHLC_PAGE_LIMIT, type FastForexBar, type FastForexHttp, type FastForexInterval, type FastForexQuote } from './fastforex-http';
@@ -27,40 +27,12 @@ const SOURCE: Record<Timeframe, { interval: FastForexInterval; ratio: number }> 
   '1M': { interval: 'P1D', ratio: 26 },
 };
 
-/** Today's session so far (UTC day) and the previous day's close. */
-export type DailyStats = { open: number; high: number; low: number; prevClose?: number };
-
 /** Live prices for symbols: the feed's cache, filled from the stream or polled quotes. */
 export interface FastForexPriceSource {
   prices(symbols: string[]): Promise<Map<string, FastForexQuote>>;
 }
 
-export const price = (value: number, precision: number) => normalizeDecimal(value.toFixed(precision));
-
-/** A ticker from the live bid and the day's bar: change is measured from the previous day's close. */
-export function makeTicker(listing: FastForexListing, quote: FastForexQuote, stats: DailyStats | undefined, time: number): Ticker | null {
-  const last = quote.bid;
-  if (!(last > 0) || !Number.isFinite(last)) return null;
-  const p = listing.precision;
-  const base = stats?.prevClose && stats.prevClose > 0 ? stats.prevClose : stats?.open && stats.open > 0 ? stats.open : last;
-  const change = last - base;
-  return {
-    exchange: FOREX_EXCHANGE,
-    symbol: listing.symbol,
-    lastPrice: price(last, p),
-    priceChange: price(change, p),
-    priceChangePercent: normalizeDecimal(((change / base) * 100).toFixed(3)),
-    openPrice: price(stats?.open ?? last, p),
-    highPrice: price(Math.max(stats?.high ?? last, last), p),
-    lowPrice: price(Math.min(stats?.low ?? last, last), p),
-    // Spot forex has no exchange volume.
-    volume: '0',
-    quoteVolume: '0',
-    bidPrice: price(quote.bid, p),
-    askPrice: quote.ask > 0 ? price(quote.ask, p) : null,
-    time,
-  };
-}
+export { makeTicker, price, type DailyStats } from '../forex-ticker';
 
 export class FastForexRestProvider implements MarketDataProvider {
   readonly exchange = FOREX_EXCHANGE;

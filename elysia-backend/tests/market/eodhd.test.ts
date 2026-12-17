@@ -1,0 +1,328 @@
+import { describe, expect, test } from 'bun:test';
+import { ProviderUnavailableError } from '../../src/modules/market/application/errors';
+import type { FeedEvent, FeedStatus } from '../../src/modules/market/application/ports';
+import type { Topic } from '../../src/modules/market/domain/types';
+import { EODHD_LISTINGS } from '../../src/modules/market/infrastructure/eodhd/eodhd-catalog';
+import { EodhdHttp, type EodhdBar, type EodhdInterval, type EodhdQuote } from '../../src/modules/market/infrastructure/eodhd/eodhd-http';
+import { EodhdLiveFeed, forexOpen, type EodhdSocket } from '../../src/modules/market/infrastructure/eodhd/eodhd-live-feed';
+import { EodhdRestProvider } from '../../src/modules/market/infrastructure/eodhd/eodhd-rest.provider';
+import { FOREX_LISTINGS } from '../../src/modules/market/infrastructure/tradingview/tradingview-catalog';
+
+/** Unix ms of a UTC time on 2026-12-09 (a Wednesday). */
+const utc = (h: number, m: number, s = 0, day = 9) => Date.UTC(2026, 11, day, h, m, s);
+const NOW = utc(10, 30);
+const MIN = 60_000;
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+
+describe('catalog', () => {
+  test('lists the same pairs as the other forex sources', () => {
+    expect(EODHD_LISTINGS.map(l => l.symbol)).toEqual(FOREX_LISTINGS.map(l => l.symbol));
+    expect(EODHD_LISTINGS.find(l => l.symbol === 'USDJPY')?.precision).toBe(3);
+  });
+
+  test('knows when spot forex trades', () => {
+    expect(forexOpen(utc(10, 0))).toBe(true); // Wednesday
+    expect(forexOpen(utc(12, 0, 0, 12))).toBe(false); // Saturday
+    expect(forexOpen(utc(20, 0, 0, 13))).toBe(false); // Sunday before the open
+    expect(forexOpen(utc(22, 0, 0, 13))).toBe(true); // Sunday evening
+    expect(forexOpen(utc(23, 0, 0, 11))).toBe(false); // Friday night
+  });
+});
+
+function fakeFetch(handler: (url: URL) => Response) {
+  const calls: URL[] = [];
+  const fetch = async (url: string) => {
+    const u = new URL(url);
+    calls.push(u);
+    return handler(u);
+  };
+  return { calls, fetch };
+}
+const client = (fetch: (url: string) => Promise<Response>, now = () => NOW) => new EodhdHttp({ apiKey: 'eod-secret', fetch, now, sleep: async () => {} });
+
+describe('HTTP client', () => {
+  test('reads intraday bars in seconds and sends the key as api_token', async () => {
+    const { calls, fetch } = fakeFetch(() => Response.json([
+      { timestamp: 1797400860, gmtoffset: 0, open: 1.2, high: 1.3, low: 1.1, close: 1.25, volume: null },
+      { timestamp: 1797400800, gmtoffset: 0, open: 1.1, high: 1.2, low: 1.0, close: 1.2, volume: 5 },
+      { timestamp: 1797400920, open: 'NA', high: 1, low: 1, close: 1 },
+    ]));
+    const bars = await client(fetch).intraday('EURUSD', '1m', 1797400000_000, 1797401000_000);
+    expect(bars.map(b => b.time)).toEqual([1797400800_000, 1797400860_000]);
+    const url = calls[0]!;
+    expect(url.pathname).toBe('/api/intraday/EURUSD.FOREX');
+    expect(url.searchParams.get('api_token')).toBe('eod-secret');
+    expect(url.searchParams.get('from')).toBe('1797400000');
+    expect(url.searchParams.get('interval')).toBe('1m');
+  });
+
+  test('reads daily bars by UTC date', async () => {
+    const { calls, fetch } = fakeFetch(() => Response.json([{ date: '2026-12-08', open: 1.07, high: 1.08, low: 1.06, close: 1.075 }]));
+    const bars = await client(fetch).daily('EURUSD', utc(0, 0, 0, 1), NOW);
+    expect(bars).toEqual([{ time: utc(0, 0, 0, 8), open: 1.07, high: 1.08, low: 1.06, close: 1.075 }]);
+    expect(calls[0]!.searchParams.get('from')).toBe('2026-12-01');
+    expect(calls[0]!.searchParams.get('to')).toBe('2026-12-09');
+  });
+
+  test('batches quotes and accepts a single object for one pair', async () => {
+    const { calls, fetch } = fakeFetch(url => {
+      const codes = [url.pathname.split('/').at(-1)!, ...(url.searchParams.get('s')?.split(',') ?? [])];
+      const rows = codes.map(code => ({ code, timestamp: NOW / 1000, open: 1.1, high: 1.2, low: 1.0, close: 1.15, previousClose: 1.12 }));
+      return Response.json(rows.length === 1 ? rows[0] : rows);
+    });
+    const quotes = await client(fetch).quotes(FOREX_LISTINGS.map(l => l.symbol));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.searchParams.get('s')!.split(',')).toHaveLength(10);
+    expect(quotes.get('JPYINR')).toEqual({ time: NOW, open: 1.1, high: 1.2, low: 1.0, close: 1.15, prevClose: 1.12 });
+    expect((await client(fetch).quotes(['EURUSD'])).size).toBe(1);
+  });
+
+  test('a refused key blocks further requests for a minute without leaking the key', async () => {
+    let now = NOW;
+    const { calls, fetch } = fakeFetch(() => new Response('Unauthenticated', { status: 401 }));
+    const http = client(fetch, () => now);
+    const error = await http.quotes(['EURUSD']).catch(e => e);
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+    expect(error.message).toContain('EODHD_API_KEY');
+    expect(error.message).not.toContain('eod-secret');
+    await expect(http.quotes(['EURUSD'])).rejects.toThrow('retrying later');
+    expect(calls).toHaveLength(1);
+    now += 61_000;
+    await http.quotes(['EURUSD']).catch(() => {});
+    expect(calls).toHaveLength(2);
+  });
+
+  test('network errors do not carry the URL', async () => {
+    const http = client(async url => { throw new Error(`connect failed ${url}`); });
+    const error = await http.daily('EURUSD', NOW - DAY, NOW).catch(e => e);
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+    expect(error.message).not.toContain('eod-secret');
+  });
+});
+
+/** A fake EodhdHttp serving generated bars that end `lagMs` before now, like EODHD's REST history. */
+function fakeHttp(options: { lagMs?: number; quote?: EodhdQuote; dailyUntil?: number } = {}) {
+  const calls: string[] = [];
+  const step: Record<EodhdInterval, number> = { '1m': MIN, '5m': 5 * MIN, '1h': HOUR };
+  const bar = (time: number): EodhdBar => ({ time, open: 1.1, high: 1.11, low: 1.09, close: 1.105 });
+  const http = {
+    async intraday(_symbol: string, interval: EodhdInterval, from: number, to: number) {
+      calls.push(`intraday:${interval}`);
+      const last = Math.min(to, NOW - (options.lagMs ?? 0));
+      const out: EodhdBar[] = [];
+      for (let t = Math.ceil(from / step[interval]) * step[interval]; t <= last; t += step[interval]) out.push(bar(t));
+      return out;
+    },
+    async daily(_symbol: string, from: number, to: number) {
+      calls.push('daily');
+      const out: EodhdBar[] = [];
+      for (let t = Math.ceil(from / DAY) * DAY; t <= Math.min(to, options.dailyUntil ?? utc(0, 0, 0, 8)); t += DAY) out.push(bar(t));
+      return out;
+    },
+    async quotes(symbols: string[]) {
+      calls.push(`quotes:${symbols.join(',')}`);
+      const quote = options.quote ?? { time: NOW - MIN, open: 1.1, high: 1.12, low: 1.09, close: 1.115, prevClose: 1.1 };
+      return new Map(symbols.map(s => [s, quote]));
+    },
+  };
+  return { calls, http: http as unknown as EodhdHttp };
+}
+
+describe('REST provider', () => {
+  test('fills the hours EODHD lags behind from the recorded minute bars', async () => {
+    const { http } = fakeHttp({ lagMs: 3 * HOUR });
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    const recorded: EodhdBar[] = [];
+    for (let t = NOW - 2 * HOUR; t < NOW; t += MIN) recorded.push({ time: t, open: 1.2, high: 1.21, low: 1.19, close: 1.2 });
+    provider.live = { prices: () => new Map(), minuteBars: (_s, from, to) => recorded.filter(b => b.time >= from && b.time <= to) };
+
+    const m5 = await provider.fetchCandles('EURUSD', '5m', { limit: 300 });
+    expect(m5).toHaveLength(300);
+    expect(m5.at(-1)!.openTime).toBe(NOW - 5 * MIN);
+    expect(m5.at(-1)!.close).toBe('1.2');
+    // The REST bars stop three hours back; the hour before the recording is a gap, not invented.
+    const times = new Set(m5.map(c => c.openTime));
+    expect(times.has(NOW - 3 * HOUR)).toBe(true);
+    expect(times.has(NOW - 150 * MIN)).toBe(false);
+
+    const h1 = await provider.fetchCandles('EURUSD', '1h', { limit: 10 });
+    expect(h1.at(-1)!.openTime).toBe(utc(10, 0));
+    expect(h1.at(-1)!.isClosed).toBe(false);
+  });
+
+  test('builds 15-minute bars from 5-minute ones and pages back for long histories', async () => {
+    const { calls, http } = fakeHttp();
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    const candles = await provider.fetchCandles('EURUSD', '15m', { limit: 1000 });
+    expect(candles).toHaveLength(1000);
+    expect(candles[1]!.openTime - candles[0]!.openTime).toBe(15 * MIN);
+    expect(calls.every(c => c === 'intraday:5m')).toBe(true);
+    expect(calls.length).toBeLessThanOrEqual(4);
+  });
+
+  test('adds today’s daily bar from the delayed quote and the live price', async () => {
+    const { http } = fakeHttp();
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    provider.live = { prices: () => new Map([['EURUSD', { bid: 1.13, ask: 1.1301, time: NOW }]]), minuteBars: () => [] };
+    const daily = await provider.fetchCandles('EURUSD', '1d', { limit: 5 });
+    expect(daily.map(c => c.openTime)).toEqual([4, 3, 2, 1, 0].map(d => utc(0, 0, 0, 9 - d)));
+    expect(daily.at(-1)).toMatchObject({ open: '1.1', high: '1.13', low: '1.09', close: '1.13', isClosed: false });
+  });
+
+  test('no bar for today when the latest quote is from before today (weekend)', async () => {
+    const { http } = fakeHttp({ quote: { time: NOW - 2 * DAY, open: 1, high: 1, low: 1, close: 1 } });
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    const daily = await provider.fetchCandles('EURUSD', '1d', { limit: 3 });
+    expect(daily.at(-1)!.openTime).toBe(utc(0, 0, 0, 8));
+  });
+
+  test('tickers use the streamed bid, else the delayed quote, with one stats request', async () => {
+    const { calls, http } = fakeHttp();
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    provider.live = { prices: () => new Map([['EURUSD', { bid: 1.111, ask: 1.1112, time: NOW }]]), minuteBars: () => [] };
+    const tickers = await provider.fetchTickers(['EURUSD', 'GBPUSD', 'NOPE']);
+    expect(tickers.map(t => [t.symbol, t.lastPrice, t.priceChangePercent])).toEqual([['EURUSD', '1.111', '1'], ['GBPUSD', '1.115', '1.364']]);
+    await provider.fetchTickers(['EURUSD', 'GBPUSD']);
+    expect(calls.filter(c => c.startsWith('quotes'))).toEqual(['quotes:EURUSD,GBPUSD']);
+  });
+});
+
+class FakeSocket implements EodhdSocket {
+  sent: unknown[] = [];
+  closed = false;
+  onopen: (() => void) | null = null;
+  onclose: ((event?: { code?: number; reason?: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  constructor(readonly url: string) {}
+  send(data: string) { this.sent.push(JSON.parse(data)); }
+  close() { this.closed = true; }
+  receive(msg: unknown) { this.onmessage?.({ data: JSON.stringify(msg) }); }
+}
+
+function feedHarness() {
+  let now = NOW;
+  const sockets: FakeSocket[] = [];
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let nextId = 1;
+  const events: FeedEvent[] = [];
+  const statuses: FeedStatus[] = [];
+  const logs: string[] = [];
+  const feed = new EodhdLiveFeed({
+    apiKey: 'eod-secret',
+    createSocket: url => { const s = new FakeSocket(url); sockets.push(s); return s; },
+    now: () => now,
+    setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimer: id => { timers.delete(id as number); },
+    log: m => logs.push(m),
+  });
+  feed.onEvent(e => events.push(e));
+  feed.onStatus(s => statuses.push(s));
+  const advance = (ms: number) => {
+    const target = now + ms;
+    for (;;) {
+      const due = [...timers.entries()].filter(([, t]) => t.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]);
+      now = due[1].at;
+      due[1].fn();
+    }
+    now = target;
+  };
+  const tick = (symbol: string, bid: number, at = now) => sockets.at(-1)!.receive({ s: symbol, a: bid + 0.0001, b: bid, dc: '0.1', dd: '0.001', ppms: true, t: at });
+  return { feed, sockets, events, statuses, logs, advance, tick, setNow: (t: number) => { now = t; } };
+}
+
+const ticker = (symbol: string): Topic => ({ exchange: 'FOREX', symbol, kind: 'ticker' }) as Topic;
+const candles = (symbol: string, timeframe = '1m'): Topic => ({ exchange: 'FOREX', symbol, kind: 'candles', timeframe }) as Topic;
+
+describe('live feed', () => {
+  test('connects with the key, subscribes every pair once authorised and goes live', () => {
+    const h = feedHarness();
+    expect(h.sockets).toHaveLength(0);
+    h.feed.setTopics([ticker('EURUSD')]);
+    expect(h.sockets).toHaveLength(1);
+    expect(new URL(h.sockets[0]!.url).searchParams.get('api_token')).toBe('eod-secret');
+    h.sockets[0]!.receive({ status_code: 200, message: 'Authorized' });
+    expect(h.sockets[0]!.sent).toEqual([{ action: 'subscribe', symbols: EODHD_LISTINGS.map(l => l.symbol).join(',') }]);
+    expect(h.statuses).toEqual(['connecting', 'live']);
+  });
+
+  test('coalesces bursts of prices into one ticker and one candle per flush', () => {
+    const h = feedHarness();
+    h.feed.setTopics([ticker('EURUSD'), candles('EURUSD')]);
+    h.sockets[0]!.receive({ status_code: 200, message: 'Authorized' });
+    h.tick('EURUSD', 1.1);
+    h.tick('EURUSD', 1.12);
+    h.tick('EURUSD', 1.09);
+    h.tick('EURUSD', 1.105);
+    h.tick('GBPUSD', 1.3); // not wanted: recorded, not emitted
+    expect(h.events).toHaveLength(0);
+    h.advance(250);
+    expect(h.events.map(e => e.type)).toEqual(['ticker', 'candle']);
+    const candle = h.events.find(e => e.type === 'candle') as Extract<FeedEvent, { type: 'candle' }>;
+    expect(candle.candle).toMatchObject({ open: '1.1', high: '1.12', low: '1.09', close: '1.105', openTime: utc(10, 30) });
+    expect(h.feed.prices(['GBPUSD']).get('GBPUSD')?.bid).toBe(1.3);
+  });
+
+  test('records one-minute bars for every pair, even ones nobody is watching', () => {
+    const h = feedHarness();
+    h.feed.prices(['EURUSD']);
+    h.sockets[0]!.receive({ status_code: 200 });
+    h.tick('GBPUSD', 1.3, utc(10, 30, 5));
+    h.tick('GBPUSD', 1.31, utc(10, 30, 40));
+    h.tick('GBPUSD', 1.29, utc(10, 31, 2));
+    expect(h.feed.minuteBars('GBPUSD', 0, Infinity)).toEqual([
+      { time: utc(10, 30), open: 1.3, high: 1.31, low: 1.3, close: 1.31 },
+      { time: utc(10, 31), open: 1.29, high: 1.29, low: 1.29, close: 1.29 },
+    ]);
+    expect(h.feed.minuteBars('GBPUSD', utc(10, 31), Infinity)).toHaveLength(1);
+  });
+
+  test('a refused key waits five minutes before trying again', () => {
+    const h = feedHarness();
+    h.feed.setTopics([ticker('EURUSD')]);
+    h.sockets[0]!.receive({ status: 403, message: 'Server error' });
+    expect(h.logs.at(-1)).toContain('EODHD_API_KEY');
+    expect(h.sockets[0]!.closed).toBe(true);
+    h.advance(4 * MIN);
+    expect(h.sockets).toHaveLength(1);
+    h.advance(MIN + 1);
+    expect(h.sockets).toHaveLength(2);
+  });
+
+  test('reconnects with backoff after a close, and when the stream goes silent while the market is open', () => {
+    const h = feedHarness();
+    h.feed.setTopics([ticker('EURUSD')]);
+    h.sockets[0]!.receive({ status_code: 200 });
+    h.sockets[0]!.onclose?.({ code: 1006 });
+    expect(h.feed.status).toBe('reconnecting');
+    h.advance(2_000);
+    expect(h.sockets).toHaveLength(2);
+    h.sockets[1]!.receive({ status_code: 200 });
+    h.advance(4 * MIN);
+    expect(h.sockets.length).toBeGreaterThanOrEqual(3);
+    expect(h.logs.some(l => l.includes('reconnecting'))).toBe(true);
+  });
+
+  test('stays connected through a quiet weekend', () => {
+    const h = feedHarness();
+    h.setNow(utc(12, 0, 0, 12)); // Saturday
+    h.feed.setTopics([ticker('EURUSD')]);
+    h.sockets[0]!.receive({ status_code: 200 });
+    h.advance(30 * MIN);
+    expect(h.sockets).toHaveLength(1);
+  });
+
+  test('stop closes the socket and stays down', () => {
+    const h = feedHarness();
+    h.feed.setTopics([ticker('EURUSD')]);
+    h.feed.stop();
+    expect(h.sockets[0]!.closed).toBe(true);
+    h.feed.setTopics([ticker('EURUSD')]);
+    h.advance(10 * MIN);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.feed.status).toBe('idle');
+  });
+});

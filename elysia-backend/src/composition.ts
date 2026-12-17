@@ -11,7 +11,7 @@ import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testi
 import { createBacktestingModule } from './modules/backtesting';
 import { verifySandboxIsolation } from './modules/backtesting/workers/backtest.worker-manager';
 import { ConsoleSmsSender, createIdentityModule, type SmsSender } from './modules/identity';
-import { binanceAdapters, createMarketModule, dhanAdapters, fastForexAdapters, tradingViewAdapters, trueDataAdapters } from './modules/market';
+import { binanceAdapters, createMarketModule, dhanAdapters, eodhdAdapters, fastForexAdapters, tradingViewAdapters, trueDataAdapters } from './modules/market';
 import { createCommunityModule, marketInstrumentResolver } from './modules/community';
 import { createCalendarModule } from './modules/calendar';
 import { betterAuthAccount, createTerminalModule } from './modules/terminal';
@@ -28,6 +28,15 @@ function smsSender(provider: string): SmsSender {
   throw new Error(`Unknown SMS_PROVIDER "${provider}"`);
 }
 
+const forexSourceConfigured = Boolean(config.market.eodhd || config.market.fastForex || config.market.dhan);
+
+function forexAdapters() {
+  if (config.market.eodhd) return [eodhdAdapters(config.market.eodhd)];
+  if (config.market.fastForex) return [fastForexAdapters(config.market.fastForex)];
+  if (config.market.dhan) return [dhanAdapters(config.market.dhan)];
+  return [];
+}
+
 export function composeModules() {
   const identity = createIdentityModule({
     db,
@@ -42,15 +51,14 @@ export function composeModules() {
     requireActiveUser: identity.requireActiveUser,
     exchanges: [
       binanceAdapters(),
-      // FOREX: FastForex (spot) when its key is set, else Dhan (currency futures), else the gateway.
-      ...(config.market.fastForex ? [fastForexAdapters(config.market.fastForex)] : []),
-      ...(config.market.dhan && !config.market.fastForex ? [dhanAdapters(config.market.dhan)] : []),
+      // FOREX: the first configured of EODHD (spot), FastForex (spot), Dhan (currency futures), else the gateway.
+      ...forexAdapters(),
       ...(config.market.trueData ? [trueDataAdapters(config.market.trueData)] : []),
-      // The gateway serves only what the richer sources don't: NSE without TrueData, forex without FastForex or Dhan.
+      // The gateway serves only what the richer sources don't: NSE without TrueData, forex without EODHD, FastForex or Dhan.
       ...(config.market.tradingView
         ? tradingViewAdapters(config.market.tradingView, [
           ...(config.market.trueData ? [] : ['NSE']),
-          ...(config.market.fastForex || config.market.dhan ? [] : ['FOREX']),
+          ...(forexSourceConfigured ? [] : ['FOREX']),
         ])
         : []),
     ],

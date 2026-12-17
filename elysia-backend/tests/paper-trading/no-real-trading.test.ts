@@ -29,12 +29,18 @@ test('the paper-trading module makes no network calls of its own', () => {
   expect(hits).toEqual([]);
 });
 
-test('market data only uses known market-data hosts (Binance public data, Dhan Data APIs, the TradingView gateway, TrueData, FastForex)', () => {
+test('market data only uses known market-data hosts (Binance public data, Dhan Data APIs, the TradingView gateway, TrueData, FastForex, EODHD)', () => {
   const hosts = new Set(market.flatMap(f => [...readFileSync(f, 'utf8').matchAll(/(?:https|wss):\/\/([a-z0-9.-]+)/gi)].map(m => m[1]!.toLowerCase())));
   expect([...hosts].sort()).toEqual([
     'api-feed.dhan.co', 'api.dhan.co', 'api.fastforex.io', 'api.tradingviewapi.com', 'auth.truedata.in', 'data-api.binance.vision', 'data-stream.binance.vision',
-    'fastforex.wsdx.io', 'history.truedata.in', 'push.truedata.in',
+    'eodhd.com', 'fastforex.wsdx.io', 'history.truedata.in', 'push.truedata.in', 'ws.eodhistoricaldata.com',
   ]);
+});
+
+test('EODHD is only called for intraday and daily bars and delayed quotes (plus its live stream)', () => {
+  const eodhd = market.filter(f => f.includes('/eodhd/'));
+  const paths = new Set(eodhd.flatMap(f => [...readFileSync(f, 'utf8').matchAll(/get<[\s\S]*?>\(\s*`\/([a-z-]+)\//g)].map(m => m[1]!)));
+  expect([...paths].sort()).toEqual(['eod', 'intraday', 'real-time']);
 });
 
 test('FastForex is only called for quotes, OHLC history and usage', () => {
