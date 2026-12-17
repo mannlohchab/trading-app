@@ -457,7 +457,7 @@ export function Composer({
 
   if (!hero) return box;
   return (
-    <BorderBeam size="md" colorVariant="colorful" theme={theme} className="w-full">
+    <BorderBeam size="md" colorVariant="sunset" theme={theme} className="w-full">
       {box}
     </BorderBeam>
   );

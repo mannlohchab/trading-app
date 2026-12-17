@@ -23,7 +23,7 @@ export function AuroraOrb({ className = "size-6" }: { className?: string }) {
       style={{
         background:
           "radial-gradient(circle at 30% 30%, #ffffff 0%, transparent 22%), conic-gradient(from 200deg, var(--color-aurora-green), var(--color-aurora-teal), var(--color-aurora-blue), var(--color-aurora-violet), var(--color-aurora-pink), var(--color-aurora-green))",
-        boxShadow: "0 0 18px rgb(52 245 164 / 0.25), 0 0 32px rgb(139 92 246 / 0.2)",
+        boxShadow: "0 0 18px rgb(255 196 107 / 0.25), 0 0 32px rgb(232 54 79 / 0.2)",
       }}
     />
   );

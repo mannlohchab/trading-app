@@ -522,7 +522,7 @@ function ChartCard({
       <div className="flex flex-wrap items-center gap-2 px-3.5 pb-3 pt-2.5">
         {applied && (
           <span className="mr-auto inline-flex items-center gap-1.5 text-micro text-ex-muted">
-            <span aria-hidden className="size-1.5 rounded-full bg-[#34f5a4] shadow-[0_0_8px_#34f5a4]" />
+            <span aria-hidden className="size-1.5 rounded-full bg-[#ffc46b] shadow-[0_0_8px_#ffc46b]" />
             Applied to your chart
           </span>
         )}

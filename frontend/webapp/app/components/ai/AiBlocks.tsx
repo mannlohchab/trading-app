@@ -52,7 +52,7 @@ function ChartCommandCard({ data, actions }: { data: ChartCommandData; actions: 
   return (
     <div className="aurora-ring rounded-xl bg-ex-panel-2/70 px-3 py-2.5">
       <div className="flex items-center gap-2">
-        <span aria-hidden className="size-1.5 rounded-full bg-[#34f5a4] shadow-[0_0_8px_#34f5a4]" />
+        <span aria-hidden className="size-1.5 rounded-full bg-[#ffc46b] shadow-[0_0_8px_#ffc46b]" />
         <span className="text-label font-medium text-ex-text">
           Applied to {data.symbol}
           {data.timeframe ? ` · ${data.timeframe}` : ""}

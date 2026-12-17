@@ -224,7 +224,7 @@ function Account({ collapsed }: { collapsed: boolean }) {
         onClick={() => setOpen((o) => !o)}
         className={`press press--soft group flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left hover:bg-fg/[0.05] ${collapsed ? "justify-center" : ""}`}
       >
-        <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-ex-raised to-ex-panel-2 text-label font-semibold text-ex-text ring-1 ring-fg/10 transition-shadow duration-300 group-hover:shadow-[0_0_0_2px_rgba(34,211,238,0.35),0_0_16px_rgba(139,92,246,0.35)]">
+        <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-ex-raised to-ex-panel-2 text-label font-semibold text-ex-text ring-1 ring-fg/10 transition-shadow duration-300 group-hover:shadow-[0_0_0_2px_rgba(255,138,61,0.35),0_0_16px_rgba(232,54,79,0.35)]">
           {name.slice(0, 1).toUpperCase()}
         </span>
         {!collapsed && (

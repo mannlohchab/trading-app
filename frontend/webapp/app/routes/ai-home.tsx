@@ -33,25 +33,25 @@ const SUGGESTIONS: { title: string; prompt: string; icon: ReactNode; tint: strin
     title: "Chart EUR/USD",
     prompt: "Open EURUSD on the 1h chart, add Bollinger Bands and RSI, and mark support and resistance.",
     icon: glyph(<path d="M4 19h16M7 15l3.5-4 3 2.5L18 8M18 8h-3.5M18 8v3.5" />),
-    tint: "text-[#34f5a4] bg-[#34f5a4]/10 light:text-[#047857] light:bg-[#10b981]/12",
+    tint: "text-[#ffc46b] bg-[#ffc46b]/10 light:text-[#b45309] light:bg-[#f59e0b]/12",
   },
   {
     title: "Learn a concept",
     prompt: "Explain how a pip is calculated, citing the forex library.",
     icon: glyph(<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v13a1.5 1.5 0 0 0-1.5-1.5h-5A1.5 1.5 0 0 1 4 16V5.5ZM20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v13a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 0 20 16V5.5Z" />),
-    tint: "text-[#22d3ee] bg-[#22d3ee]/10 light:text-[#0e7490] light:bg-[#06b6d4]/12",
+    tint: "text-[#ff8a3d] bg-[#ff8a3d]/10 light:text-[#c2410c] light:bg-[#f97316]/12",
   },
   {
     title: "Read the trend",
     prompt: "Analyze BTCUSDT on the 4h chart and draw the trendline you see.",
     icon: glyph(<path d="M4 18 20 6M6 9v4M10 7v6M14 11v5M18 13v3" />),
-    tint: "text-[#8b9cff] bg-[#3b82f6]/10 light:text-[#1d4ed8] light:bg-[#3b82f6]/12",
+    tint: "text-[#ff7a5c] bg-[#ff5e3a]/10 light:text-[#b91c1c] light:bg-[#ef4444]/12",
   },
   {
     title: "What's moving",
     prompt: "Which markets are moving most today, and why might that be?",
     icon: glyph(<path d="M13 3 5 13.5h6L10 21l9-11h-6l1-7Z" />),
-    tint: "text-[#e879f9] bg-[#e879f9]/10 light:text-[#a21caf] light:bg-[#d946ef]/12",
+    tint: "text-[#ff6b9a] bg-[#ff3d7f]/10 light:text-[#be123c] light:bg-[#f43f5e]/12",
   },
 ];
 
