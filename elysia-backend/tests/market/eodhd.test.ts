@@ -348,6 +348,27 @@ describe('live feed', () => {
     expect(saved).toEqual([{ symbol: 'GBPUSD', time: utc(10, 30), close: 1.31 }]);
   });
 
+  test('writes closed minutes through the real minute store', async () => {
+    const rows: { openTime: number; close: string }[] = [];
+    const minuteStore = new EodhdMinuteStore({
+      candles: {
+        async saveClosed(_id: string, _timeframe: string, candles: Candle[]) { rows.push(...candles); },
+        async range() { return []; },
+      } as unknown as CandleRepository,
+      instruments: { async findActive() { return new Map([['GBPUSD', { id: 'sym-gbp' }]]); } } as unknown as InstrumentRepository,
+      listings: EODHD_LISTINGS.filter(l => l.symbol === 'GBPUSD'),
+    });
+    const h = feedHarness({ minuteLog: minuteStore });
+    h.feed.prices(['GBPUSD']);
+    h.sockets[0]!.receive({ status_code: 200 });
+    h.tick('GBPUSD', 1.3, utc(10, 30, 5));
+    h.tick('GBPUSD', 1.29, utc(10, 31, 2));
+    h.tick('GBPUSD', 1.28, utc(10, 32, 2));
+    for (let i = 0; i < 20 && rows.length < 2; i++) await Bun.sleep(1);
+    expect(h.logs.filter(m => m.includes('failed'))).toEqual([]);
+    expect(rows.map(r => [r.openTime, r.close])).toEqual([[utc(10, 30), '1.3'], [utc(10, 31), '1.29']]);
+  });
+
   test('reloads stored minutes and keeps a live bar ahead of the copy that was stored', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });

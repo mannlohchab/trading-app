@@ -293,9 +293,10 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
 
   /** Writes one finished minute. Failures stay in the log's own retry; this only reports them. */
   private closedMinute(symbol: string, bar: EodhdBar) {
-    const save = this.minuteLog?.save;
-    if (!save) return;
-    void Promise.resolve(save(symbol, { ...bar })).catch(error => this.options.log?.(`Saving the ${symbol} minute at ${bar.time} failed`, error));
+    // Called on the log itself: a detached `save` loses `this`, and EodhdMinuteStore needs it.
+    const log = this.minuteLog;
+    if (!log) return;
+    void Promise.resolve(log.save(symbol, { ...bar })).catch(error => this.options.log?.(`Saving the ${symbol} minute at ${bar.time} failed`, error));
   }
 
   /** Loads stored minutes once. A failed attempt is tried again from the watchdog. */
