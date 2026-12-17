@@ -225,8 +225,8 @@ type AiChatActions = {
   stop: () => void;
   /** Starts a new chat on the current page; the previous one stays in its history. */
   newChat: () => void;
-  /** Opens a chat from history on the current page. */
-  openConversation: (id: string) => void;
+  /** Opens a chat from history on the current page, or on `page` when the caller is going there. */
+  openConversation: (id: string, page?: AppPage) => void;
   /** A conversation was deleted (from the history list). */
   forget: (id: string) => void;
   actionsFor: (messageId: string) => BlockActions;
@@ -604,8 +604,8 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
   }, [abortIfHidden, setChat]);
 
   const openConversation = useCallback(
-    (id: string) => {
-      const here = chatPageOf(pathRef.current);
+    (id: string, page?: AppPage) => {
+      const here = page ?? chatPageOf(pathRef.current);
       const current = chatsRef.current[here];
       if (current === id) return;
       abortIfHidden(current, here);

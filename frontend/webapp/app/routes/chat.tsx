@@ -7,7 +7,7 @@ export default function ChatRedirect() {
   const { id } = useParams();
   const { openConversation } = useAiActions();
   useEffect(() => {
-    if (id) openConversation(id);
+    if (id) openConversation(id, "home");
   }, [id, openConversation]);
   return <Navigate to="/home" replace />;
 }

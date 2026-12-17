@@ -213,6 +213,17 @@ export async function listConversations(page: AppPage): Promise<Conversation[]> 
   return conversations;
 }
 
+/** Every chat, newest first, a page at a time (`before` = the last one's updatedAt). */
+export async function listAllConversations(options: { before?: string; limit?: number } = {}): Promise<{ conversations: Conversation[]; nextBefore: string | null }> {
+  const params = new URLSearchParams({ limit: String(options.limit ?? 40) });
+  if (options.before) params.set("before", options.before);
+  return apiFetch(`/api/v1/ai/conversations?${params}`);
+}
+
+export function renameConversation(id: string, title: string): Promise<Conversation> {
+  return apiFetch<Conversation>(`/api/v1/ai/conversations/${encodeURIComponent(id)}`, { method: "PATCH", body: { title } });
+}
+
 export function createConversation(page: AppPage): Promise<Conversation> {
   return apiFetch<Conversation>("/api/v1/ai/conversations", { method: "POST", body: { page } });
 }
