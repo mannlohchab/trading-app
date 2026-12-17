@@ -1,78 +1,501 @@
-// The Chart page: our own charting terminal (public/terminal, served at /terminal/) inside the app
-// shell, so the sidebar stays beside it. The pair picked elsewhere in the app (Market, Portfolio,
-// News, the AI) opens in the terminal, and a pair picked in the terminal becomes the app's pair.
-// The team's React chart this replaced is in git history (routes/chart.tsx before this change).
-import { useEffect, useRef, useState } from "react";
+// The Chart page: our charting terminal (public/terminal, in a frame at /terminal/?embed=1) with the
+// panels around it: the order ticket, the docked TradingGurukul AI, the tool dock (watchlist, order
+// book, alerts, flow radar, objects, journal, and the terminal's own details, calendar, news,
+// screener and script editor), the paper-trading blotter, active tracking and the AI button over the
+// chart. The terminal and the app share the pair, timeframe and theme (app/lib/terminal-bridge).
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Route } from "./+types/chart";
-import { exchangeOf, registerExchange } from "../lib/api/market";
-import { useTradingStore } from "../lib/trading-store";
+import { AiPanel } from "../components/ai/AiPanel";
+import { TrackingEngine, TrackingToggle } from "../components/chart/ActiveTracking";
+import { ChartAiBubble } from "../components/shell/AiBubble";
+import { BottomPanel } from "../components/BottomPanel";
+import { OrderForm } from "../components/OrderForm";
+import { AlertsPanel } from "../components/panels/AlertsPanel";
+import { FlowRadarPanel } from "../components/panels/FlowRadarPanel";
+import { JournalPanel } from "../components/panels/JournalPanel";
+import { ObjectsPanel } from "../components/panels/ObjectsPanel";
+import { OrderBookPanel } from "../components/panels/OrderBookPanel";
+import { WatchlistPanel } from "../components/panels/WatchlistPanel";
+import { RightDock, isTerminalBottomTool, type TerminalTool } from "../components/RightDock";
+import { ShortcutsDialog } from "../components/ShortcutsDialog";
+import { Splitter } from "../components/ui/Splitter";
+import { useToast } from "../components/ui/Toast";
+import { useAlertEngine } from "../lib/alerts";
+import { formatPrice, formatQty } from "../lib/format";
+import {
+  BOTH_PANELS_MIN_WIDTH,
+  DEFAULT_LAYOUT,
+  LIMITS,
+  toggleDockTool,
+  toggleSidePanel,
+  useTerminalLayout,
+  type DockTool,
+  type SidePanel,
+} from "../lib/layout";
+import { EXCHANGE, exchangeOf, registerExchange } from "../lib/api/market";
+import { pushNotification } from "../lib/notifications";
+import { useShortcuts, type Shortcut } from "../lib/shortcuts";
+import { attachTerminal, currentTerminal, useTerminal, withTerminal, type TerminalApp, type TerminalCell, type TerminalPanels } from "../lib/terminal-bridge/bridge";
+import { fromTerminalExchange, fromTerminalTf, toTerminalKey, toTerminalTf } from "../lib/terminal-bridge/convert";
+import { currentTheme, onThemeChange, setPreference } from "../lib/theme";
+import { useQuote, useTradingStore } from "../lib/trading-store";
+import type { Interval, Side } from "../lib/types";
 
 export function meta({}: Route.MetaArgs) {
   return [
     { title: "Chart — TradingGurukul" },
-    { name: "description", content: "Charting terminal with live forex, crypto and NSE prices" },
+    { name: "description", content: "Charting terminal with live forex, crypto and NSE prices, paper trading and TradingGurukul AI" },
   ];
 }
 
-/** The terminal names exchanges a little differently: our FOREX is its FX. */
-const toTerminalKey = (symbol: string) => {
-  const exchange = exchangeOf(symbol);
-  return `${exchange === "FOREX" ? "FX" : exchange}:${symbol}`;
-};
-const fromTerminalExchange = (exch: string) => (exch.toUpperCase() === "FX" ? "FOREX" : exch.toUpperCase());
-
-/** The parts of the terminal (window.terminal inside the frame) this page uses. */
-type TerminalCell = { ins?: { exch?: string; symbol?: string } };
-type TerminalApp = {
-  activeCell?: TerminalCell;
-  openSymbol: (key: string) => void;
-  on: (event: "symbol", handler: (cell: TerminalCell) => void) => void;
-};
-
 export default function ChartPage() {
-  const { symbol, setSymbol } = useTradingStore();
-  const frame = useRef<HTMLIFrameElement>(null);
-  // The pair the terminal shows (as far as this page knows), so neither side echoes the other's change.
-  const shown = useRef(symbol);
-  // The first pair goes in the address; later ones are switched in place, without reloading the terminal.
-  const [src] = useState(() => `/terminal/?symbol=${encodeURIComponent(toTerminalKey(symbol))}`);
-  const terminal = useRef<TerminalApp | null>(null);
+  return <Terminal />;
+}
 
-  // The terminal boots asynchronously inside the frame: wait for it, then follow its pair.
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const attach = () => {
-      if (stopped) return;
-      const t = (frame.current?.contentWindow as (Window & { terminal?: TerminalApp }) | null)?.terminal;
-      if (!t?.activeCell) {
-        timer = setTimeout(attach, 300);
+function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia(query);
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => true,
+  );
+}
+
+function useWindowHeight(): number {
+  return useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("resize", onChange);
+      return () => window.removeEventListener("resize", onChange);
+    },
+    () => window.innerHeight,
+    () => 900,
+  );
+}
+
+const NO_PANELS: TerminalPanels = { right: null, bottom: null };
+
+function Terminal() {
+  const [layout, setLayout] = useTerminalLayout();
+  const { setOrderSideFocus } = useTradingStore();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [termPanels, setTermPanels] = useState<TerminalPanels>(NO_PANELS);
+  /** Both side panels fit next to the chart. */
+  const wide = useMediaQuery(`(min-width: ${BOTH_PANELS_MIN_WIDTH}px)`);
+  const blotterMax = Math.max(LIMITS.blotterHeight[0], Math.min(LIMITS.blotterHeight[1], Math.round(useWindowHeight() * 0.6)));
+
+  const setPanel = (panel: SidePanel, open: boolean) => setLayout((l) => toggleSidePanel(l, panel, open, wide));
+  /** The page's tool panel and the terminal's right panel share the space beside the chart: one at a time. */
+  const setTool = (tool: DockTool) => {
+    setLayout((l) => toggleDockTool(l, tool, wide));
+    const t = currentTerminal();
+    if (t?.rightOpen) void t.openRight(null);
+  };
+  const openTool = (tool: DockTool) => {
+    if (layout.dockTool !== tool) setTool(tool);
+  };
+  const openTicket = (side: Side) => {
+    setOrderSideFocus(side);
+    setPanel("order", true);
+  };
+  const onTerminalTool = (tool: TerminalTool) =>
+    withTerminal((t) => {
+      if (isTerminalBottomTool(tool)) {
+        void t.openBottom(termPanels.bottom === tool ? null : tool);
         return;
       }
-      terminal.current = t;
-      t.on("symbol", (cell) => {
-        if (cell !== t.activeCell || !cell.ins?.symbol) return;
-        const next = cell.ins.symbol;
-        if (cell.ins.exch) registerExchange(next, fromTerminalExchange(cell.ins.exch));
-        if (next === shown.current) return;
-        shown.current = next;
-        setSymbol(next);
-      });
-    };
-    attach();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      terminal.current = null;
-    };
-  }, [setSymbol]);
+      const open = t.rightOpen !== tool;
+      void t.openRight(open ? tool : null);
+      if (open) setLayout({ dockTool: null });
+    });
 
-  // A pair chosen in the app while the Chart is open (the AI, a link): show it in the terminal.
+  /** The terminal asked for one of the page's panels (its Trade button, a chart menu, its panel list). */
+  const hostPanel = useRef<(id: string) => void>(() => {});
+  hostPanel.current = (id: string) => {
+    if (id === "trade") setPanel("order", true);
+    else if (id === "ai") setPanel("ai", true);
+    else if (id === "watchlist" || id === "alerts" || id === "objects") openTool(id);
+    else if (id === "depth") openTool("book");
+    else if (id === "paper") setLayout({ blotterOpen: true });
+  };
+
+  // Narrowing the window with both panels open keeps the one opened last (the trade ticket).
   useEffect(() => {
-    if (symbol === shown.current) return;
-    shown.current = symbol;
-    terminal.current?.openSymbol(toTerminalKey(symbol));
+    if (!wide && layout.aiOpen && layout.orderOpen) setLayout({ aiOpen: false });
+  }, [wide, layout.aiOpen, layout.orderOpen, setLayout]);
+
+  const panelShortcuts = useMemo<Shortcut[]>(
+    () => [
+      { id: "help", keys: "?", description: "Show keyboard shortcuts", group: "General", run: () => setShortcutsOpen(true) },
+      { id: "panel.trade", keys: "Shift+T", description: "Trade panel", group: "Panels", run: () => setPanel("order", !layout.orderOpen) },
+      { id: "panel.buy", keys: "Shift+B", description: "Buy ticket", group: "Panels", run: () => openTicket("buy") },
+      { id: "panel.sell", keys: "Shift+S", description: "Sell ticket", group: "Panels", run: () => openTicket("sell") },
+      { id: "panel.ai", keys: "Shift+A", description: "AI assistant", group: "Panels", run: () => setPanel("ai", !layout.aiOpen) },
+      { id: "panel.watchlist", keys: "Shift+W", description: "Watchlist", group: "Panels", run: () => setTool("watchlist") },
+      { id: "panel.book", keys: "Shift+D", description: "Order book & time and sales", group: "Panels", run: () => setTool("book") },
+      { id: "panel.alerts", keys: "Shift+L", description: "Price alerts", group: "Panels", run: () => setTool("alerts") },
+      { id: "panel.flow", keys: "Shift+R", description: "Flow radar", group: "Panels", run: () => setTool("flow") },
+      { id: "panel.objects", keys: "Shift+O", description: "Objects & data window", group: "Panels", run: () => setTool("objects") },
+      { id: "panel.journal", keys: "Shift+J", description: "Trade journal", group: "Panels", run: () => setTool("journal") },
+      {
+        id: "panel.blotter",
+        keys: "Shift+P",
+        description: "Paper trading blotter",
+        group: "Panels",
+        run: () => setLayout((l) => ({ ...l, blotterOpen: !l.blotterOpen })),
+      },
+    ],
+    // setPanel/setTool/openTicket only close over `wide` and stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [layout.orderOpen, layout.aiOpen, wide],
+  );
+  useShortcuts(panelShortcuts);
+
+  const side = (
+    <>
+      {layout.aiOpen && (
+        <SidePanelFrame
+          label="Resize AI assistant"
+          width={layout.aiWidth}
+          limits={LIMITS.aiWidth}
+          defaultWidth={DEFAULT_LAYOUT.aiWidth}
+          onWidth={(aiWidth) => setLayout({ aiWidth })}
+        >
+          <AiPanel onClose={() => setPanel("ai", false)} />
+        </SidePanelFrame>
+      )}
+      {layout.orderOpen && (
+        <SidePanelFrame
+          label="Resize trade panel"
+          width={layout.orderWidth}
+          limits={LIMITS.orderWidth}
+          defaultWidth={DEFAULT_LAYOUT.orderWidth}
+          onWidth={(orderWidth) => setLayout({ orderWidth })}
+        >
+          <OrderForm onClose={() => setPanel("order", false)} />
+        </SidePanelFrame>
+      )}
+      {layout.dockTool && layout.dockTool !== "community" && (
+        <SidePanelFrame
+          label="Resize tool panel"
+          width={layout.dockWidth}
+          limits={LIMITS.dockWidth}
+          defaultWidth={DEFAULT_LAYOUT.dockWidth}
+          onWidth={(dockWidth) => setLayout({ dockWidth })}
+        >
+          {layout.dockTool === "watchlist" && <WatchlistPanel onClose={() => setTool("watchlist")} />}
+          {layout.dockTool === "book" && <OrderBookPanel onClose={() => setTool("book")} />}
+          {layout.dockTool === "alerts" && <AlertsPanel onClose={() => setTool("alerts")} />}
+          {layout.dockTool === "flow" && <FlowRadarPanel onClose={() => setTool("flow")} />}
+          {layout.dockTool === "objects" && <ObjectsPanel onClose={() => setTool("objects")} />}
+          {layout.dockTool === "journal" && <JournalPanel onClose={() => setTool("journal")} />}
+        </SidePanelFrame>
+      )}
+      <RightDock
+        orderOpen={layout.orderOpen}
+        onToggleOrder={() => setPanel("order", !layout.orderOpen)}
+        aiOpen={layout.aiOpen}
+        onToggleAi={() => setPanel("ai", !layout.aiOpen)}
+        blotterOpen={layout.blotterOpen}
+        onToggleBlotter={() => setLayout((l) => ({ ...l, blotterOpen: !l.blotterOpen }))}
+        dockTool={layout.dockTool}
+        onToggleTool={setTool}
+        onShowShortcuts={() => setShortcutsOpen(true)}
+        terminalPanels={termPanels}
+        onTerminalTool={onTerminalTool}
+      />
+    </>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-ex-bg">
+      <div className="flex min-h-0 flex-1">
+        <ChartFrame
+          aiDocked={layout.aiOpen}
+          onToggleAi={(open) => setPanel("ai", open)}
+          onHostPanel={(id) => hostPanel.current(id)}
+          onPanels={setTermPanels}
+        />
+        {side}
+      </div>
+      <div className="relative shrink-0">
+        {layout.blotterOpen && (
+          <Splitter
+            axis="y"
+            grow="up"
+            label="Resize paper trading panel"
+            value={Math.min(layout.blotterHeight, blotterMax)}
+            min={LIMITS.blotterHeight[0]}
+            max={blotterMax}
+            defaultValue={DEFAULT_LAYOUT.blotterHeight}
+            onChange={(blotterHeight) => setLayout({ blotterHeight })}
+            className="top-0"
+          />
+        )}
+        <BottomPanel
+          open={layout.blotterOpen}
+          onToggle={() => setLayout((l) => ({ ...l, blotterOpen: !l.blotterOpen }))}
+          height={Math.min(layout.blotterHeight, blotterMax)}
+          tab={layout.blotterTab}
+          onTabChange={(blotterTab) => setLayout({ blotterTab })}
+          thisPair={layout.blotterThisPair}
+          onThisPairChange={(blotterThisPair) => setLayout({ blotterThisPair })}
+        />
+      </div>
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <ConnectionWatcher />
+      <AlertEngine />
+      <TrackingEngine />
+      <FillNotifier />
+    </div>
+  );
+}
+
+/**
+ * Our terminal in a frame, kept in step with the app: the pair and timeframe (either side can change
+ * them), the theme, and the page's panels and shortcuts while the chart has the keyboard. The AI
+ * button and the tracking button sit over the chart area.
+ */
+function ChartFrame({
+  aiDocked,
+  onToggleAi,
+  onHostPanel,
+  onPanels,
+}: {
+  aiDocked: boolean;
+  onToggleAi: (open: boolean) => void;
+  onHostPanel: (id: string) => void;
+  onPanels: (panels: TerminalPanels) => void;
+}) {
+  const { symbol, setSymbol, interval, setInterval: setChartInterval } = useTradingStore();
+  const frame = useRef<HTMLIFrameElement>(null);
+  // The first pair goes in the address; later ones are switched in place, without reloading the terminal.
+  const [src] = useState(() => `/terminal/?embed=1&symbol=${encodeURIComponent(toTerminalKey(symbol, exchangeOf(symbol)))}`);
+  const t = useTerminal();
+  /** What the terminal's active chart shows, as far as this page knows: neither side echoes the other. */
+  const shown = useRef<{ symbol: string; interval: Interval | null }>({ symbol, interval: null });
+  /** The terminal's own timeframe ("2H", "15s"…), which the app may have no interval for. */
+  const [terminalTf, setTerminalTf] = useState<string | null>(null);
+  const area = useChartArea(t);
+  const handlers = useRef({ onHostPanel, onPanels });
+  handlers.current = { onHostPanel, onPanels };
+
+  useEffect(() => {
+    const el = frame.current;
+    return el ? attachTerminal(el) : undefined;
+  }, []);
+
+  // The terminal → the app.
+  useEffect(() => {
+    if (!t) return;
+    const follow = (cell: TerminalCell | null) => {
+      if (!cell || cell !== t.activeCell || !cell.ins?.symbol) return;
+      const next = cell.ins.symbol;
+      if (cell.ins.exch) registerExchange(next, fromTerminalExchange(cell.ins.exch));
+      setTerminalTf(cell.tf);
+      const iv = fromTerminalTf(cell.tf);
+      if (next !== shown.current.symbol) {
+        shown.current.symbol = next;
+        setSymbol(next);
+      }
+      if (iv && iv !== shown.current.interval) {
+        shown.current.interval = iv;
+        setChartInterval(iv);
+      }
+    };
+    follow(t.activeCell);
+    onPanels({ right: t.rightOpen ?? null, bottom: null });
+    if (t.theme !== currentTheme()) t.setTheme(currentTheme());
+    const win = t.activeCell?.el.ownerDocument.defaultView;
+    const offs = [
+      t.on("symbol", follow),
+      t.on("active", follow),
+      t.on("hostpanel", (id) => handlers.current.onHostPanel(id)),
+      t.on("panels", (p) => handlers.current.onPanels(p)),
+      // The page's shortcuts (Shift+T, ?…) while the chart has the keyboard.
+      t.on("hostkey", (k) => window.dispatchEvent(new KeyboardEvent("keydown", { ...k, bubbles: true, cancelable: true }))),
+      // A click on the chart closes the page's open menus.
+      t.on("hostpointer", () => document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))),
+      t.on("theme", (theme) => {
+        if (theme !== currentTheme()) setPreference(theme);
+      }),
+      onThemeChange((theme) => {
+        if (t.theme !== theme) t.setTheme(theme);
+      }),
+    ];
+    // Leaving the page (or reloading) saves the terminal's workspace, as closing its tab would.
+    const save = () => void t.saveNow();
+    win?.addEventListener("pagehide", save);
+    return () => {
+      offs.forEach((off) => off());
+      win?.removeEventListener("pagehide", save);
+      save();
+    };
+  }, [t, setSymbol, setChartInterval, onPanels]);
+
+  // The app → the terminal: a pair or interval chosen elsewhere (the watchlist, the blotter, the AI).
+  useEffect(() => {
+    if (!t?.activeCell) return;
+    const s = shown.current;
+    const symbolChanged = symbol !== s.symbol;
+    const intervalChanged = s.interval !== null && interval !== s.interval;
+    if (!symbolChanged && !intervalChanged) return;
+    s.symbol = symbol;
+    if (intervalChanged) s.interval = interval;
+    const tf = intervalChanged ? toTerminalTf(interval) : undefined;
+    if (symbolChanged) t.openSymbol(toTerminalKey(symbol, exchangeOf(symbol)), tf);
+    else if (tf) void t.setTf(t.activeCell, tf);
+  }, [t, symbol, interval]);
+
+  // Tracking watches the app's intervals; on a timeframe the app has no interval for, it waits.
+  const trackable = terminalTf === null || fromTerminalTf(terminalTf) !== null;
+
+  return (
+    <div className="relative min-w-0 flex-1">
+      <iframe ref={frame} src={src} title="Chart" className="block h-full w-full border-0 bg-ex-bg" />
+      {area && (
+        <div className="pointer-events-none absolute" style={{ left: area.left, top: area.top, width: area.width, height: area.height }}>
+          <ChartAiBubble docked={aiDocked} onToggle={onToggleAi}>
+            {trackable && <TrackingToggle />}
+          </ChartAiBubble>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Where the terminal's charts are inside the frame (below its toolbar, right of its drawing tools). */
+function useChartArea(t: TerminalApp | null) {
+  const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  useEffect(() => {
+    const doc = t?.activeCell?.el.ownerDocument;
+    const grid = doc?.getElementById("grid");
+    const win = doc?.defaultView as (Window & typeof globalThis) | null | undefined;
+    if (!doc || !grid || !win) {
+      setRect(null);
+      return;
+    }
+    const measure = () => {
+      const r = grid.getBoundingClientRect();
+      setRect((old) => (old && old.left === r.left && old.top === r.top && old.width === r.width && old.height === r.height ? old : { left: r.left, top: r.top, width: r.width, height: r.height }));
+    };
+    const ro = new win.ResizeObserver(measure);
+    ro.observe(grid);
+    ro.observe(doc.documentElement);
+    measure();
+    return () => ro.disconnect();
+  }, [t]);
+  return rect;
+}
+
+/** Runs the price-alert engine for the whole terminal (alerts fire with the panel closed). */
+function AlertEngine() {
+  useAlertEngine();
+  return null;
+}
+
+/** Pushes a notification for each fill that lands while the terminal is open. */
+function FillNotifier() {
+  const { fills, accountStatus } = useTradingStore();
+  const seen = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    if (accountStatus === "loading") return;
+    if (seen.current === null) {
+      // First settled load: existing fills are history, not news.
+      seen.current = new Set(fills.map((f) => f.id));
+      return;
+    }
+    for (const fill of fills) {
+      if (seen.current.has(fill.id)) continue;
+      seen.current.add(fill.id);
+      pushNotification({
+        kind: "fill",
+        title: `${fill.side === "buy" ? "Bought" : "Sold"} ${formatQty(fill.size)} ${fill.symbol}`,
+        body: `Filled at ${formatPrice(fill.price)} USDT`,
+      });
+    }
+  }, [fills, accountStatus]);
+
+  return null;
+}
+
+/** A side panel docked beside the chart, with a drag handle on its left edge. */
+function SidePanelFrame({
+  label,
+  width,
+  limits,
+  defaultWidth,
+  onWidth,
+  children,
+}: {
+  label: string;
+  width: number;
+  limits: readonly [number, number];
+  defaultWidth: number;
+  onWidth: (width: number) => void;
+  children: ReactNode;
+}) {
+  return (
+    <aside className="panel-lg relative flex shrink-0 flex-col border-l border-ex-border bg-ex-panel" style={{ width }}>
+      <Splitter
+        axis="x"
+        grow="left"
+        label={label}
+        value={width}
+        min={limits[0]}
+        max={limits[1]}
+        defaultValue={defaultWidth}
+        onChange={onWidth}
+        className="left-0"
+      />
+      {children}
+    </aside>
+  );
+}
+
+/** Tells the user when live prices stop (after a grace period) and when they come back. */
+function ConnectionWatcher() {
+  const { live } = useQuote();
+  const { symbol } = useTradingStore();
+  const { toast } = useToast();
+  const wasLive = useRef(false);
+  const warned = useRef(false);
+  // Only crypto ticks every second. A forex quote arrives about once a minute (and not at all at the
+  // weekend), so a quiet stretch there is normal, not a lost connection.
+  const streams = exchangeOf(symbol) === EXCHANGE;
+
+  // A new pair starts over: the last one having been live says nothing about this one.
+  useEffect(() => {
+    wasLive.current = false;
+    if (warned.current) toast({ id: "connection", tone: "info", title: "Prices refresh every few seconds", duration: 1 });
+    warned.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
 
-  return <iframe ref={frame} src={src} title="Chart" className="block h-full w-full border-0 bg-ex-bg" />;
+  useEffect(() => {
+    if (!streams) return;
+    if (live) {
+      if (warned.current) toast({ id: "connection", tone: "success", title: "Live prices restored" });
+      warned.current = false;
+      wasLive.current = true;
+      return;
+    }
+    if (!wasLive.current) return;
+    const t = window.setTimeout(() => {
+      warned.current = true;
+      toast({
+        id: "connection",
+        tone: "error",
+        title: "Live prices delayed",
+        description: "Reconnecting… Prices refresh every few seconds meanwhile.",
+        duration: 0,
+      });
+    }, 5000);
+    return () => window.clearTimeout(t);
+  }, [live, streams, toast]);
+
+  return null;
 }

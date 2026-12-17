@@ -22,6 +22,7 @@ import { Replay } from './replay.js';
 import { renderLeftBar, renderFavBarEl, setHidden } from './lefttoolbar.js';
 import { toolIcon } from '../drawings/icons.js';
 import { scrollArrows } from './scroll-arrows.js';
+import { EMBEDDED, HOST_PANELS, HIDDEN_BOTTOM, setupEmbed } from './embed.js';
 const FS_EXIT = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 const BRAND = { name: 'TradingGurukul' };
 // Images ship beside index.html (/img/…); resolve them against this module so they keep
@@ -43,6 +44,8 @@ class App extends Emitter {
     this.drawingStore = new DrawingStore([]);
     this.dialogs = makeDialogs(this);
     this.toast = toast; this.modal = modal;
+    this.drawingTools = TOOLS;   // for the web app's Objects panel (drawing names)
+    this.embedded = EMBEDDED;   // inside the web app's Chart page (app/embed.js)
     document.documentElement.dataset.theme = this.theme;
     this.applyBrand();
   }
@@ -69,6 +72,7 @@ class App extends Emitter {
     await this.loadPrefs();
     if (this.prefs.tz) setTimezone(this.prefs.tz);
     document.getElementById('app').classList.remove('hidden');
+    if (this.embedded) setupEmbed(this);
     this.buildShell();
     live.connect();
     live.on('status', () => this.renderStatus());
@@ -93,6 +97,8 @@ class App extends Emitter {
     if (ds.warning) toast(ds.warning, 'warn', 9000);
     window.addEventListener('beforeunload', () => this.saveNow());
     document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement); this.renderTop(); });
+    this.ready = true;   // the web app's Chart page attaches once this is set (app/lib/terminal-bridge)
+    this.emit('ready');
   }
 
   /** Links from the web app: ?session=<id> opens a backtesting session (&review=1: replay a finished one read-only),
@@ -185,10 +191,11 @@ class App extends Emitter {
       + `<div style="flex:1"></div><button class="lt" data-x="help" title="Help and shortcuts">${ICON.help}</button>`;
     el.onclick = e => { const b = e.target.closest('[data-p],[data-b],[data-x]'); if (!b) return; if (b.dataset.b) return this.openBottom(b.dataset.b); if (b.dataset.x === 'help') return menu(b, [{ label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.dialogs.shortcuts() }, { label: 'Guided tour', action: () => this.tour() }, { label: 'Command palette', key: 'Ctrl K', action: () => this.dialogs.palette() }], { right: false }); this.openRight(this.rightOpen === b.dataset.p ? null : b.dataset.p); };
     const bt = document.getElementById('bottom-tabs');
-    const bottom = PANELS.filter(p => p.area === 'bottom' && !p.admin);
+    const bottom = PANELS.filter(p => p.area === 'bottom' && !p.admin && !(this.embedded && HIDDEN_BOTTOM.has(p.id)));
     const btX = bt.querySelector('.bt-scroll')?.scrollLeft || 0;
     bt.innerHTML = `<div class="bt-scroll">${bottom.map(p => `<button class="tab${this.bottomOpen === p.id ? ' on' : ''}" data-p="${p.id}">${esc(p.title)}</button>`).join('')}</div><button class="icon-btn" data-x="toggle" title="Collapse / expand">${ICON.chevron}</button>`;
     bt.querySelector('.bt-scroll').scrollLeft = btX; scrollArrows(bt.querySelector('.bt-scroll'));
+    this.emit('panels', { right: this.rightOpen || null, bottom: document.getElementById('bottom').classList.contains('collapsed') ? null : this.bottomOpen || null });
     bt.onclick = e => { const b = e.target.closest('[data-p]'); if (b) return this.openBottom(this.bottomOpen === b.dataset.p && !document.getElementById('bottom').classList.contains('collapsed') ? null : b.dataset.p); if (e.target.closest('[data-x]')) this.openBottom(document.getElementById('bottom').classList.contains('collapsed') ? (this.bottomOpen || bottom[0].id) : null); };
   }
   async mountPanel(p, host) {
@@ -203,6 +210,8 @@ class App extends Emitter {
     return rec;
   }
   async openRight(id) {
+    // Embedded, these panels are the page's (its order ticket, AI, watchlist…): it opens them.
+    if (this.embedded && id && HOST_PANELS.has(id)) { this.emit('hostpanel', id); return; }
     const r = document.getElementById('right');
     if (this.rightOpen && this.rightOpen !== id) this.panels[this.rightOpen]?.hooks?.hide?.();
     this.rightOpen = id; r.classList.toggle('open', !!id); this.renderStrip();
@@ -216,6 +225,7 @@ class App extends Emitter {
     for (const c of this.cells) c.chart.resize();
   }
   async openBottom(id) {
+    if (this.embedded && id && HOST_PANELS.has(id)) { this.emit('hostpanel', id); return; }
     const b = document.getElementById('bottom');
     if (this.bottomOpen && this.bottomOpen !== id) this.panels[this.bottomOpen]?.hooks?.hide?.();
     if (!id) { b.classList.add('collapsed'); this.panels[this.bottomOpen]?.hooks?.hide?.(); this.renderStrip(); for (const c of this.cells) c.chart.resize(); return; }
@@ -376,7 +386,7 @@ class App extends Emitter {
     this.drawingStore.replaceAll(ws.drawings || []);
     this.buildGrid();
     this.prefs.lastWs = this.wsId; this.savePrefs();
-    this.openRight(innerWidth < 760 ? null : (this.prefs.right === undefined ? 'watchlist' : this.prefs.right));
+    this.openRight(this.embedded || innerWidth < 760 ? null : (this.prefs.right === undefined ? 'watchlist' : this.prefs.right));
   }
   buildGrid() {
     for (const c of this.cells) c.destroy();
@@ -728,6 +738,7 @@ class App extends Emitter {
   setTheme(t) {
     this.theme = t; localStorage.setItem('terminal.theme', t); document.documentElement.dataset.theme = t;
     for (const c of this.cells) { c.chart.settings.theme = t; c.chart.invalidate(); }
+    this.emit('theme', t);
   }
   /** TradingView-style snapshot menu: download / copy / open in a new tab; the image is every chart of the layout with legends + watermark */
   snapshot(anchor) {

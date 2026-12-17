@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { DockTool } from "../lib/layout";
+import type { TerminalPanels } from "../lib/terminal-bridge/bridge";
 import { useThemePreference } from "../lib/theme";
 import { useDismiss } from "./ui/dismiss";
 import { Icon } from "./ui/Icon";
@@ -7,6 +8,11 @@ import { IconButton } from "./ui/IconButton";
 import { Menu } from "./ui/Menu";
 import { Separator } from "./ui/Separator";
 import { ThemeSwitcher } from "./ui/ThemeSwitcher";
+
+/** Tools of our charting terminal, opened inside it (right panel or bottom tab), not in the page's dock. */
+export type TerminalTool = "details" | "calendar" | "news" | "screener" | "script";
+const BOTTOM_TOOLS: ReadonlySet<TerminalTool> = new Set(["screener", "script"]);
+export const isTerminalBottomTool = (tool: TerminalTool) => BOTTOM_TOOLS.has(tool);
 
 interface RightDockProps {
   orderOpen: boolean;
@@ -18,6 +24,9 @@ interface RightDockProps {
   dockTool: DockTool | null;
   onToggleTool: (tool: DockTool) => void;
   onShowShortcuts: () => void;
+  /** What the terminal has open, to light its buttons. */
+  terminalPanels: TerminalPanels;
+  onTerminalTool: (tool: TerminalTool) => void;
 }
 
 function DockButton({
@@ -29,7 +38,7 @@ function DockButton({
 }: {
   active: boolean;
   label: string;
-  shortcut: string;
+  shortcut?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -98,9 +107,15 @@ export function RightDock({
   dockTool,
   onToggleTool,
   onShowShortcuts,
+  terminalPanels,
+  onTerminalTool,
 }: RightDockProps) {
+  const termOn = (tool: TerminalTool) => (isTerminalBottomTool(tool) ? terminalPanels.bottom : terminalPanels.right) === tool;
   return (
-    <nav aria-label="Panels" className="relative flex w-14 shrink-0 flex-col items-center gap-1 border-l border-ex-border bg-ex-panel py-2">
+    <nav
+      aria-label="Panels"
+      className="relative flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-ex-border bg-ex-panel py-2 [scrollbar-width:none]"
+    >
       <DockButton active={orderOpen} label="Trade" shortcut="Shift+T" onClick={onToggleOrder}>
         <path d="M7 7h11M15 4l3 3-3 3M17 17H6M9 14l-3 3 3 3" />
       </DockButton>
@@ -134,6 +149,25 @@ export function RightDock({
       <DockButton active={dockTool === "journal"} label="Trade journal" shortcut="Shift+J" onClick={() => onToggleTool("journal")}>
         <path d="M6 4h12v16H6z" />
         <path d="M9 4v16M12 8h3M12 11h3" />
+      </DockButton>
+      <Separator orientation="horizontal" className="!w-8" />
+      <DockButton active={termOn("details")} label="Symbol details" onClick={() => onTerminalTool("details")}>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 11v5.5M12 7.6v.01" />
+      </DockButton>
+      <DockButton active={termOn("calendar")} label="Economic calendar" onClick={() => onTerminalTool("calendar")}>
+        <rect x="4" y="5.5" width="16" height="14" rx="2" />
+        <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+      </DockButton>
+      <DockButton active={termOn("news")} label="News" onClick={() => onTerminalTool("news")}>
+        <path d="M5 5h11v14H7a2 2 0 0 1-2-2V5z" />
+        <path d="M16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 12.5h5M8 16h3" />
+      </DockButton>
+      <DockButton active={termOn("screener")} label="Screener" onClick={() => onTerminalTool("screener")}>
+        <path d="M4 5h16l-6 7.5V18l-4 1.5v-7L4 5z" />
+      </DockButton>
+      <DockButton active={termOn("script")} label="Script editor" onClick={() => onTerminalTool("script")}>
+        <path d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" />
       </DockButton>
       <Separator orientation="horizontal" className="!w-8" />
       <DockButton active={blotterOpen} label="Paper trading" shortcut="Shift+P" onClick={onToggleBlotter}>

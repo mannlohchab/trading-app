@@ -1,141 +1,94 @@
-// Objects and data window dock panel (TradingView-style): the bar under the cursor (or the last
-// bar) with its indicator values, and the drawings on the pair with per-object delete.
-import { useEffect, useState } from "react";
-import { pairName } from "../../lib/api/market";
+// Objects and data window dock panel (TradingView-style) for the chart on the Chart page (our
+// terminal): the bar under the cursor (or the last bar) with its indicator values, and the drawings
+// on the pair with per-object delete.
 import { formatCompact, formatDateTime, formatPct, formatPrice } from "../../lib/format";
-import { useTradingStore } from "../../lib/trading-store";
-import type { Candle } from "../../lib/types";
-import { useActiveChartController } from "../chart/chart-registry";
-import type { IndicatorLegend } from "../chart/chart-controller";
-import { loadDrawings, onDrawingsSaved } from "../chart/drawing-store";
-import { toolDef, type Drawing } from "../chart/drawings";
-import { intervalLabel } from "../chart/ChartToolbar";
+import { useTerminal } from "../../lib/terminal-bridge/bridge";
+import { clearChartObjects, removeChartObject, useChartInspection } from "../../lib/terminal-bridge/inspector";
 import { EmptyState } from "../ui/Skeleton";
 import { PanelHeader } from "./PanelHeader";
 
 export function ObjectsPanel({ onClose }: { onClose: () => void }) {
-  const { symbol, interval, pricePrecision } = useTradingStore();
-  const controller = useActiveChartController();
-  const [bar, setBar] = useState<Candle | null>(null);
-  const [hovering, setHovering] = useState(false);
-  const [legend, setLegend] = useState<IndicatorLegend[]>([]);
-  const [drawings, setDrawings] = useState<Drawing[]>([]);
-
-  // The bar under the crosshair; the last bar (live) while the cursor is off the chart.
-  useEffect(() => {
-    if (!controller) return;
-    const update = (hovered: Candle | null) => {
-      setHovering(hovered !== null);
-      const next = hovered ?? controller.lastBar();
-      setBar(next);
-      setLegend(controller.indicatorLegend(next?.time ?? null));
-    };
-    update(null);
-    const stopCross = controller.onCrosshair(update);
-    const stopBars = controller.onBarsChange(() => {
-      // Only live updates while not inspecting a past bar.
-      setHovering((h) => {
-        if (!h) {
-          const next = controller.lastBar();
-          setBar(next);
-          setLegend(controller.indicatorLegend(next?.time ?? null));
-        }
-        return h;
-      });
-    });
-    return () => {
-      stopCross();
-      stopBars();
-    };
-  }, [controller]);
-
-  // Drawings for the pair on screen, re-read whenever any chart saves drawings.
-  useEffect(() => {
-    const refresh = () => setDrawings(loadDrawings(symbol));
-    refresh();
-    return onDrawingsSaved(refresh);
-  }, [symbol]);
-
+  const t = useTerminal();
+  const chart = useChartInspection();
+  const dec = chart?.priceDecimals;
+  const bar = chart?.bar ?? null;
   const change = bar && bar.open > 0 ? ((bar.close - bar.open) / bar.open) * 100 : null;
+  const indicatorText = (v: number | null, overlay: boolean) =>
+    v === null ? "—" : Math.abs(v) >= 1e5 ? formatCompact(v) : overlay ? formatPrice(v, dec) : v.toFixed(2);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PanelHeader title="Objects & data" onClose={onClose} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <SectionTitle>
-          Data window — {pairName(symbol)} · {intervalLabel(interval)}
-          {hovering ? "" : " (live)"}
-        </SectionTitle>
-        {!bar ? (
-          <p className="px-3 pb-3 text-label text-ex-muted">No bar on the chart yet.</p>
+        {!chart ? (
+          <p className="px-3 py-3 text-label text-ex-muted">The chart is still loading.</p>
         ) : (
-          <dl className="px-3 pb-2 font-mono text-label">
-            <DataRow label="Time" value={formatDateTime(bar.time)} />
-            <DataRow label="Open" value={formatPrice(bar.open, pricePrecision)} />
-            <DataRow label="High" value={formatPrice(bar.high, pricePrecision)} />
-            <DataRow label="Low" value={formatPrice(bar.low, pricePrecision)} />
-            <DataRow label="Close" value={formatPrice(bar.close, pricePrecision)} />
-            {change !== null && (
-              <DataRow label="Change" value={formatPct(change)} tone={change >= 0 ? "up" : "down"} />
+          <>
+            <SectionTitle>
+              Data window — {chart.pair} · {chart.timeframe}
+              {chart.hovering ? "" : " (live)"}
+            </SectionTitle>
+            {!bar ? (
+              <p className="px-3 pb-3 text-label text-ex-muted">No bar on the chart yet.</p>
+            ) : (
+              <dl className="px-3 pb-2 font-mono text-label">
+                <DataRow label="Time" value={formatDateTime(bar.time)} />
+                <DataRow label="Open" value={formatPrice(bar.open, dec)} />
+                <DataRow label="High" value={formatPrice(bar.high, dec)} />
+                <DataRow label="Low" value={formatPrice(bar.low, dec)} />
+                <DataRow label="Close" value={formatPrice(bar.close, dec)} />
+                {change !== null && <DataRow label="Change" value={formatPct(change)} tone={change >= 0 ? "up" : "down"} />}
+                <DataRow label="Volume" value={formatCompact(bar.volume)} />
+                {chart.indicators.map((item) => (
+                  <DataRow
+                    key={item.id}
+                    label={item.label}
+                    value={item.values.map((v) => indicatorText(v.value, item.overlay)).join("  ") || "—"}
+                    muted={!item.visible}
+                  />
+                ))}
+              </dl>
             )}
-            <DataRow label="Volume" value={formatCompact(bar.volume)} />
-            {legend.map((item) => (
-              <DataRow
-                key={item.def.id}
-                label={`${item.def.short} ${item.params}`.trim()}
-                value={
-                  item.values
-                    .map((v) => (v.value === null ? "—" : v.volume ? formatCompact(v.value) : formatPrice(v.value, pricePrecision)))
-                    .join("  ") || "—"
-                }
-                muted={!item.visible}
-              />
-            ))}
-          </dl>
-        )}
 
-        <SectionTitle
-          action={
-            drawings.length > 0 && controller ? (
-              <button
-                type="button"
-                onClick={() => controller.drawings.clear()}
-                className="text-micro text-ex-muted hover:text-ex-down"
-              >
-                Remove all
-              </button>
-            ) : undefined
-          }
-        >
-          Objects on this chart ({drawings.length})
-        </SectionTitle>
-        {drawings.length === 0 ? (
-          <EmptyState title="No drawings" description="Lines, fibs and notes you draw on this pair are listed here." />
-        ) : (
-          <ul className="pb-3">
-            {drawings.map((d) => (
-              <li key={d.id} className="group flex items-center gap-2 px-3 py-1.5 hover:bg-ex-panel-2">
-                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: d.color }} />
-                <span className="flex-1 truncate text-label text-ex-text">
-                  {toolDef(d.kind).label}
-                  {d.text ? ` — ${d.text}` : ""}
-                </span>
-                <span className="shrink-0 font-mono text-micro text-ex-muted">
-                  {d.points[0] ? formatPrice(d.points[0].price, pricePrecision) : ""}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Delete ${toolDef(d.kind).label}`}
-                  title="Delete"
-                  onClick={() => controller?.drawings.remove(d.id)}
-                  disabled={!controller}
-                  className="shrink-0 rounded px-1 text-ex-muted opacity-0 hover:text-ex-down focus-visible:opacity-100 group-hover:opacity-100"
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
+            <SectionTitle
+              action={
+                chart.objects.length > 0 && t ? (
+                  <button type="button" onClick={() => clearChartObjects(t)} className="text-micro text-ex-muted hover:text-ex-down">
+                    Remove all
+                  </button>
+                ) : undefined
+              }
+            >
+              Objects on this chart ({chart.objects.length})
+            </SectionTitle>
+            {chart.objects.length === 0 ? (
+              <EmptyState title="No drawings" description="Lines, fibs and notes drawn on this pair, by you or TradingGurukul AI, are listed here." />
+            ) : (
+              <ul className="pb-3">
+                {chart.objects.map((d) => (
+                  <li key={d.id} className={`group flex items-center gap-2 px-3 py-1.5 hover:bg-ex-panel-2 ${d.hidden ? "opacity-50" : ""}`}>
+                    <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: d.color }} />
+                    <span className="flex-1 truncate text-label text-ex-text">
+                      {d.label}
+                      {d.text ? ` — ${d.text}` : ""}
+                      {d.byAi && <span className="ml-1.5 text-micro text-ex-muted">AI</span>}
+                    </span>
+                    <span className="shrink-0 font-mono text-micro text-ex-muted">{d.price !== null ? formatPrice(d.price, dec) : ""}</span>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${d.label}`}
+                      title="Delete"
+                      onClick={() => t && removeChartObject(t, d.id)}
+                      disabled={!t}
+                      className="shrink-0 rounded px-1 text-ex-muted opacity-0 hover:text-ex-down focus-visible:opacity-100 group-hover:opacity-100"
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </div>
     </div>

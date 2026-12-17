@@ -1,0 +1,196 @@
+// The web app ↔ our charting terminal on the Chart page. The terminal (public/terminal) runs in a
+// same-origin iframe and exposes itself as window.terminal; this module finds it, tells the rest
+// of the app when it is there, and runs commands on it (queued until it has started).
+import { useSyncExternalStore } from "react";
+
+// ---- What the app uses of the terminal (public/terminal/js/app/main.js, cell.js, core/chart.js) ----
+
+/** Bars as columns; times in unix seconds. */
+export type TerminalBars = { time: ArrayLike<number>; open: ArrayLike<number>; high: ArrayLike<number>; low: ArrayLike<number>; close: ArrayLike<number>; volume: ArrayLike<number> };
+
+export type TerminalIndicator = {
+  id: string;
+  def: { id: string; name: string; short?: string; overlay?: boolean; plots?: { key: string; title?: string; color?: string; offset?: number; type?: string }[]; inputs?: { key: string; type?: string }[] };
+  inputs: Record<string, unknown>;
+  style: Record<string, { color?: string } | undefined>;
+  visible: boolean;
+  pane: string;
+  result: { plots?: Record<string, ArrayLike<number>> } | null;
+};
+
+export type TerminalDrawing = {
+  id: string;
+  tool: string;
+  symbol: string;
+  pts: { t?: number; p?: number; fx?: number; fy?: number }[];
+  style: { color: string; text?: string; [key: string]: unknown };
+  hidden?: boolean;
+  locked?: boolean;
+  [key: string]: unknown;
+};
+
+type Unsubscribe = () => void;
+type On<E extends string, A extends unknown[]> = (event: E, handler: (...args: A) => void) => Unsubscribe;
+
+export type TerminalChart = {
+  n: number;
+  disp: TerminalBars | null;
+  raw: TerminalBars;
+  priceDec: number;
+  replayCut: number | null;
+  settings: { type: string; [key: string]: unknown };
+  meta: { tf?: string; intraday?: boolean; instrument?: { key: string } };
+  indicators: Map<string, TerminalIndicator>;
+  addIndicator(def: unknown, inputs?: Record<string, unknown>, style?: Record<string, unknown>, opts?: Record<string, unknown>): string;
+  removeIndicator(id: string): void;
+  updateIndicator(id: string, inputs?: Record<string, unknown>, style?: Record<string, unknown>, visible?: boolean): void;
+  setType(type: string, params?: unknown): void;
+  invalidate(): void;
+  on: On<"crosshair", [{ t: number; price: number | null; i: number } | null]> & On<"data" | "tick" | "change" | "render", unknown[]>;
+};
+
+export type TerminalCell = {
+  id: string;
+  el: HTMLElement;
+  ins: { key: string; exch: string; symbol: string; display: string; tick?: number } | null;
+  tf: string;
+  chart: TerminalChart;
+  drawings: { items: TerminalDrawing[]; store: TerminalDrawingStore };
+};
+
+export type TerminalDrawingStore = {
+  list: TerminalDrawing[];
+  forSymbol(key: string): TerminalDrawing[];
+  add(d: TerminalDrawing): void;
+  remove(id: string): void;
+  replaceAll(list: TerminalDrawing[]): void;
+  on(event: "change", handler: (...args: unknown[]) => void): Unsubscribe;
+};
+
+export type TerminalPanels = { right: string | null; bottom: string | null };
+
+export type TerminalApp = {
+  ready?: boolean;
+  activeCell: TerminalCell | null;
+  cells: TerminalCell[];
+  theme: "dark" | "light";
+  replay: unknown;
+  rightOpen?: string | null;
+  bottomOpen?: string | null;
+  ws: { layout: string; sync: Record<string, boolean> } | null;
+  wsName?: string;
+  drawingStore: TerminalDrawingStore;
+  drawingTools: Record<string, { name: string; n: number }>;
+  indicators: { INDICATORS: Record<string, unknown> };
+  openSymbol(key: string, tf?: string): void;
+  setTf(cell: TerminalCell, tf: string): Promise<void>;
+  setTheme(theme: "dark" | "light"): void;
+  setActive(cell: TerminalCell): void;
+  setLayout(key: string): void;
+  openRight(id: string | null): Promise<void>;
+  openBottom(id: string | null): Promise<void>;
+  addIndicator(cell: TerminalCell, def: unknown, inputs?: Record<string, unknown>): string;
+  history(cell: TerminalCell): void;
+  dirty(cell?: TerminalCell, drawings?: boolean): void;
+  saveNow(): Promise<void>;
+  on: On<"symbol" | "active", [TerminalCell]> &
+    On<"hostpanel", [string]> &
+    On<"hostkey", [{ key: string; code: string; shiftKey: boolean }]> &
+    On<"hostpointer", []> &
+    On<"theme", ["dark" | "light"]> &
+    On<"panels", [TerminalPanels]> &
+    On<"bar" | "bars" | "tick", [TerminalCell, ...unknown[]]>;
+};
+
+// ---- Attaching -------------------------------------------------------------------------------------
+
+let current: TerminalApp | null = null;
+const listeners = new Set<() => void>();
+/** Commands given before the terminal had started; run, in order, once it has. */
+const queue: ((t: TerminalApp) => void)[] = [];
+const MAX_QUEUED = 50;
+
+function notify() {
+  listeners.forEach((l) => l());
+}
+
+function flush(t: TerminalApp) {
+  for (const run of queue.splice(0)) {
+    try {
+      run(t);
+    } catch (e) {
+      console.error("terminal command failed", e);
+    }
+  }
+}
+
+/**
+ * Follows the terminal in `frame`: it is "attached" once it has started (has a chart), and again
+ * after the frame reloads. Returns the function that lets it go (the Chart page unmounting).
+ */
+export function attachTerminal(frame: HTMLIFrameElement): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const poll = () => {
+    if (stopped) return;
+    const t = (frame.contentWindow as (Window & { terminal?: TerminalApp }) | null)?.terminal;
+    if (!t?.ready || !t.activeCell) {
+      timer = setTimeout(poll, 200);
+      return;
+    }
+    current = t;
+    flush(t);
+    notify();
+  };
+  const reload = () => {
+    clearTimeout(timer);
+    if (current) {
+      current = null;
+      notify();
+    }
+    poll();
+  };
+  frame.addEventListener("load", reload);
+  poll();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    frame.removeEventListener("load", reload);
+    current = null;
+    notify();
+  };
+}
+
+/** The terminal on screen, or null (not on the Chart page, or still starting). */
+export const currentTerminal = (): TerminalApp | null => current;
+
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
+export function useTerminal(): TerminalApp | null {
+  return useSyncExternalStore(subscribe, currentTerminal, () => null);
+}
+
+/** Runs `fn` on the terminal now, or as soon as it has started. */
+export function withTerminal(fn: (t: TerminalApp) => void) {
+  if (current) {
+    fn(current);
+    return;
+  }
+  if (queue.length >= MAX_QUEUED) queue.shift();
+  queue.push(fn);
+}
+
+/** The window the terminal runs in (for events and observers that belong to that document). */
+export function terminalWindow(t: TerminalApp): (Window & typeof globalThis) | null {
+  return (t.activeCell?.el.ownerDocument.defaultView as (Window & typeof globalThis) | null) ?? null;
+}
+
+/** The terminal's timeframe on the active chart ("1H", "2H", "15s"…), or null without a terminal. */
+export function terminalTimeframe(): string | null {
+  return current?.activeCell?.tf ?? null;
+}

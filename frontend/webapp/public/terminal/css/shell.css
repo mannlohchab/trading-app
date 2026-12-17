@@ -84,3 +84,7 @@
   .tk-hint { grid-column: 1; margin-top: 0; }
   .tk-seg button { padding: 3px 6px; }
 }
+
+/* Inside the web app's Chart page (app/embed.js): the page's right rail replaces the strip. */
+html.embedded { --strip: 0px; }
+html.embedded #strip { display: none; }
