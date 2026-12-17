@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Frame } from "../components/shell/Page";
 import { Link, useNavigate, useParams } from "react-router";
 import type { Route } from "./+types/backtest-detail";
 import { AnalyticsView } from "../components/backtests/AnalyticsView";
@@ -64,10 +65,10 @@ export default function BacktestDetailPage() {
   }, [session]);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-2">
+    <Frame width="max-w-6xl">
       <div className="text-label text-ex-muted">
         <Link to="/backtests" className="hover:text-ex-text">
-          Backtest results
+          Backtest
         </Link>
         {session && <> / {session.name}</>}
       </div>
@@ -126,7 +127,7 @@ export default function BacktestDetailPage() {
           )}
         </>
       )}
-    </div>
+    </Frame>
   );
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Frame } from "../components/shell/Page";
 import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/backtest-new";
 import { ApiError } from "../lib/api/client";
@@ -93,10 +94,10 @@ export default function NewBacktestPage() {
   const err = (k: string) => errors[k] && <p className="mt-1 text-label text-ex-down">{errors[k]}</p>;
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-5 py-6 md:px-2">
+    <Frame width="max-w-3xl">
       <div className="text-label text-ex-muted">
         <Link to="/backtests" className="hover:text-ex-text">
-          Backtest results
+          Backtest
         </Link>{" "}
         / New session
       </div>
@@ -215,7 +216,7 @@ export default function NewBacktestPage() {
           </button>
         </div>
       </form>
-    </div>
+    </Frame>
   );
 }
 

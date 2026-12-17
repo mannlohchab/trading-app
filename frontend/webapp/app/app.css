@@ -1,46 +1,13 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: "Söhne";
-  src: local("Söhne"), local("Sohne"), local("Soehne"), local("Söhne Buch"),
-    local("Sohne Buch");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Söhne";
-  src: local("Söhne Kräftig"), local("Sohne Kraftig"), local("Söhne Medium"),
-    local("Sohne Medium");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Söhne";
-  src: local("Söhne Halbfett"), local("Sohne Halbfett"), local("Söhne Semibold"),
-    local("Sohne Semibold");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Söhne";
-  src: local("Söhne Dreiviertelfett"), local("Sohne Dreiviertelfett"),
-    local("Söhne Bold"), local("Sohne Bold");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
+@import "@fontsource-variable/inter";
 /* `static` so every token is emitted on :root, where the chart canvas reads them (chart-theme.ts). */
 @theme static {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  /* Apple's SF Pro where the OS has it (macOS/iOS), Inter (bundled) everywhere else. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
   /* Numbers use the same face; `.font-mono` below turns on tabular figures so columns line up. */
-  --font-mono: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  --font-mono: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
 
   /* One type scale for the whole terminal: badges, captions, labels, body, controls, prices. */
   --text-tiny: 10px;
@@ -49,47 +16,82 @@
   --text-micro--line-height: 14px;
   --text-label: 12px;
   --text-label--line-height: 16px;
-  --text-body: 14px;
-  --text-body--line-height: 20px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
   --text-control: 14px;
   --text-control--line-height: 20px;
   --text-price: 18px;
   --text-price--line-height: 24px;
 
   /*
-   * TradingView black: one surface for chrome and the chart, raised only for menus and hover.
-   * This is the only palette; the chart canvas reads it too. Contrast on black / on panel-2:
-   * text 14.2 / 10.8, muted 6.5 / 4.9, white on up-strong 5.3, white on down-strong 5.2,
-   * field borders 3.4 on black.
+   * Rivume graphite: Apple-style dark greys (macOS dark system colours), calm on data pages; the
+   * northern-lights gradient lives in the aurora utilities below, never in these surfaces.
+   * This is the only palette; the chart canvas reads it too. Contrast on bg / on panel-2:
+   * text 18.1 / 15.0, muted 6.9 / 5.7, white on up-strong 5.4, white on down-strong 5.0,
+   * white on accent 4.8, field borders 3.2 on bg.
    */
-  --color-ex-bg: #0e0e0e;
-  --color-ex-panel: #181818;
-  --color-ex-panel-2: #222222;
-  --color-ex-hover: #2c2c2c;
-  --color-ex-border: #272727;
-  --color-ex-border-strong: #383838;
+  --color-ex-bg: #0b0b0d;
+  --color-ex-panel: #111113;
+  --color-ex-panel-2: #1c1c1e;
+  --color-ex-hover: #2c2c2e;
+  --color-ex-border: #232326;
+  --color-ex-border-strong: #3a3a3c;
   /* Input outlines: must reach 3:1 against the background to be seen as a control. */
-  --color-ex-field: #5d606b;
-  --color-ex-text: #e8e8e6;
-  --color-ex-muted: #8f8f8a;
-  --color-ex-up: #089981;
-  --color-ex-down: #f23645;
+  --color-ex-field: #636366;
+  --color-ex-text: #f5f5f7;
+  --color-ex-muted: #98989d;
+  --color-ex-up: #30d158;
+  --color-ex-down: #ff453a;
   /* Solid fills that carry white text (submit buttons, countdown). */
-  --color-ex-up-strong: #067a68;
-  --color-ex-down-strong: #cf2c3a;
-  --color-ex-up-dim: #082621;
-  --color-ex-down-dim: #2a1215;
-  --color-ex-accent: #1f8f5a;
-  --color-ex-accent-hover: #187a4c;
-  /* Accent as text or an icon on black (links, the AI mark). */
-  --color-ex-accent-soft: #4fd08a;
-  --color-ex-buy: #1f8f5a;
+  --color-ex-up-strong: #1f7a35;
+  --color-ex-down-strong: #d70015;
+  --color-ex-up-dim: #0d2a17;
+  --color-ex-down-dim: #2e1214;
+  --color-ex-accent: #0071e3;
+  --color-ex-accent-hover: #0062c4;
+  /* Accent as text or an icon on dark grey (links, the AI mark). */
+  --color-ex-accent-soft: #2997ff;
+  --color-ex-buy: #0071e3;
   /* Starred pairs. */
-  --color-ex-star: #f7a600;
+  --color-ex-star: #ffd60a;
 
   /* Canvas-only colours (chart-theme.ts). */
-  --color-ex-grid: #242424;
-  --color-ex-crosshair: #758696;
+  --color-ex-grid: #1a1a1c;
+  --color-ex-crosshair: #6e6e73;
+
+  /* Northern lights: the only gradient colours in the app. */
+  --color-aurora-green: #34f5a4;
+  --color-aurora-teal: #22d3ee;
+  --color-aurora-blue: #3b82f6;
+  --color-aurora-violet: #8b5cf6;
+  --color-aurora-pink: #e879f9;
+
+  /* Theme-aware helpers (light values below, under [data-theme="light"]).
+     fg: the overlay ink. `bg-fg/[0.06]` is a faint white wash on dark and a faint grey on light. */
+  --color-fg: #ffffff;
+  --color-ex-text-2: #a1a1a6;
+  --color-ex-faint: #5a5a5f;
+  --color-ex-card: rgb(21 21 23 / 0.92);
+  /* The selected thumb of a segmented control. */
+  --color-ex-raised: #3a3a3c;
+  --color-ex-scrim: rgb(0 0 0 / 0.65);
+  /* Recessed fields (inputs and text areas sunk into a card). */
+  --color-ex-well: rgb(0 0 0 / 0.3);
+  /* Shadow ink: black on dark, a lighter black on light so shadows stay soft. */
+  --color-ex-shade: #000000;
+  /* The active sidebar icon. */
+  --color-ex-glow: #7fe7ff;
+  --color-ex-sidebar: #121215;
+  --color-ex-sidebar-2: #0d0d0f;
+  /* Chart canvas. */
+  --color-ex-chart-bg: #0b0b0d;
+  --color-ex-candle-up: #2ebd85;
+  --color-ex-candle-down: #f6465d;
+
+  --text-display: 44px;
+  --text-display--line-height: 50px;
+  --text-title: 26px;
+  --text-title--line-height: 32px;
 }
 
 /* Stacking order. Use as z-(--z-menu) etc.; nothing in the app uses a bare z-50. */
@@ -101,6 +103,92 @@
   --z-modal: 50;
   --z-toast: 60;
   --z-tooltip: 70;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Themes. Dark is the default (the tokens above). lib/theme.ts sets <html data-theme> to "light"
+ * or "dark" (from the user's Light / Dark / System choice); light swaps the palette below. Use the
+ * `light:` and `dark:` variants for the rare class that needs a per-theme value.
+ * ---------------------------------------------------------------------------------------------- */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: dark;
+  /* Effect inks used by the motion/finish layer and liquid glass below. */
+  --spot-rgb: 255 255 255;
+  --spot-strength: 1;
+  --shine-from: #ffffff;
+  --shine-to: #b9b9c0;
+  --surface-hi: rgb(255 255 255 / 0.028);
+  --surface-inset: rgb(255 255 255 / 0.045);
+  --surface-edge: rgb(255 255 255 / 0.065);
+  --aurora-strength: 1;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  /* Apple's light system greys: a soft grey window with white cards. Contrast on bg / on panel:
+     text 15.4 / 16.8, muted 4.6 / 5.0, up 5.0 / 5.4, down 4.6 / 5.0, field borders 3.0 on panel. */
+  --color-ex-bg: #f5f5f7;
+  --color-ex-panel: #ffffff;
+  --color-ex-panel-2: #f0f0f3;
+  --color-ex-hover: #e8e8ed;
+  --color-ex-border: #e2e2e7;
+  --color-ex-border-strong: #d1d1d6;
+  --color-ex-field: #8e8e93;
+  --color-ex-text: #1d1d1f;
+  --color-ex-muted: #6e6e73;
+  --color-ex-up: #097a52;
+  --color-ex-down: #d61f33;
+  --color-ex-up-dim: #e2f4ea;
+  --color-ex-down-dim: #fde7e9;
+  --color-ex-accent-soft: #0066cc;
+  --color-ex-star: #e8a400;
+  --color-ex-grid: #eeeef2;
+  --color-ex-crosshair: #9a9aa0;
+
+  --color-fg: #000000;
+  --color-ex-text-2: #48484d;
+  --color-ex-faint: #a1a1a6;
+  --color-ex-card: rgb(255 255 255 / 0.92);
+  --color-ex-raised: #ffffff;
+  --color-ex-scrim: rgb(0 0 0 / 0.22);
+  --color-ex-well: rgb(0 0 0 / 0.035);
+  --color-ex-shade: rgb(0 0 0 / 0.3);
+  --color-ex-glow: #0e7490;
+  --color-ex-sidebar: #fbfbfd;
+  --color-ex-sidebar-2: #f2f2f5;
+  --color-ex-chart-bg: #ffffff;
+  --color-ex-candle-up: #089981;
+  --color-ex-candle-down: #f23645;
+
+  --spot-rgb: 0 0 0;
+  --spot-strength: 0.45;
+  --shine-from: #1d1d1f;
+  --shine-to: #55555c;
+  --surface-hi: rgb(255 255 255 / 0);
+  --surface-inset: rgb(255 255 255 / 0.9);
+  --surface-edge: rgb(0 0 0 / 0.07);
+  --aurora-strength: 0.55;
+}
+
+/* Theme switch: the new theme spreads from the clicked control as a growing circle
+   (lib/theme.ts sets --theme-x/y/r and html[data-nav="theme"]). */
+html[data-nav="theme"]::view-transition-old(*) {
+  display: block;
+  animation: none;
+}
+html[data-nav="theme"]::view-transition-new(*) {
+  animation: theme-reveal 620ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--theme-r, 150%) at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
 }
 
 /* Numbers: tabular figures so prices and sizes line up in columns and don't jitter on ticks. */
@@ -153,37 +241,10 @@
   }
 }
 
-/* Light theme: a warm off-white canvas with white cards and a deep-green accent. */
-html[data-theme="light"] {
-  --color-ex-bg: #e9e8e2;
-  --color-ex-panel: #ffffff;
-  --color-ex-panel-2: #f4f3ee;
-  --color-ex-hover: #ecebe4;
-  --color-ex-border: #e3e1d9;
-  --color-ex-border-strong: #d3d1c7;
-  --color-ex-field: #a9a79b;
-  --color-ex-text: #15201b;
-  --color-ex-muted: #75776e;
-  --color-ex-up: #1f9d63;
-  --color-ex-down: #d6523f;
-  --color-ex-up-dim: #e0f3e8;
-  --color-ex-down-dim: #f8e5e0;
-  --color-ex-accent: #0e3a2b;
-  --color-ex-accent-hover: #082a1f;
-  --color-ex-accent-soft: #1c7a4f;
-  --color-ex-grid: #ecebe4;
-  --color-ex-crosshair: #8a8f86;
-}
-html[data-theme="light"],
-html[data-theme="light"] body {
-  color-scheme: light;
-}
-
 html,
 body {
   height: 100%;
   margin: 0;
-  color-scheme: dark;
   @apply bg-ex-bg text-ex-text font-sans antialiased;
 }
 
@@ -236,7 +297,8 @@ body {
   background: transparent;
 }
 
-/* Base layer, so a component's own focus style (outline-none + a border colour) can replace it. */
+/* Base layer, so a component's own focus style (outline-none + a border colour) can replace it.
+   The ring settles in from a wider offset, so keyboard focus is easy to follow. */
 @layer base {
   button:focus-visible,
   a:focus-visible,
@@ -244,41 +306,1133 @@ body {
   textarea:focus-visible,
   select:focus-visible,
   [tabindex]:focus-visible {
-    outline: 1px solid var(--color-ex-accent);
-    outline-offset: 1px;
+    outline: 2px solid rgb(41 151 255 / 0.85);
+    outline-offset: 2px;
+    animation: focus-ring 260ms var(--ease-out) backwards;
+  }
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+@keyframes focus-ring {
+  from {
+    outline-offset: 5px;
+    outline-color: rgb(41 151 255 / 0);
   }
 }
 
-/* ---------------------------------------------------------------- auth pages (login, sign-up, verify phone) */
-.auth-page {
-  background: #ececee;
-  color: #14141a;
+::selection {
+  background: rgb(41 151 255 / 0.32);
 }
-/* Soft warm glow: layered radial gradients, heavily blurred, like a lit frosted panel. */
-.auth-glow {
-  background: #e7edfb;
-  isolation: isolate;
+
+/* ------------------------------------------------------------------------------------------------
+ * Northern lights. `<Aurora />` (app/components/ui/Aurora.tsx) renders these layers.
+ * Built for 60 fps: soft radial-gradient blobs (already blurry, so no `filter: blur()`), no blend
+ * modes, and only `transform` animates, which the GPU composites without repainting. The ray
+ * texture is static. "strong" on the hero pages (AI home, sign-in), "soft" behind data-page headers.
+ * ---------------------------------------------------------------------------------------------- */
+.aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  contain: strict;
+  opacity: var(--aurora-strength);
 }
-.auth-glow::before {
+.aurora__band {
+  position: absolute;
+  left: -30%;
+  width: 160%;
+  height: 75%;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.aurora__band--1 {
+  top: -34%;
+  background: radial-gradient(ellipse 30% 50% at 24% 52%, rgb(52 245 164 / 0.55), rgb(52 245 164 / 0.2) 45%, transparent 74%),
+    radial-gradient(ellipse 30% 46% at 46% 50%, rgb(34 211 238 / 0.5), rgb(34 211 238 / 0.16) 48%, transparent 74%);
+  animation: aurora-drift-1 26s ease-in-out infinite alternate;
+}
+.aurora__band--2 {
+  top: -30%;
+  background: radial-gradient(ellipse 30% 48% at 62% 50%, rgb(59 130 246 / 0.46), rgb(59 130 246 / 0.14) 48%, transparent 74%),
+    radial-gradient(ellipse 28% 46% at 82% 48%, rgb(139 92 246 / 0.5), rgb(139 92 246 / 0.16) 48%, transparent 74%);
+  animation: aurora-drift-2 32s ease-in-out infinite alternate;
+}
+.aurora__band--3 {
+  top: -14%;
+  height: 62%;
+  background: radial-gradient(ellipse 24% 36% at 92% 50%, rgb(232 121 249 / 0.3), transparent 72%),
+    radial-gradient(ellipse 34% 30% at 36% 62%, rgb(52 245 164 / 0.2), transparent 72%),
+    radial-gradient(ellipse 30% 28% at 58% 58%, rgb(34 211 238 / 0.18), transparent 72%);
+  animation: aurora-drift-3 38s ease-in-out infinite alternate;
+}
+/* Curtain rays and a fade into the window colour: painted once, never animated. */
+.aurora__rays {
+  position: absolute;
+  inset: 0 0 35%;
+  opacity: 0.3;
+  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.07) 0 1px, transparent 1px 8px);
+  -webkit-mask-image: radial-gradient(ellipse 65% 70% at 50% 0%, #000 0%, transparent 75%);
+  mask-image: radial-gradient(ellipse 65% 70% at 50% 0%, #000 0%, transparent 75%);
+}
+.aurora__fade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 0%, transparent 42%, var(--color-ex-bg) 88%);
+}
+.aurora--soft {
+  opacity: calc(0.42 * var(--aurora-strength));
+}
+.aurora--soft .aurora__rays {
+  display: none;
+}
+
+@keyframes aurora-drift-1 {
+  0% { transform: translate3d(-6%, 0, 0) rotate(-6deg) scale(1, 1); }
+  50% { transform: translate3d(2%, 4%, 0) rotate(-2deg) scale(1.05, 1.15); }
+  100% { transform: translate3d(8%, -2%, 0) rotate(-8deg) scale(1, 0.92); }
+}
+@keyframes aurora-drift-2 {
+  0% { transform: translate3d(7%, 2%, 0) rotate(5deg) scale(1, 0.95); }
+  50% { transform: translate3d(-3%, -3%, 0) rotate(1deg) scale(1.06, 1.18); }
+  100% { transform: translate3d(-8%, 3%, 0) rotate(6deg) scale(1, 1); }
+}
+@keyframes aurora-drift-3 {
+  0% { transform: translate3d(-4%, 0, 0) rotate(-3deg); }
+  100% { transform: translate3d(6%, 5%, 0) rotate(4deg); }
+}
+
+/* Gradient text for the hero greeting and the AI mark. */
+.text-aurora {
+  --ta-1: var(--color-aurora-green);
+  --ta-2: var(--color-aurora-teal);
+  --ta-3: var(--color-aurora-blue);
+  --ta-4: var(--color-aurora-violet);
+  --ta-5: var(--color-aurora-pink);
+  background: linear-gradient(90deg, var(--ta-1), var(--ta-2), var(--ta-3), var(--ta-4), var(--ta-5), var(--ta-1));
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: aurora-text 10s linear infinite;
+}
+[data-theme="light"] .text-aurora {
+  --ta-1: #059669;
+  --ta-2: #0891b2;
+  --ta-3: #2563eb;
+  --ta-4: #7c3aed;
+  --ta-5: #c026d3;
+}
+@keyframes aurora-text {
+  to { background-position: 200% center; }
+}
+
+/* Thin gradient ring (focused composer, highlighted cards): a masked pseudo-element border. */
+.aurora-ring {
+  position: relative;
+}
+.aurora-ring::before {
   content: "";
   position: absolute;
-  inset: -20%;
-  z-index: -1;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--color-aurora-green), var(--color-aurora-teal) 35%, var(--color-aurora-violet) 70%, var(--color-aurora-pink));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+  opacity: 0.8;
+}
+
+.aurora-ring--soft::before {
+  opacity: 0.4;
+}
+
+/* Legacy name for the translucent material; now the liquid glass below. */
+.glass {
+  background-color: var(--lg-tint);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid var(--lg-edge);
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Liquid glass (after Apple's 2025 material): a tinted pane with a specular sheen across the
+ * top-left, bright hairline highlights on the top and side edges, a soft inner glow and a lifted
+ * shadow. Three layers you combine:
+ *   .lg         the material (tint, sheen, edge light, shadow). Cheap: no blur. Safe anywhere,
+ *               including always-visible controls over the aurora.
+ *   .lg-blur    frosts what's behind it (backdrop blur + saturation). Only for short-lived or small
+ *               floating surfaces (menus, tooltips, toasts, dialogs, the AI panel): a backdrop blur
+ *               re-renders whenever the content under it moves.
+ *   .lg-rim     a brighter refractive rim (top-left and bottom-right catch the light). Uses ::before,
+ *               needs a positioned element, and can't share it with .spotlight or .aurora-ring.
+ * ---------------------------------------------------------------------------------------------- */
+:root {
+  --lg-tint: rgb(36 36 40 / 0.56);
+  --lg-tint-strong: rgb(30 30 34 / 0.78);
+  --lg-sheen: rgb(255 255 255 / 0.1);
+  --lg-edge: rgb(255 255 255 / 0.12);
+  --lg-hi: rgb(255 255 255 / 0.28);
+  --lg-lo: rgb(255 255 255 / 0.05);
+  --lg-glow: rgb(255 255 255 / 0.04);
+  --lg-drop: rgb(0 0 0 / 0.55);
+  --lg-rim-a: rgb(255 255 255 / 0.55);
+  --lg-rim-b: rgb(255 255 255 / 0.22);
+}
+:root[data-theme="light"] {
+  --lg-tint: rgb(255 255 255 / 0.58);
+  --lg-tint-strong: rgb(255 255 255 / 0.8);
+  --lg-sheen: rgb(255 255 255 / 0.65);
+  --lg-edge: rgb(0 0 0 / 0.08);
+  --lg-hi: rgb(255 255 255 / 0.95);
+  --lg-lo: rgb(255 255 255 / 0.5);
+  --lg-glow: rgb(255 255 255 / 0.35);
+  --lg-drop: rgb(0 0 0 / 0.14);
+  --lg-rim-a: rgb(255 255 255 / 1);
+  --lg-rim-b: rgb(255 255 255 / 0.7);
+}
+
+.lg {
   background:
-    radial-gradient(42% 38% at 46% 62%, #2962ff 0%, rgba(41, 98, 255, 0) 100%),
-    radial-gradient(38% 34% at 22% 84%, #5b8cff 0%, rgba(91, 140, 255, 0) 100%),
-    radial-gradient(40% 42% at 92% 78%, #cfe0ff 0%, rgba(207, 224, 255, 0) 100%),
-    radial-gradient(55% 45% at 70% 18%, #e3e9f7 0%, rgba(227, 233, 247, 0) 100%),
-    radial-gradient(50% 40% at 10% 20%, #dde4f3 0%, rgba(221, 228, 243, 0) 100%);
-  filter: blur(34px);
+    linear-gradient(135deg, var(--lg-sheen) 0%, transparent 38%, transparent 62%, color-mix(in srgb, var(--lg-sheen) 50%, transparent) 100%),
+    var(--lg-tint);
+  border: 1px solid var(--lg-edge);
+  box-shadow:
+    inset 0 1px 0 var(--lg-hi),
+    inset 1px 0 0 var(--lg-lo),
+    inset -1px 0 0 var(--lg-lo),
+    inset 0 -1px 0 var(--lg-lo),
+    inset 0 0 24px var(--lg-glow),
+    0 10px 30px -10px var(--lg-drop),
+    0 2px 6px -2px color-mix(in srgb, var(--lg-drop) 60%, transparent);
+}
+/* Denser tint where text sits on top of busy content. */
+.lg--strong {
+  background:
+    linear-gradient(135deg, var(--lg-sheen) 0%, transparent 38%, transparent 62%, color-mix(in srgb, var(--lg-sheen) 50%, transparent) 100%),
+    var(--lg-tint-strong);
+}
+.lg-blur {
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(190%);
+}
+.lg-rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(135deg, var(--lg-rim-a), transparent 28%, transparent 70%, var(--lg-rim-b));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* Glass icon buttons (the chart rails, IconButton `glass`): clear at rest, a light glass pane on
+   hover; the pressed one wears the full .lg material instead. */
+.lg-btn {
+  border: 1px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+@media (hover: hover) {
+  .lg-btn:hover {
+    background:
+      linear-gradient(135deg, var(--lg-sheen) 0%, transparent 45%),
+      color-mix(in srgb, var(--lg-tint) 70%, transparent);
+    border-color: var(--lg-edge);
+    box-shadow: inset 0 1px 0 var(--lg-lo);
+  }
 }
 
-/* ---------------------------------------------------------------- AI home */
-/* A soft blue glow behind the greeting and composer. */
-.home-glow {
-  background: transparent;
+/* Interactive glass (pill buttons over the aurora): brighter when hovered. */
+@media (hover: hover) {
+  .lg-hover:hover {
+    --lg-tint: color-mix(in srgb, rgb(60 60 66) 62%, transparent);
+    --lg-hi: rgb(255 255 255 / 0.38);
+  }
+  [data-theme="light"] .lg-hover:hover {
+    --lg-tint: rgb(255 255 255 / 0.85);
+    --lg-hi: rgb(255 255 255 / 1);
+  }
 }
 
+/* Page changes (React Router view transitions). Your own clicks: a quick crossfade with a small
+   rise. A change made by the AI (html[data-nav="ai"], lib/ai-cue.ts): the old page eases back and
+   the new one settles in, so it reads as "the AI took you there". Opacity and transform only. */
+::view-transition-old(root) {
+  animation: 140ms ease-out both page-out;
+}
+::view-transition-new(root) {
+  animation: 220ms cubic-bezier(0.22, 1, 0.36, 1) both page-in;
+}
+html[data-nav="ai"]::view-transition-old(root) {
+  animation: 280ms cubic-bezier(0.4, 0, 1, 1) both ai-page-out;
+}
+html[data-nav="ai"]::view-transition-new(root) {
+  animation: 560ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both ai-page-in;
+}
+/* The sidebar is held still while the page beside it changes; its active pill slides live. */
+.sidebar {
+  view-transition-name: sidebar;
+}
+::view-transition-old(sidebar) {
+  display: none;
+}
+::view-transition-new(sidebar) {
+  animation: none;
+}
+@keyframes page-out {
+  to { opacity: 0; }
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes ai-page-out {
+  to { opacity: 0; transform: scale(0.97); }
+}
+@keyframes ai-page-in {
+  from { opacity: 0; transform: scale(1.03); }
+}
+
+/* The cue the AI shows while it works on the screen (components/shell/AiActionCue.tsx). */
+.ai-cue {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-toast);
+  pointer-events: none;
+  view-transition-name: ai-cue;
+}
+.ai-cue__frame {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px rgb(52 245 164 / 0.35), inset 0 0 70px rgb(34 211 238 / 0.18), inset 0 0 140px rgb(139 92 246 / 0.14);
+  opacity: 0;
+  animation: ai-cue-frame 1.9s ease-in-out both;
+}
+.ai-cue__sweep {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--color-aurora-green), var(--color-aurora-teal), var(--color-aurora-violet), transparent);
+  box-shadow: 0 0 18px rgb(34 211 238 / 0.7);
+  transform: translateX(-100%);
+  animation: ai-cue-sweep 1.2s cubic-bezier(0.65, 0, 0.35, 1) 80ms both;
+}
+.ai-cue__pill {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 8px 12px;
+  border-radius: 999px;
+  box-shadow: 0 12px 40px -10px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(52 245 164 / 0.18);
+  animation: ai-cue-pill 2.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes ai-cue-frame {
+  20%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes ai-cue-sweep {
+  to { transform: translateX(230%); }
+}
+@keyframes ai-cue-pill {
+  0% { opacity: 0; transform: translate(-50%, -14px) scale(0.96); }
+  12%, 82% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -8px) scale(0.98); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora__band,
+  .text-aurora {
+    animation: none;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .ai-cue__frame,
+  .ai-cue__sweep,
+  .ai-cue__pill {
+    animation: none;
+  }
+  .ai-cue__frame,
+  .ai-cue__sweep {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Motion and finish. One vocabulary for the whole app, so every control feels the same:
+ *   .press        compact controls (buttons, icon buttons, chips): springy squeeze on click
+ *   .lift         clickable cards and tiles: rise on hover, settle on click
+ *   .sheen        primary calls to action: a light sweep on hover (.sheen--aurora on white buttons)
+ *   .spotlight    cards: a soft glow and a lit border that follow the cursor (lib/motion.ts feeds
+ *                 --mx/--my); .spotlight--edge lights the border only, for large panels
+ *   .surface      the raised card material (gradient, top highlight, layered shadow)
+ *   .reveal       fade-and-rise on mount; .stagger staggers its direct children the same way
+ *   .pop-in       menus, popovers and floating panels; set --origin for where they grow from
+ *   .skeleton     loading placeholder with a moving shimmer
+ *   .text-shine   large titles: white fading to silver
+ * Only transform and opacity animate continuously; colour and shadow change on hover only.
+ * ---------------------------------------------------------------------------------------------- */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Damped springs (sampled): --ease-spring overshoots ~8%, --ease-spring-soft ~2%. */
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease-spring-soft: cubic-bezier(0.34, 1.15, 0.64, 1);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, 0.06, 0.202, 0.38, 0.561, 0.723, 0.856, 0.955, 1.023, 1.062, 1.081, 1.083, 1.075, 1.062, 1.047, 1.032, 1.019, 1.009, 1.002, 0.997, 0.994, 0.993, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1);
+    --ease-spring-soft: linear(0, 0.059, 0.192, 0.353, 0.511, 0.651, 0.766, 0.855, 0.919, 0.964, 0.992, 1.009, 1.017, 1.02, 1.019, 1.017, 1.014, 1.01, 1.008, 1.005, 1.003, 1.002, 1.001, 1, 1);
+  }
+}
+
+/* Tactile press. Owns the element's transition (unlayered, so it wins over Tailwind's
+   `transition` utilities): colours ease quickly, the scale springs back. */
+.press {
+  transition:
+    transform 480ms var(--ease-spring),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 220ms ease,
+    opacity 160ms ease;
+}
+.press:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.95);
+  transition-duration: 90ms, 160ms, 160ms, 160ms, 220ms, 160ms;
+  transition-timing-function: ease-out;
+}
+/* Wide rows (sidebar links, account button) squeeze less, or they visibly shrink. */
+.press.press--soft:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Clickable cards: rise with a deeper shadow on hover, settle when pressed. */
+.lift {
+  transition:
+    transform 520ms var(--ease-spring-soft),
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 320ms var(--ease-out);
+}
+@media (hover: hover) {
+  .lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 1px 0 var(--surface-inset) inset, 0 18px 40px -18px color-mix(in srgb, var(--color-ex-shade) 85%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--color-ex-shade) 40%, transparent);
+  }
+}
+.lift:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+  transition-duration: 120ms, 200ms, 200ms, 200ms;
+}
+
+/* A sweep of light across a call to action on hover. The sweep sits behind the label. */
+.sheen {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 25%, rgb(255 255 255 / 0.3) 48%, rgb(255 255 255 / 0.08) 56%, transparent 72%);
+  transform: translateX(-120%);
+}
+.sheen--aurora::after {
+  background: linear-gradient(105deg, transparent 22%, rgb(52 245 164 / 0.35) 40%, rgb(34 211 238 / 0.35) 50%, rgb(139 92 246 / 0.3) 60%, transparent 76%);
+}
+@media (hover: hover) {
+  .sheen:hover:not(:disabled)::after {
+    transform: translateX(120%);
+    transition: transform 850ms var(--ease-out);
+  }
+}
+
+/* Cursor spotlight. lib/motion.ts writes --mx/--my (px, relative to the element) while the
+   pointer is over it; the glow is painted only on hover. Uses ::before (border) and ::after
+   (fill), so don't combine with .aurora-ring or .sheen on the same element. */
+.spotlight {
+  position: relative;
+  isolation: isolate;
+}
+.spotlight::before,
+.spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 400ms var(--ease-out);
+}
+.spotlight::before {
+  padding: 1px;
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 0%), rgb(var(--spot-rgb) / calc(0.28 * var(--spot-strength))), rgb(var(--spot-rgb) / calc(0.06 * var(--spot-strength))) 45%, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  z-index: 1;
+}
+.spotlight::after {
+  z-index: -1;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 0%), rgb(var(--spot-rgb) / calc(0.055 * var(--spot-strength))), transparent 65%);
+}
+.spotlight--aurora::before {
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 0%), rgb(52 245 164 / 0.6), rgb(34 211 238 / 0.4) 25%, rgb(139 92 246 / 0.25) 50%, transparent 72%);
+}
+.spotlight--aurora::after {
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 0%), rgb(34 211 238 / 0.08), rgb(139 92 246 / 0.04) 40%, transparent 68%);
+}
+/* Border only. No stacking context, so a menu opened inside a big panel can still overlap the
+   panels after it. */
+.spotlight--edge {
+  isolation: auto;
+}
+.spotlight--edge::after {
+  display: none;
+}
+@media (hover: hover) {
+  .spotlight:hover::before,
+  .spotlight:hover::after {
+    opacity: 1;
+  }
+}
+
+/* Raised card material. In the components layer so a Tailwind bg/border utility can still override. */
+@layer components {
+  .surface {
+    background:
+      linear-gradient(180deg, var(--surface-hi), transparent 120px),
+      var(--color-ex-card);
+    border: 1px solid var(--surface-edge);
+    box-shadow:
+      inset 0 1px 0 var(--surface-inset),
+      0 1px 2px color-mix(in srgb, var(--color-ex-shade) 35%, transparent),
+      0 16px 40px -24px color-mix(in srgb, var(--color-ex-shade) 70%, transparent);
+  }
+}
+
+/* Entrance: fade and rise once on mount. `backwards` fill, so once it ends hover/press
+   transforms work again. --i (or .stagger) offsets the start. */
+.reveal,
+.stagger > * {
+  animation: reveal 560ms var(--ease-out) backwards;
+  animation-delay: calc(var(--reveal-delay, 0ms) + var(--i, 0) * 55ms);
+}
+.stagger > :nth-child(1) { --i: 0; }
+.stagger > :nth-child(2) { --i: 1; }
+.stagger > :nth-child(3) { --i: 2; }
+.stagger > :nth-child(4) { --i: 3; }
+.stagger > :nth-child(5) { --i: 4; }
+.stagger > :nth-child(6) { --i: 5; }
+.stagger > :nth-child(7) { --i: 6; }
+.stagger > :nth-child(n + 8) { --i: 7; }
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+.reveal-fade {
+  animation: fade-in 420ms var(--ease-out) backwards;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+/* Auth: the logo floats gently; a loading bar glides; an error gives a small shake. */
+.logo-float {
+  animation: logo-float 6s var(--ease-in-out) infinite;
+}
+@keyframes logo-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+.loading-bar {
+  animation: loading-bar 1.3s var(--ease-in-out) infinite;
+}
+@keyframes loading-bar {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(200%); }
+}
+.error-shake {
+  animation: error-shake 420ms var(--ease-out) backwards;
+}
+@keyframes error-shake {
+  0% { opacity: 0; transform: translateX(0); }
+  20% { opacity: 1; transform: translateX(-5px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(1px); }
+}
+
+/* Chat: your message slides in from the right. */
+.msg-in-right {
+  animation: msg-in-right 420ms var(--ease-spring-soft) backwards;
+}
+@keyframes msg-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(14px) scale(0.97);
+  }
+}
+
+/* Headline words rising out of a mask, one after another (AI home greeting). */
+.rise-word {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+.rise-word > span {
+  display: inline-block;
+  animation: rise-word 820ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+@keyframes rise-word {
+  from {
+    opacity: 0;
+    transform: translateY(105%) rotate(2deg);
+  }
+}
+
+/* Menus, popovers, floating panels: grow from their anchor. */
+.pop-in {
+  transform-origin: var(--origin, top left);
+  animation: pop-in 260ms var(--ease-spring-soft) backwards;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(var(--pop-y, -4px));
+  }
+}
+.pop-out {
+  transform-origin: var(--origin, top left);
+  animation: pop-out 150ms ease-in forwards;
+  pointer-events: none;
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96) translateY(var(--pop-y, -4px));
+  }
+}
+
+/* Dialogs. */
+.backdrop-in {
+  animation: fade-in 200ms ease-out backwards;
+}
+.modal-in {
+  animation: modal-in 380ms var(--ease-spring-soft) backwards;
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+}
+
+/* Toasts: spring in from the right, slip out, with a draining timer line. */
+.toast-in {
+  animation: toast-in 520ms var(--ease-spring-soft) backwards;
+}
+.toast-out {
+  animation: toast-out 180ms ease-in forwards;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.96);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(18px) scale(0.97);
+  }
+}
+.toast-timer {
+  transform-origin: left;
+  animation: toast-timer linear forwards;
+}
+@keyframes toast-timer {
+  to { transform: scaleX(0); }
+}
+
+/* Loading placeholder with a moving shimmer (a transformed gradient, no repaint). */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--color-fg) 5.5%, transparent);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-fg) 7%, transparent) 50%, transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.6s var(--ease-in-out) infinite;
+}
+@keyframes shimmer {
+  to { transform: translateX(100%); }
+}
+
+/* Large titles: white to silver, like Apple's product headlines. */
+.text-shine {
+  background: linear-gradient(180deg, var(--shine-from) 20%, var(--shine-to) 110%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Typing indicator: three dots that bob in turn. */
+.typing-dot {
+  animation: typing-dot 1.2s var(--ease-in-out) infinite;
+}
+@keyframes typing-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+
+/* Voice chat: five bars that move with what it is doing (listening, thinking, speaking). */
+.voice-wave {
+  display: inline-flex;
+  height: 26px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+}
+.voice-wave > span {
+  width: 3px;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(to top, var(--color-aurora-teal), var(--color-aurora-violet));
+  transform: scaleY(0.25);
+  animation: voice-bar 1s var(--ease-in-out) infinite;
+}
+.voice-wave--thinking > span {
+  animation-name: voice-think;
+  animation-duration: 1.4s;
+}
+.voice-wave--speaking > span {
+  animation-duration: 0.62s;
+  background: linear-gradient(to top, var(--color-aurora-green), var(--color-aurora-teal));
+}
+@keyframes voice-bar {
+  0%, 100% { transform: scaleY(0.25); }
+  50% { transform: scaleY(1); }
+}
+@keyframes voice-think {
+  0%, 100% { transform: scaleY(0.2); opacity: 0.45; }
+  50% { transform: scaleY(0.45); opacity: 1; }
+}
+
+/* Active tracking: the dot on the tracking button beats while a range is being watched. */
+.track-pulse {
+  animation: track-pulse 1.8s var(--ease-in-out) infinite;
+}
+@keyframes track-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(34 211 238 / 0.55); }
+  70%, 100% { box-shadow: 0 0 0 7px rgb(34 211 238 / 0); }
+}
+
+/* The AI orb button: a slow aurora halo turning behind it, and a breath while the AI works. */
+.orb-halo {
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, var(--color-aurora-green), var(--color-aurora-teal), var(--color-aurora-blue), var(--color-aurora-violet), var(--color-aurora-pink), var(--color-aurora-green));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  opacity: 0.55;
+  animation: spin 8s linear infinite;
+  transition: opacity 300ms ease;
+}
+.orb-breathe {
+  animation: breathe 2.4s var(--ease-in-out) infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes breathe {
+  0%, 100% { transform: scale(1); opacity: 0.6; }
+  50% { transform: scale(1.12); opacity: 0; }
+}
+
+/* A little life on icons inside hovered controls. */
+@media (hover: hover) {
+  .icon-nudge > svg,
+  .icon-nudge > img {
+    transition: transform 420ms var(--ease-spring);
+  }
+  .icon-nudge:hover > svg,
+  .icon-nudge:hover > img {
+    transform: scale(1.12) rotate(-4deg);
+  }
+  /* An icon that pops when its whole card (.group) is hovered. */
+  .icon-pop > svg {
+    transition: transform 420ms var(--ease-spring);
+  }
+  .group:hover .icon-pop > svg {
+    transform: scale(1.14) rotate(-6deg);
+  }
+  .arrow-nudge svg {
+    transition: transform 380ms var(--ease-spring);
+  }
+  .arrow-nudge:hover:not(:disabled) svg {
+    transform: translateY(-2px);
+  }
+  .slide-arrow {
+    opacity: 0;
+    transform: translateX(-6px);
+    transition: opacity 200ms ease, transform 380ms var(--ease-spring);
+  }
+  .group:hover .slide-arrow {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press,
+  .lift,
+  .icon-nudge > svg,
+  .icon-nudge > img,
+  .icon-pop > svg,
+  .arrow-nudge svg {
+    transition-property: background-color, border-color, color, box-shadow, opacity;
+  }
+  .press:active,
+  .press.press--soft:active,
+  .lift:hover,
+  .lift:active,
+  .icon-nudge:hover > svg,
+  .icon-nudge:hover > img,
+  .group:hover .icon-pop > svg,
+  .arrow-nudge:hover svg {
+    transform: none !important;
+  }
+  .slide-arrow {
+    transition: opacity 200ms ease;
+  }
+  .sheen::after,
+  .skeleton::after,
+  .orb-halo,
+  .orb-breathe {
+    animation: none;
+    display: none;
+  }
+  .reveal,
+  .stagger > *,
+  .reveal-fade,
+  .rise-word > span,
+  .pop-in,
+  .pop-out,
+  .backdrop-in,
+  .modal-in,
+  .toast-in,
+  .toast-out,
+  .typing-dot,
+  .voice-wave > span,
+  .track-pulse,
+  .msg-in-right,
+  .logo-float,
+  .error-shake,
+  button:focus-visible,
+  a:focus-visible {
+    animation: none;
+  }
+}
+
+/* The AI orb button keeps its aurora glow under the glass shadow. */
+.orb-button {
+  box-shadow:
+    inset 0 1px 0 var(--lg-hi),
+    inset 0 0 18px var(--lg-glow),
+    0 10px 40px -6px rgb(52 245 164 / 0.35),
+    0 8px 32px -8px rgb(139 92 246 / 0.45);
+}
+@media (hover: hover) {
+  .orb-button:hover {
+    box-shadow:
+      inset 0 1px 0 var(--lg-hi),
+      inset 0 0 18px var(--lg-glow),
+      0 14px 48px -6px rgb(52 245 164 / 0.5),
+      0 10px 40px -8px rgb(139 92 246 / 0.6);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Chat charts and replies (components/ai/ChatChart.tsx, chat-parts.tsx). A reply's orb pops in and
+ * its text rises; cards land with a soft spring; a chart the assistant draws in the chat plays in
+ * order: candles rise left to right (--d staggers them), indicator lines draw themselves, levels
+ * sweep across, then the price tags slide in and the last price starts a slow ping. Transform,
+ * opacity and stroke offsets only.
+ * ---------------------------------------------------------------------------------------------- */
+.msg-in-ai {
+  animation: msg-in-ai 460ms var(--ease-out) backwards;
+}
+@keyframes msg-in-ai {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.msg-in-ai .msg-orb {
+  display: inline-flex;
+  animation: msg-orb 640ms var(--ease-spring) backwards;
+}
+@keyframes msg-orb {
+  from {
+    opacity: 0;
+    transform: scale(0.3) rotate(-120deg);
+  }
+}
+.block-in {
+  animation: block-in 560ms var(--ease-spring-soft) backwards;
+}
+@keyframes block-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+}
+
+/* The chart card: its aurora edge flares as it lands, then settles to a hint; one light sweep. */
+.chat-chart::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--color-aurora-green), var(--color-aurora-teal) 35%, var(--color-aurora-violet) 70%, var(--color-aurora-pink));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+  opacity: 0.22;
+  animation: cc-ring 1700ms var(--ease-out) backwards;
+}
+@keyframes cc-ring {
+  0% { opacity: 0; }
+  30% { opacity: 0.9; }
+}
+.chat-chart::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgb(52 245 164 / 0.07) 45%, rgb(139 92 246 / 0.09) 52%, transparent 62%);
+  transform: translateX(-110%);
+  animation: cc-sheen 1500ms var(--ease-out) 350ms forwards;
+}
+@keyframes cc-sheen {
+  to { transform: translateX(110%); }
+}
+
+.cc-candle,
+.cc-vol,
+.cc-hist,
+.cc-sweep,
+.cc-pop,
+.cc-ping {
+  transform-box: fill-box;
+}
+.cc-candle {
+  transform-origin: 50% 50%;
+  animation: cc-candle 520ms var(--ease-spring-soft) backwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes cc-candle {
+  from {
+    opacity: 0;
+    transform: scaleY(0.05);
+  }
+}
+.cc-vol,
+.cc-hist {
+  transform-origin: 50% 100%;
+  animation: cc-grow 520ms var(--ease-out) backwards;
+  animation-delay: var(--d, 0ms);
+}
+.cc-hist {
+  transform-origin: 50% 50%;
+}
+@keyframes cc-grow {
+  from { transform: scaleY(0); }
+}
+.cc-draw {
+  stroke-dasharray: 1;
+  animation: cc-draw 1100ms var(--ease-in-out) backwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes cc-draw {
+  from { stroke-dashoffset: 1; }
+}
+.cc-sweep {
+  transform-origin: 0% 50%;
+  animation: cc-sweep 760ms var(--ease-out) backwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes cc-sweep {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+}
+.cc-pop {
+  transform-origin: 50% 50%;
+  animation: cc-pop 420ms var(--ease-spring) backwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes cc-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+.cc-tag {
+  animation: cc-tag 460ms var(--ease-spring-soft) backwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes cc-tag {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.cc-fade {
+  animation: fade-in 700ms var(--ease-out) backwards;
+  animation-delay: var(--d, 0ms);
+}
+.cc-legend {
+  animation: reveal 560ms var(--ease-out) 600ms backwards;
+}
+.cc-ping {
+  transform-origin: 50% 50%;
+  opacity: 0;
+  animation: cc-ping 2400ms var(--ease-out) infinite;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes cc-ping {
+  0% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+.cc-loading-line {
+  stroke-dasharray: 1;
+  animation: cc-loading 1.6s var(--ease-in-out) infinite alternate;
+}
+@keyframes cc-loading {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-in-ai,
+  .msg-in-ai .msg-orb,
+  .block-in,
+  .chat-chart::before,
+  .cc-candle,
+  .cc-vol,
+  .cc-hist,
+  .cc-draw,
+  .cc-sweep,
+  .cc-pop,
+  .cc-tag,
+  .cc-fade,
+  .cc-legend,
+  .cc-loading-line {
+    animation: none;
+  }
+  .chat-chart::after,
+  .cc-ping {
+    display: none;
+  }
+}
+
+/* ---- Backtest space ------------------------------------------------------------------------- */
+/* The robustness score fills its ring; histogram bars rise from the baseline. */
+.score-ring {
+  transition: stroke-dashoffset 900ms var(--ease-spring-soft);
+  animation: score-ring 1100ms var(--ease-spring-soft) both;
+}
+@keyframes score-ring {
+  from { stroke-dashoffset: var(--ring-from); }
+}
+.bar-grow {
+  transform-origin: bottom;
+  animation: bar-grow 520ms var(--ease-spring-soft) both;
+}
+@keyframes bar-grow {
+  from { transform: scaleY(0); }
+}
+/* A run that is queued or running breathes. */
+.run-pulse {
+  animation: run-pulse 1.4s ease-in-out infinite;
+}
+@keyframes run-pulse {
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .score-ring, .bar-grow, .run-pulse { animation: none; transition: none; }
+}
+
+/* ---- Replay space --------------------------------------------------------------------------- */
+/* Breakdown bars grow out from the centre line. */
+.bar-grow-x {
+  animation: bar-grow-x 520ms var(--ease-spring-soft) both;
+}
+.bar-grow-x.left-1\/2 { transform-origin: left; }
+.bar-grow-x.right-1\/2 { transform-origin: right; }
+@keyframes bar-grow-x {
+  from { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-grow-x { animation: none; }
+}
+
+/* ---- Community ------------------------------------------------------------------------------ */
+/* The heart springs when a post is liked. */
+.like-pop {
+  animation: like-pop 420ms var(--ease-spring) both;
+}
+@keyframes like-pop {
+  from { transform: scale(0.6); }
+}
+/* Media strips and attachment rows scroll sideways without a scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .like-pop { animation: none; }
+}
+
+/* ---------------------------------------------------------------- Kept from the earlier TradingGurukul styles */
 /* Assistant replies: markdown. */
 .md > * + * {
   margin-top: 0.7em;

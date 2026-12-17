@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Page, Segmented } from "../components/shell/Page";
 import type { Route } from "./+types/calendar";
 import { humanizeApiError } from "../lib/auth";
 import { addDays, dayNews, istDay, istTime, listEarnings, listEvents, weekStart, type DayNews, type EarningsItem, type EconomicEvent, type Impact, type Market } from "../lib/calendar/api";
@@ -147,21 +148,22 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-5 py-6 md:px-2">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[26px] font-semibold tracking-tight text-ex-text">Calendar</h1>
-          <p className="mt-1 text-body text-ex-muted">Economic releases and company earnings, day by day. Times are in IST.</p>
-        </div>
-        <div className="flex gap-2" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === "economic"} onClick={() => setTab("economic")} className={chip(tab === "economic")}>
-            Economic events
-          </button>
-          <button type="button" role="tab" aria-selected={tab === "earnings"} onClick={() => setTab("earnings")} className={chip(tab === "earnings")}>
-            Earnings
-          </button>
-        </div>
-      </div>
+    <Page
+      title="Calendar"
+      subtitle="Economic releases and company earnings, day by day. Times are in IST."
+      width="max-w-5xl"
+      actions={
+        <Segmented
+          label="Calendar"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: "economic", label: "Economic events" },
+            { id: "earnings", label: "Earnings" },
+          ]}
+        />
+      }
+    >
 
       <div className="mt-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -282,6 +284,6 @@ export default function CalendarPage() {
         </p>
       </div>
       <DayNewsSection date={selected} />
-    </div>
+    </Page>
   );
 }

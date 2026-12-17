@@ -41,14 +41,12 @@ async function errorFrom(res: Response): Promise<ApiError> {
   try {
     const json = (await res.json()) as {
       error?: string;
-      /** The terminal module's error shape. */
-      detail?: string;
       message?: string;
       code?: string;
       fields?: Record<string, string>;
     };
     const fieldMessage = json.fields ? Object.values(json.fields)[0] : undefined;
-    message = fieldMessage ?? json.error ?? (typeof json.detail === "string" ? json.detail : undefined) ?? json.message ?? message;
+    message = fieldMessage ?? json.error ?? json.message ?? message;
     code = json.code;
     fields = json.fields;
   } catch {
@@ -64,13 +62,16 @@ export interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  /** Lets the request finish after the page is hidden or closed (a last save). */
+  keepalive?: boolean;
 }
 
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, signal, headers } = options;
+  const { method = "GET", body, signal, headers, keepalive } = options;
   const res = await fetch(path, {
     method,
     signal,
+    ...(keepalive ? { keepalive: true } : {}),
     credentials: "include",
     headers: {
       Accept: "application/json",

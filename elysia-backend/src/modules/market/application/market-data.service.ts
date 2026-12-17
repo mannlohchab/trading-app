@@ -4,6 +4,14 @@ import type { Candle, Instrument, Ticker } from '../domain/types';
 import { MarketError, ProviderUnavailableError } from './errors';
 import type { Cache, CandleCoverage, CandleRepository, Clock, InstrumentRepository, MarketDataProvider, StoredInstrument } from './ports';
 
+/** Points per sparkline (the Market page's small charts): a day of hourly closes by default. */
+export const SPARKLINE_POINTS = { default: 24, max: 96 } as const;
+/** How long one exchange's sparklines are reused. Forex costs API calls per pair, so it is kept longer. */
+const SPARKLINE_TTL_MS: Record<string, number> = { FOREX: 30 * 60_000 };
+const SPARKLINE_TTL_DEFAULT_MS = 2 * 60_000;
+/** Stored candles stand in when the exchange fails, but only if they are this recent. */
+const SPARKLINE_STORED_MAX_AGE_MS = 6 * 60 * 60_000;
+
 export type TickerSort = 'volume' | 'gainers' | 'losers';
 
 export class MarketDataService {
@@ -90,6 +98,42 @@ export class MarketDataService {
    * Candles from the exchange. Closed candles are saved to Postgres; if the exchange is unavailable
    * the stored history is served instead (`source: "store"`).
    */
+  /** Close prices per symbol for small list charts, cached per exchange; a failed symbol gets stored closes or none. */
+  async sparklines(input: { exchange: string; symbols: string[]; timeframe: Timeframe; limit?: number }): Promise<{ symbol: string; closes: string[] }[]> {
+    const provider = this.provider(input.exchange);
+    const symbols = [...new Set(input.symbols.map(s => normalizeSymbol(s)))];
+    if (!symbols.length || symbols.length > LIMITS.tickersPerRequest || symbols.includes(null)) {
+      throw new MarketError('INVALID_REQUEST', `Provide 1 to ${LIMITS.tickersPerRequest} valid symbols.`);
+    }
+    const known = await this.deps.instruments.findActive(provider.exchange, symbols as string[]);
+    const limit = Math.min(SPARKLINE_POINTS.max, Math.max(2, input.limit ?? SPARKLINE_POINTS.default));
+    const ttl = SPARKLINE_TTL_MS[provider.exchange] ?? SPARKLINE_TTL_DEFAULT_MS;
+
+    return Promise.all((symbols as string[]).map(async symbol => {
+      const instrument = known.get(symbol);
+      if (!instrument) return { symbol, closes: [] };
+      const key = `spark:${provider.exchange}:${symbol}:${input.timeframe}:${limit}`;
+      const candles = await this.deps.cache
+        .getOrLoad(key, ttl, async () => {
+          const now = this.deps.clock.now().getTime();
+          const fetched = (await provider.fetchCandles(symbol, input.timeframe, { limit }))
+            .filter(isValidCandle)
+            .map(c => ({ ...c, isClosed: c.isClosed && c.closeTime < now }));
+          const closed = fetched.filter(c => c.isClosed);
+          if (closed.length) {
+            await this.deps.candles.saveClosed(instrument.id, input.timeframe, closed).catch(error => this.deps.log?.('Saving candles failed', error));
+          }
+          return fetched;
+        })
+        .catch(async () => {
+          const stored = await this.deps.candles.latest(instrument.id, input.timeframe, { limit }).catch(() => []);
+          const newest = stored.at(-1);
+          return newest && this.deps.clock.now().getTime() - newest.closeTime <= SPARKLINE_STORED_MAX_AGE_MS ? stored : [];
+        });
+      return { symbol, closes: candles.map(c => c.close) };
+    }));
+  }
+
   async candles(input: { exchange: string; symbol: string; timeframe: Timeframe; limit?: number; endTime?: number }): Promise<{
     exchange: string; symbol: string; timeframe: Timeframe; source: 'exchange' | 'store'; candles: Candle[];
   }> {

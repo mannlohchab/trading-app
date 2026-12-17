@@ -1,194 +1,275 @@
-import { useEffect, useRef, useState } from "react";
-import { NavLink, useNavigate, useParams } from "react-router";
-import { humanizeApiError, useAuth } from "../../lib/auth";
-import { useChats } from "../../lib/ai/conversations";
-import type { Conversation } from "../../lib/ai/api";
-import { useTheme } from "../../lib/theme";
-import { CalendarIcon, CloseIcon, LogoutIcon, MoonIcon, MoreIcon, PlusIcon, ResultsIcon, SearchIcon, SidebarIcon, SunIcon, TerminalIcon, UserIcon } from "./icons";
+// The app's left sidebar: a translucent macOS-style column with the pages, the paper balance and
+// the account menu. Collapses to an icon rail (remembered in this browser).
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router";
+import { displayName, useAuth } from "../../lib/auth";
+import { formatUsd } from "../../lib/format";
+import { useTradingStore } from "../../lib/trading-store";
+import { Logo } from "../Logo";
+import { useDismiss } from "../ui/dismiss";
+import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
+import { Skeleton } from "../ui/Skeleton";
+import { ThemeSwitcher } from "../ui/ThemeSwitcher";
 
-const navItem =
-  "flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-control text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium";
+const COLLAPSED_KEY = "app.sidebarCollapsed";
 
-export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle: () => void; onNavigate: () => void }) {
-  const { user, logout } = useAuth();
-  const [theme, toggleTheme] = useTheme();
-  const chats = useChats();
-  const [filter, setFilter] = useState("");
-  const query = filter.trim().toLowerCase();
-  const shown = query ? chats.items.filter((c) => (c.title ?? "New chat").toLowerCase().includes(query)) : chats.items;
-  const label = (text: string) => (collapsed ? <span className="sr-only">{text}</span> : <span className="truncate">{text}</span>);
+const icon = (d: ReactNode) => (
+  <svg viewBox="0 0 24 24" className="size-[17px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    {d}
+  </svg>
+);
+
+export const NAV: { to: string; label: string; icon: ReactNode; hint: string }[] = [
+  {
+    to: "/home",
+    label: "TradingGurukul AI",
+    hint: "Ask, learn, and let the AI drive your charts",
+    icon: icon(
+      <>
+        <path d="M12 3c.6 4.8 3.2 7.4 8 8-4.8.6-7.4 3.2-8 8-.6-4.8-3.2-7.4-8-8 4.8-.6 7.4-3.2 8-8Z" />
+        <path d="M19 3v3M17.5 4.5h3" />
+      </>,
+    ),
+  },
+  {
+    to: "/market",
+    label: "Market",
+    hint: "Forex and crypto prices",
+    icon: icon(
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
+      </>,
+    ),
+  },
+  {
+    to: "/chart",
+    label: "Chart",
+    hint: "Trading terminal",
+    icon: icon(
+      <>
+        <path d="M4 20V4M4 20h16" />
+        <path d="M8 14v3M8 9v2M12 11v5M12 6v2M16 13v2M16 7v3" />
+        <rect x="7" y="11" width="2" height="3" rx=".5" />
+        <rect x="11" y="8" width="2" height="3" rx=".5" />
+        <rect x="15" y="10" width="2" height="3" rx=".5" />
+      </>,
+    ),
+  },
+  {
+    to: "/backtest",
+    label: "Backtest",
+    hint: "Build, test and analyze strategies",
+    icon: icon(
+      <>
+        <path d="M4 19.5h16" />
+        <path d="M5 15.5 9 11l3 2.5L19 6" />
+        <path d="M15.5 6H19v3.5" />
+        <circle cx="5" cy="15.5" r="1.2" fill="currentColor" stroke="none" />
+        <circle cx="9" cy="11" r="1.2" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="13.5" r="1.2" fill="currentColor" stroke="none" />
+      </>,
+    ),
+  },
+  {
+    to: "/portfolio",
+    label: "Portfolio",
+    hint: "Positions, orders and journal",
+    icon: icon(
+      <>
+        <rect x="3" y="7" width="18" height="13" rx="2.5" />
+        <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12h18" />
+      </>,
+    ),
+  },
+  {
+    to: "/news",
+    label: "News",
+    hint: "Market headlines",
+    icon: icon(
+      <>
+        <path d="M5 4h11a1 1 0 0 1 1 1v14a1 1 0 0 0 1 1H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1Z" />
+        <path d="M17 8h2a1 1 0 0 1 1 1v9a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h3" />
+      </>,
+    ),
+  },
+  {
+    to: "/calendar",
+    label: "Calendar",
+    hint: "Economic events",
+    icon: icon(
+      <>
+        <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+        <path d="M3.5 10h17M8 3v4M16 3v4" />
+      </>,
+    ),
+  },
+  {
+    to: "/community",
+    label: "Community",
+    hint: "Ideas from other traders",
+    icon: icon(
+      <>
+        <circle cx="9" cy="8" r="3.2" />
+        <path d="M3 19.5c.6-3.3 3-5.2 6-5.2s5.4 1.9 6 5.2" />
+        <circle cx="17" cy="9" r="2.4" />
+        <path d="M16.5 14.4c2.4.1 4 1.6 4.5 4.1" />
+      </>,
+    ),
+  },
+];
+
+/** Phones and narrow windows always get the icon rail. */
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia("(max-width: 767px)");
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia("(max-width: 767px)").matches,
+    () => false,
+  );
+}
+
+/** Height of a nav row (h-9) plus the gap between rows (gap-0.5). */
+const ROW_STRIDE = 38;
+
+export function Sidebar() {
+  const { pathname } = useLocation();
+  const activeIndex = NAV.findIndex((n) => pathname === n.to || pathname.startsWith(`${n.to}/`));
+  const [preferCollapsed, setCollapsed] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(COLLAPSED_KEY) === "1");
+  const narrow = useNarrow();
+  const collapsed = preferCollapsed || narrow;
+  const toggle = () =>
+    setCollapsed((c) => {
+      window.localStorage.setItem(COLLAPSED_KEY, c ? "0" : "1");
+      return !c;
+    });
 
   return (
-    <aside className={`flex h-full flex-col border-ex-border bg-ex-panel md:rounded-2xl md:border md:shadow-card ${collapsed ? "w-14" : "w-64"} transition-[width] duration-150`} aria-label="Sidebar">
-      <div className={`flex h-14 shrink-0 items-center ${collapsed ? "justify-center" : "justify-between px-3"}`}>
-        {!collapsed && (
-          <NavLink to="/" onClick={onNavigate} className="flex items-center gap-2 text-control font-semibold text-ex-text">
-            <img src="/terminal/img/icon.png" alt="" width={24} height={24} className="rounded-md" />
-            TradingGurukul
-          </NavLink>
+    <nav
+      aria-label="Main"
+      className={`sidebar relative z-30 flex shrink-0 flex-col border-r border-fg/[0.06] bg-gradient-to-b from-ex-sidebar to-ex-sidebar-2 transition-[width] duration-300 ease-(--ease-out) ${
+        collapsed ? (narrow ? "w-[56px]" : "w-[68px]") : "w-[228px]"
+      }`}
+    >
+      <div className={`flex h-16 items-center ${collapsed ? "justify-center" : "gap-2 pl-4 pr-3"}`}>
+        <Link to="/home" viewTransition aria-label="TradingGurukul home" className="icon-nudge flex min-w-0 items-center gap-2.5 rounded-lg">
+          <Logo className={collapsed ? "h-6 w-auto" : "h-7 w-auto"} title="" />
+          {!collapsed && <span className="font-display text-[17px] font-semibold tracking-[-0.02em] text-ex-text">TradingGurukul</span>}
+        </Link>
+        {!narrow && (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`press icon-nudge grid size-7 place-items-center rounded-md text-ex-muted hover:bg-fg/[0.06] hover:text-ex-text ${collapsed ? "absolute -right-3.5 top-[18px] border border-fg/[0.08] bg-ex-panel-2 shadow-[0_4px_12px_-2px_color-mix(in_srgb,var(--color-ex-shade)_60%,transparent)]" : "ml-auto"}`}
+          >
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+              <path d="M9.5 4.5v15" />
+            </svg>
+          </button>
         )}
-        <button type="button" onClick={onToggle} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} className="hidden size-8 items-center justify-center rounded-md text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text md:flex">
-          <SidebarIcon />
-        </button>
-        <button type="button" onClick={onNavigate} aria-label="Close menu" className="flex size-8 items-center justify-center rounded-md text-ex-muted hover:bg-ex-panel-2 md:hidden">
-          <CloseIcon />
-        </button>
       </div>
 
-      <nav className="flex flex-col gap-0.5 px-2" aria-label="Main">
-        <NavLink to="/" end onClick={onNavigate} title="New chat" className={navItem}>
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-ex-accent text-white">
-            <PlusIcon size={13} />
+      <ul className={`relative mt-1 flex flex-col gap-0.5 ${collapsed ? "px-2.5" : "px-3"}`}>
+        {/* The active page's pill: one element that springs from row to row. */}
+        {activeIndex >= 0 && (
+          <span
+            aria-hidden
+            className={`pointer-events-none absolute top-0 h-9 transition-transform duration-500 ease-(--ease-spring-soft) motion-reduce:transition-none ${
+              collapsed ? "inset-x-2.5" : "inset-x-3"
+            }`}
+            style={{ transform: `translateY(${activeIndex * ROW_STRIDE}px)` }}
+          >
+            {/* .aurora-ring sets position: relative, so it can't sit on the absolute wrapper itself. */}
+            <span className="lg aurora-ring block size-full rounded-[10px]" />
           </span>
-          {label("New chat")}
-        </NavLink>
-        <a href="/terminal/" title="Open terminal" className={navItem}>
-          <TerminalIcon className="shrink-0 text-ex-muted" />
-          {label("Open terminal")}
-        </a>
-        <NavLink to="/backtests" onClick={onNavigate} title="Backtest" className={navItem}>
-          <ResultsIcon className="shrink-0 text-ex-muted" />
-          {label("Backtest")}
-        </NavLink>
-        <NavLink to="/calendar" onClick={onNavigate} title="Calendar" className={navItem}>
-          <CalendarIcon className="shrink-0 text-ex-muted" />
-          {label("Calendar")}
-        </NavLink>
-      </nav>
+        )}
+        {NAV.map((item, i) => (
+          <li key={item.to} className="reveal" style={{ "--i": i } as React.CSSProperties}>
+            <NavLink
+              to={item.to}
+              viewTransition
+              title={collapsed ? item.label : item.hint}
+              className={({ isActive }) =>
+                `press press--soft icon-nudge group relative flex h-9 items-center gap-3 rounded-[10px] text-[13.5px] ${collapsed ? "justify-center" : "px-2.5"} ${
+                  isActive ? "font-medium text-ex-text [&>svg]:text-ex-glow" : "text-ex-text-2 hover:bg-fg/[0.05] hover:text-ex-text"
+                }`
+              }
+            >
+              {item.icon}
+              {!collapsed && <span className="truncate">{item.label}</span>}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
 
-      {!collapsed ? (
-        <div className="mt-4 flex min-h-0 flex-1 flex-col px-2">
-          <div className="flex items-center justify-between px-2.5 pb-1.5 text-micro font-semibold uppercase tracking-wide text-ex-muted">Chats</div>
-          <label className="relative mb-1.5 block">
-            <SearchIcon size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ex-muted" />
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search chats" aria-label="Search chats" className="h-8 w-full rounded-full border border-ex-border bg-ex-panel-2 pl-8 pr-2 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent" />
-          </label>
-          <ChatList items={shown} filtered={!!query} onNavigate={onNavigate} />
-        </div>
-      ) : (
-        <div className="flex-1" />
-      )}
-
-      <div className="flex flex-col gap-0.5 border-t border-ex-border p-2">
-        <div className={`flex h-9 items-center gap-2.5 px-2.5 text-control text-ex-text ${collapsed ? "justify-center" : ""}`} title={user?.email}>
-          <UserIcon className="shrink-0 text-ex-muted" />
-          {label(user?.name || user?.email || "Account")}
-        </div>
-        <button type="button" onClick={toggleTheme} title={theme === "dark" ? "Light mode" : "Dark mode"} className={navItem}>
-          {theme === "dark" ? <SunIcon className="shrink-0 text-ex-muted" /> : <MoonIcon className="shrink-0 text-ex-muted" />}
-          {label(theme === "dark" ? "Light mode" : "Dark mode")}
-        </button>
-        <button type="button" onClick={() => void logout()} title="Sign out" className={navItem}>
-          <LogoutIcon className="shrink-0 text-ex-muted" />
-          {label("Sign out")}
-        </button>
+      <div className="mt-auto border-t border-fg/[0.05] p-3">
+        <Account collapsed={collapsed} />
       </div>
-    </aside>
+    </nav>
   );
 }
 
-function ChatList({ items, filtered, onNavigate }: { items: Conversation[]; filtered: boolean; onNavigate: () => void }) {
-  const chats = useChats();
-  const bottom = useRef<HTMLDivElement>(null);
-
-  // Load the next page when the end of the list scrolls into view.
-  useEffect(() => {
-    const el = bottom.current;
-    if (!el || !chats.hasMore) return;
-    const io = new IntersectionObserver((entries) => entries[0]?.isIntersecting && void chats.loadMore());
-    io.observe(el);
-    return () => io.disconnect();
-  }, [chats.hasMore, chats.loadMore, items.length]);
-
-  if (chats.loading) return <p className="px-2.5 py-2 text-body text-ex-muted">Loading chats…</p>;
-  if (chats.error && !items.length)
-    return (
-      <p className="px-2.5 py-2 text-body text-ex-down" role="alert">
-        {chats.error}{" "}
-        <button type="button" onClick={() => void chats.refresh()} className="underline">
-          Retry
-        </button>
-      </p>
-    );
-  if (!items.length) return <p className="px-2.5 py-2 text-body text-ex-muted">{filtered ? "No chats match." : "No chats yet. Ask something to start one."}</p>;
-
-  return (
-    <ul className="-mx-0.5 min-h-0 flex-1 overflow-y-auto px-0.5">
-      {items.map((c) => (
-        <ChatRow key={c.id} chat={c} onNavigate={onNavigate} />
-      ))}
-      <div ref={bottom} className="h-1" />
-    </ul>
-  );
-}
-
-function ChatRow({ chat, onNavigate }: { chat: Conversation; onNavigate: () => void }) {
-  const chats = useChats();
+function Account({ collapsed }: { collapsed: boolean }) {
+  const { user, logout } = useAuth();
+  const { account, accountStatus } = useTradingStore();
   const navigate = useNavigate();
-  const { id: activeId } = useParams();
-  const [menu, setMenu] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(chat.title ?? "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const root = useRef<HTMLLIElement>(null);
-  const title0 = chat.title || "New chat";
-  const streaming = chats.streamingId === chat.id;
-
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setMenu(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [menu]);
-
-  const save = async () => {
-    setEditing(false);
-    const next = title.trim();
-    if (!next || next === chat.title) return;
-    try {
-      await chats.rename(chat.id, next);
-    } catch (err) {
-      setProblem(humanizeApiError(err));
-    }
-  };
-  const remove = async () => {
-    setMenu(false);
-    if (!window.confirm(`Delete “${title0}”? This can't be undone.`)) return;
-    try {
-      await chats.remove(chat.id);
-      if (activeId === chat.id) navigate("/", { replace: true });
-    } catch (err) {
-      setProblem(humanizeApiError(err));
-    }
-  };
-
-  if (editing)
-    return (
-      <li className="px-1 py-0.5">
-        <input autoFocus value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} onBlur={() => void save()} onKeyDown={(e) => { if (e.key === "Enter") void save(); if (e.key === "Escape") setEditing(false); }} aria-label="Chat title" className="h-8 w-full rounded-md border border-ex-accent bg-transparent px-2 text-body text-ex-text outline-none" />
-      </li>
-    );
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(open, () => setOpen(false), [ref]);
+  if (!user) return null;
+  const name = displayName(user);
 
   return (
-    <li ref={root} className="group relative">
-      <NavLink to={`/c/${chat.id}`} onClick={onNavigate} title={problem ?? title0} className="flex h-8 items-center gap-2 rounded-xl pl-2.5 pr-8 text-body text-ex-text hover:bg-ex-panel-2 aria-[current=page]:bg-ex-panel-2 aria-[current=page]:font-medium">
-        <span className="truncate">{title0}</span>
-        {streaming && <span className="size-1.5 shrink-0 rounded-full bg-ex-accent pulse-soft" role="status" aria-label="Answering" />}
-        {problem && <span className="size-1.5 shrink-0 rounded-full bg-ex-down" aria-label={problem} />}
-      </NavLink>
-      <button type="button" onClick={() => setMenu((v) => !v)} aria-label={`Options for ${title0}`} aria-expanded={menu} className="absolute right-1 top-1 flex size-6 items-center justify-center rounded text-ex-muted opacity-0 hover:bg-ex-hover hover:text-ex-text focus:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100">
-        <MoreIcon size={14} />
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`press press--soft group flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left hover:bg-fg/[0.05] ${collapsed ? "justify-center" : ""}`}
+      >
+        <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-ex-raised to-ex-panel-2 text-label font-semibold text-ex-text ring-1 ring-fg/10 transition-shadow duration-300 group-hover:shadow-[0_0_0_2px_rgba(34,211,238,0.35),0_0_16px_rgba(139,92,246,0.35)]">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        {!collapsed && (
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body font-medium text-ex-text">{name}</span>
+            <span className="block truncate font-mono text-micro text-ex-muted" title="Paper buying power">
+              {account ? `${formatUsd(account.available, 2)} USDT` : accountStatus === "loading" ? <Skeleton className="mt-1 h-2.5 w-20" /> : "Paper account"}
+            </span>
+          </span>
+        )}
       </button>
-      {menu && (
-        <div role="menu" className="absolute right-1 top-8 z-(--z-menu) w-32 rounded-md border border-ex-border-strong bg-ex-panel-2 p-1 shadow-lg shadow-black/30">
-          <button role="menuitem" type="button" onClick={() => { setMenu(false); setTitle(chat.title ?? ""); setEditing(true); }} className="flex h-8 w-full items-center rounded px-2 text-body text-ex-text hover:bg-ex-hover">
-            Rename
-          </button>
-          <button role="menuitem" type="button" onClick={() => void remove()} className="flex h-8 w-full items-center rounded px-2 text-body text-ex-down hover:bg-ex-hover">
-            Delete
-          </button>
-        </div>
+      {open && (
+        <Menu label="Account" align="top-start" className="w-64">
+          <div className="px-3 py-2" role="presentation">
+            <div className="truncate text-body font-medium text-ex-text">{name}</div>
+            <div className="truncate text-label text-ex-muted">{user.email}</div>
+          </div>
+          <MenuSeparator />
+          <div className="px-2 pb-1.5 pt-1" role="presentation">
+            <div className="px-1 pb-1.5 text-micro font-medium uppercase tracking-wider text-ex-muted">Appearance</div>
+            <ThemeSwitcher inMenu />
+          </div>
+          <MenuSeparator />
+          <MenuItem
+            label="Log out"
+            onSelect={async () => {
+              setOpen(false);
+              await logout();
+              // The landing site lives at "/" (a separate app); fall back to login inside this one.
+              if (import.meta.env.VITE_LANDING_AT_ROOT === "false") navigate("/login", { replace: true });
+              else window.location.assign("/");
+            }}
+          />
+        </Menu>
       )}
-    </li>
+    </div>
   );
 }

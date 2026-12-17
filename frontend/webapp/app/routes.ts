@@ -1,18 +1,28 @@
 import { type RouteConfig, index, layout, route } from "@react-router/dev/routes";
 
 export default [
+  // "/" sends people to the AI home or the login page.
+  index("routes/index.tsx"),
   route("login", "routes/login.tsx"),
   route("signup", "routes/signup.tsx"),
   route("verify-phone", "routes/verify-phone.tsx"),
   // Public, read-only share link for a backtest session.
   route("shared/:token", "routes/shared-backtest.tsx"),
-  // Signed-in pages share the sidebar.
+  // Signed-in pages share the sidebar, the floating AI and the market data.
   layout("routes/app-layout.tsx", [
-    index("routes/home.tsx"),
+    route("home", "routes/ai-home.tsx"),
+    // Old chat links: the conversation opens on the AI home.
     route("c/:id", "routes/chat.tsx"),
+    route("market", "routes/market.tsx"),
+    route("chart", "routes/chart.tsx"),
     route("backtests", "routes/backtests.tsx"),
     route("backtests/new", "routes/backtest-new.tsx"),
     route("backtests/:id", "routes/backtest-detail.tsx"),
+    route("portfolio", "routes/portfolio.tsx"),
+    route("news", "routes/news.tsx"),
     route("calendar", "routes/calendar.tsx"),
+    route("community", "routes/community.tsx"),
+    route("community/post/:id", "routes/community-post.tsx"),
+    route("community/user/:id", "routes/community-user.tsx"),
   ]),
 ] satisfies RouteConfig;

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import type { Route } from "./+types/verify-phone";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal, authLinkClass } from "../components/AuthShell";
+import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit } from "../components/AuthShell";
 import { humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
@@ -21,7 +21,7 @@ export default function VerifyPhonePage() {
 
   if (!ready) return <AuthLoading />;
   if (!user) return <Navigate to="/login" replace />;
-  if (user.status !== "PENDING_PHONE_VERIFICATION") return <EnterTerminal />;
+  if (user.status !== "PENDING_PHONE_VERIFICATION") return <Navigate to="/home" replace />;
 
   const onSend = async () => {
     const number = normalizePhone(phone);
@@ -69,7 +69,7 @@ export default function VerifyPhonePage() {
       title="Verify your phone"
       subtitle={sentTo ? `Enter the code we sent to ${sentTo}` : "Verify your phone number to start trading"}
       footer={
-        <button type="button" onClick={() => void logout()} className={authLinkClass}>
+        <button type="button" onClick={() => void logout()} className="au__link">
           Use a different account
         </button>
       }
@@ -105,11 +105,11 @@ export default function VerifyPhonePage() {
           pendingLabel={sentTo ? "Verifying…" : "Sending…"}
         />
         {sentTo && (
-          <div className="flex justify-between text-label text-[#8a8a94]">
-            <button type="button" className="hover:text-[#14141a]" onClick={() => { setSentTo(null); setError(null); }}>
+          <div className="flex justify-between text-[0.9rem] text-[#8e959d]">
+            <button type="button" className="transition-colors hover:text-[#f1f2f3]" onClick={() => { setSentTo(null); setError(null); }}>
               Change number
             </button>
-            <button type="button" className="hover:text-[#14141a]" disabled={pending} onClick={() => { setError(null); void onSend(); }}>
+            <button type="button" className="transition-colors hover:text-[#f1f2f3]" disabled={pending} onClick={() => { setError(null); void onSend(); }}>
               Resend code
             </button>
           </div>

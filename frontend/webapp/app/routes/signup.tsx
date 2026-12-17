@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router";
+import { Navigate } from "react-router";
 import type { Route } from "./+types/signup";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal, authLinkClass } from "../components/AuthShell";
+import { AuthDivider, AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, GoogleButton } from "../components/AuthShell";
 import { authRedirect, humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
   return [
-    { title: "Sign Up — TradingGurukul" },
+    { title: "Create your account — TradingGurukul" },
     { name: "description", content: "Create a TradingGurukul account" },
   ];
 }
@@ -21,10 +21,7 @@ export default function SignupPage() {
 
   if (!ready) return <AuthLoading />;
   // Sign-up signs the user in; new accounts go on to verify a phone number.
-  if (user) {
-    const to = authRedirect(user);
-    return to ? <Navigate to={to} replace /> : <EnterTerminal />;
-  }
+  if (user) return <Navigate to={authRedirect(user) ?? "/home"} replace />;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -45,22 +42,21 @@ export default function SignupPage() {
 
   return (
     <AuthShell
-      title="Create an account"
-      subtitle="Chart, paper trade and backtest in one place. You'll verify your phone number next."
-      footer={
+      tab="signup"
+      title={
         <>
-          Already have an account?{" "}
-          <Link to="/login" className={authLinkClass}>
-            Log in
-          </Link>
+          Create your <em>account</em>
         </>
       }
+      subtitle="Start paper trading with your AI copilot. No real money is ever at risk."
     >
+      <GoogleButton label="Sign up with Google" />
+      <AuthDivider />
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
-        <AuthField label="Your name" autoComplete="name" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
-        <AuthField label="Your email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <AuthField label="Name" autoComplete="name" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
+        <AuthField label="Email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <AuthField
-          label="Create password"
+          label="Password"
           type="password"
           autoComplete="new-password"
           placeholder="At least 8 characters"
@@ -70,7 +66,7 @@ export default function SignupPage() {
           required
         />
         <AuthError message={error} />
-        <AuthSubmit pending={pending} label="Sign Up" pendingLabel="Creating…" />
+        <AuthSubmit pending={pending} label="Create account" pendingLabel="Creating your account…" />
       </form>
     </AuthShell>
   );

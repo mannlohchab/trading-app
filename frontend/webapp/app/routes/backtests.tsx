@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Page } from "../components/shell/Page";
 import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/backtests";
 import { humanizeApiError } from "../lib/auth";
@@ -52,16 +53,16 @@ export default function BacktestsPage() {
   }, [sessions, sort, archived]);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-2">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[26px] font-semibold tracking-tight text-ex-text">Backtest results</h1>
-          <p className="mt-1 text-body text-ex-muted">Set up a session, replay the market bar by bar, then review how you traded.</p>
-        </div>
+    <Page
+      title="Backtest"
+      subtitle="Set up a session, replay the market bar by bar, then review how you traded."
+      width="max-w-6xl"
+      actions={
         <Link to="/backtests/new" className="flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
-          New session
-        </Link>
-      </div>
+            New session
+          </Link>
+      }
+    >
 
       <div className="mt-5 flex flex-wrap items-center gap-3 text-body">
         <label className="flex items-center gap-2 text-ex-muted">
@@ -148,6 +149,6 @@ export default function BacktestsPage() {
           </div>
         )}
       </div>
-    </div>
+    </Page>
   );
 }

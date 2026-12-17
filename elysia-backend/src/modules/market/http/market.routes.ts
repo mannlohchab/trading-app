@@ -16,6 +16,7 @@ const tickersQuery = z.object({
   sort: z.enum(['volume', 'gainers', 'losers']).optional(),
   limit: int(1, 500).optional(),
 });
+const sparklinesQuery = z.object({ symbols: z.string().max(1200), timeframe: z.enum(TIMEFRAMES).optional(), limit: int(2, 96).optional() });
 const candlesQuery = z.object({ symbol: z.string().max(30), timeframe: z.enum(TIMEFRAMES), limit: int(1, 1000).optional(), endTime: int(0, 8_640_000_000_000).optional() });
 
 const statusFor = { INVALID_REQUEST: 400, UNKNOWN_EXCHANGE: 404, UNKNOWN_SYMBOL: 404, PROVIDER_UNAVAILABLE: 503 } as const;
@@ -62,6 +63,16 @@ export function marketRoutes(deps: {
       : await service.tickerList({ exchange: exchangeOf(c), quoteAsset: q.data.quote, sort: q.data.sort, limit: q.data.limit });
     c.set.headers['Cache-Control'] = 'no-store';
     return ({ tickers });
+  });
+
+  // Small close-price series for list rows (the Market page's sparklines).
+  routes.get('/sparklines', async c => {
+    const q = query(c, sparklinesQuery);
+    if ('response' in q) return q.response;
+    const sparklines = await service.sparklines({
+      exchange: exchangeOf(c), symbols: q.data.symbols.split(',').filter(Boolean), timeframe: q.data.timeframe ?? '1h', limit: q.data.limit,
+    });
+    return { sparklines };
   });
 
   routes.get('/candles', async c => {

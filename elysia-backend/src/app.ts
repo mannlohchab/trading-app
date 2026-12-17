@@ -37,6 +37,8 @@ export type AppDeps = {
   replay: ReplayModule;
   /** Optional Prometheus HTTP metrics (count and latency per route pattern). */
   metrics?: { recordHttp: (method: string, route: string, status: number, seconds: number) => void };
+  /** Social sign-ins that have keys configured; the web app shows their buttons as available. */
+  authProviders?: { google: boolean; apple: boolean };
 };
 
 const securityHeaders = {
@@ -54,7 +56,7 @@ const securityHeaders = {
 };
 
 /** Native Elysia routes, compiled once and served through Bun's router in production. */
-export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay, metrics }: AppDeps) {
+export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay, metrics, authProviders }: AppDeps) {
   const app = new Elysia({
     name: 'trading-api',
     websocket: { maxPayloadLength: WS_LIMITS.maxMessageBytes, backpressureLimit: WS_LIMITS.maxBufferedBytes, closeOnBackpressureLimit: true },
@@ -111,6 +113,8 @@ export function createApp({ clientOrigin, pingDatabase, identity, profiles, mark
   app.onError(handleApiError);
   app.options('/*', () => new Response(null, { status: 204 }), { parse: 'none' });
   app.get('/health', () => ({ ok: true, service: 'trading-backend' }));
+  // Public: which "Continue with …" buttons the sign-in page can offer. Booleans only, never keys.
+  app.get('/api/v1/auth-providers', () => authProviders ?? { google: false, apple: false });
   app.get('/health/version', () => ({ framework: 'elysia', revision: process.env.BUILD_REVISION?.trim() || null, runtime: Bun.version }));
   app.get('/health/ready', async ({ set }) => {
     const database = await pingDatabase();

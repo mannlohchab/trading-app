@@ -11,7 +11,13 @@ const metrics = config.metrics.port > 0 ? createMetrics({ databaseStats }) : und
 if (metrics) observeLogs(metrics.observeLogEvent);
 
 const modules = composeModules();
-const app = createApp({ clientOrigin: config.clientOrigin, pingDatabase, ...modules, metrics });
+const app = createApp({
+  clientOrigin: config.clientOrigin,
+  pingDatabase,
+  ...modules,
+  metrics,
+  authProviders: { google: Boolean(config.auth.google), apple: Boolean(config.auth.apple) },
+});
 if (process.env.MARKET_SYNC_ENABLED !== 'false') modules.market.startCatalogSync();
 
 app.listen(config.port);

@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router";
+import { Navigate } from "react-router";
 import type { Route } from "./+types/login";
-import { AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, EnterTerminal, authLinkClass } from "../components/AuthShell";
+import { AuthCheckbox, AuthDivider, AuthError, AuthField, AuthLoading, AuthShell, AuthSubmit, GoogleButton } from "../components/AuthShell";
+import { ApiError } from "../lib/api/client";
 import { authRedirect, humanizeApiError, useAuth } from "../lib/auth";
 
 export function meta({}: Route.MetaArgs) {
   return [
-    { title: "Log In — TradingGurukul" },
-    { name: "description", content: "Log in to TradingGurukul" },
+    { title: "Sign in — TradingGurukul" },
+    { name: "description", content: "Sign in to TradingGurukul" },
   ];
 }
 
@@ -15,13 +16,13 @@ export default function LoginPage() {
   const { user, ready, login, logout } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   if (!ready) return <AuthLoading />;
   if (user && (user.status === "ACTIVE" || user.status === "PENDING_PHONE_VERIFICATION")) {
-    const to = authRedirect(user);
-    return to ? <Navigate to={to} replace /> : <EnterTerminal />;
+    return <Navigate to={authRedirect(user) ?? "/home"} replace />;
   }
 
   const onSubmit = async (e: FormEvent) => {
@@ -29,13 +30,14 @@ export default function LoginPage() {
     setError(null);
     setPending(true);
     try {
-      const next = await login(email, password);
+      const next = await login(email, password, remember);
       if (next && next.status !== "ACTIVE" && next.status !== "PENDING_PHONE_VERIFICATION") {
         await logout();
         setError("This account is disabled.");
       }
     } catch (err) {
-      setError(humanizeApiError(err));
+      // A 401 here is a wrong email or password, not an expired session ("Please log in again").
+      setError(err instanceof ApiError && err.status === 401 ? "That email or password isn't right. Check them and try again." : humanizeApiError(err));
     } finally {
       setPending(false);
     }
@@ -43,19 +45,26 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      title="Welcome back"
-      subtitle="Log in to pick up your charts, paper trades and backtesting sessions where you left them."
-      footer={
+      tab="login"
+      title={
         <>
-          No account?{" "}
-          <Link to="/signup" className={authLinkClass}>
-            Sign up
-          </Link>
+          Welcome <em>back</em>
         </>
       }
+      subtitle="Your AI copilot, live charts and paper portfolio are right where you left them."
     >
+      <GoogleButton label="Continue with Google" />
+      <AuthDivider />
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
-        <AuthField label="Your email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <AuthField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
         <AuthField
           label="Password"
           type="password"
@@ -65,8 +74,9 @@ export default function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <AuthCheckbox label="Keep me signed in on this device" checked={remember} onChange={setRemember} />
         <AuthError message={error} />
-        <AuthSubmit pending={pending} label="Log In" pendingLabel="Logging in…" />
+        <AuthSubmit pending={pending} label="Sign in" pendingLabel="Signing in…" />
       </form>
     </AuthShell>
   );

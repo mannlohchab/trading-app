@@ -1,4 +1,4 @@
-// Better Auth session state for the sign-in pages. Account lifecycle on the backend:
+// Better Auth session state for the terminal. Account lifecycle on the backend:
 // sign-up → phone OTP → ACTIVE (see elysia-backend identity module). Logic from app/src/store/auth.ts.
 import {
   createContext,
@@ -6,11 +6,15 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { authClient } from "./api/authClient";
 import { ApiError, setAuthProblemHandler } from "./api/client";
+import { resetPaperAccount } from "./api/paper";
+import { closeMarketSocket } from "./api/socket";
+import { readSessionResult, SESSION_RETRY_DELAYS_MS, type SessionCheck } from "./session-check";
 
 export { humanizeApiError } from "./api/client";
 
@@ -34,8 +38,11 @@ type SessionUser = {
 
 interface AuthState {
   user: AuthUser | null;
+  /** The signed-in session; a new sign-in gets a new id (the AI chat starts fresh on each one). */
+  sessionId: string | null;
   ready: boolean;
-  login: (email: string, password: string) => Promise<AuthUser | null>;
+  /** `rememberMe: false` makes the session cookie end with the browser session. */
+  login: (email: string, password: string, rememberMe?: boolean) => Promise<AuthUser | null>;
   signup: (name: string, email: string, password: string) => Promise<AuthUser | null>;
   sendOtp: (phoneNumber: string) => Promise<void>;
   verifyOtp: (phoneNumber: string, code: string) => Promise<AuthUser | null>;
@@ -63,22 +70,44 @@ function unwrap<T>(result: { data: T | null; error: { status: number; message?: 
   return result.data as T;
 }
 
+export function displayName(user: Pick<AuthUser, "name" | "email">) {
+  return user.name || user.email.split("@")[0];
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
+  /** The user as last known, for a session check that gets no answer. */
+  const known = useRef<AuthUser | null>(null);
+
   const refresh = useCallback(async () => {
-    try {
-      const { data, error } = await authClient.getSession();
-      const next = !error && data ? fromSession(data.user as unknown as SessionUser) : null;
+    const apply = (next: AuthUser | null, id: string | null) => {
+      known.current = next;
       setUser(next);
-      return next;
-    } catch (err) {
-      console.error("session refresh failed", err);
-      setUser(null);
-      return null;
-    } finally {
+      setSessionId(id);
       setReady(true);
+      return next;
+    };
+    for (let attempt = 0; ; attempt++) {
+      let seen: SessionCheck<SessionUser>;
+      try {
+        seen = readSessionResult((await authClient.getSession()) as Parameters<typeof readSessionResult<SessionUser>>[0]);
+      } catch {
+        seen = { state: "unknown" };
+      }
+      if (seen.state === "signed-in") return apply(fromSession(seen.user), seen.sessionId);
+      if (seen.state === "signed-out") return apply(null, null);
+      // No answer (rate limit, server trouble, no network). Someone already signed in stays signed
+      // in; on the first check of a visit, ask again a few times before showing the login page.
+      if (known.current) {
+        setReady(true);
+        return known.current;
+      }
+      const wait = SESSION_RETRY_DELAYS_MS[attempt];
+      if (wait === undefined) return apply(null, null);
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }, []);
 
@@ -91,8 +120,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(
-    async (email: string, password: string) => {
-      unwrap(await authClient.signIn.email({ email: email.trim(), password }));
+    async (email: string, password: string, rememberMe = true) => {
+      unwrap(await authClient.signIn.email({ email: email.trim(), password, rememberMe }));
       return refresh();
     },
     [refresh],
@@ -122,13 +151,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authClient.signOut();
     } finally {
+      closeMarketSocket();
+      resetPaperAccount();
+      known.current = null;
       setUser(null);
+      setSessionId(null);
     }
   }, []);
 
   const value = useMemo(
-    () => ({ user, ready, login, signup, sendOtp, verifyOtp, logout, refresh }),
-    [user, ready, login, signup, sendOtp, verifyOtp, logout, refresh],
+    () => ({ user, sessionId, ready, login, signup, sendOtp, verifyOtp, logout, refresh }),
+    [user, sessionId, ready, login, signup, sendOtp, verifyOtp, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

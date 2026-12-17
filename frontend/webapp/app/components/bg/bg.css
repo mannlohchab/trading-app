@@ -1,0 +1,25 @@
+/* The particle field behind the signed-in pages (AppBackground.tsx). Sits between the window
+   colour and the page, inside the app frame's isolated stacking context. */
+.app-field {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+}
+
+.app-field canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* The landing hero's veil: a calm band at the top, where every page puts its title. */
+.app-field-veil {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-ex-bg) 72%, transparent) 0%, transparent 34%),
+    radial-gradient(80% 60% at 30% 30%, color-mix(in srgb, var(--color-ex-bg) 45%, transparent) 0%, transparent 70%);
+}
