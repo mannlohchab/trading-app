@@ -143,6 +143,13 @@ export interface MemoryRepository {
   /** False when missing or owned by someone else. */
   remove(userId: string, id: string): Promise<boolean>;
   removeAll(userId: string): Promise<number>;
+  /** Facts relevant to this message, best match first. The database store has no search. */
+  search?(userId: string, query: string): Promise<Memory[]>;
+  /**
+   * Ask the memory service to extract facts from a user message. Resolves once the request is
+   * accepted; extraction itself finishes in the background.
+   */
+  observe?(userId: string, content: string): Promise<void>;
 }
 
 /** What the user has in the app right now, for the start of a turn. Never throws; omits what failed. */

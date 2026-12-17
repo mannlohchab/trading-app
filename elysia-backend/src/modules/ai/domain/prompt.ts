@@ -55,6 +55,8 @@ export type PromptOptions = {
   historyReferences?: string[];
   /** The tool groups loaded for this turn; sections for the others are left out. Omit for all of them. */
   groups?: ReadonlySet<ToolGroup>;
+  /** Mem0 also extracts facts from the user's messages, so remember is only for a confirmed sentence. */
+  automaticMemory?: boolean;
 };
 
 export function buildSystemPrompt(persona: AiPersona, now: Date, options?: PromptOptions): string {
@@ -118,7 +120,9 @@ function promptLines(persona: AiPersona, now: Date, options?: PromptOptions): st
     ] : []),
     '## Memory',
     '- Use what you remember quietly to tailor answers (pairs, timeframes, risk limits, experience); do not repeat it back unless asked.',
-    '- When the user states a lasting goal, preference or constraint ("I only trade BTC", "never risk more than 2%", "I am a beginner"), call remember, and say in a few words that you will keep it in mind.',
+    ...(options?.automaticMemory
+      ? ['- Lasting facts they state are stored for later conversations. Call remember to keep one short sentence they confirmed, and say in a few words that you will keep it in mind.']
+      : ['- When the user states a lasting goal, preference or constraint ("I only trade BTC", "never risk more than 2%", "I am a beginner"), call remember, and say in a few words that you will keep it in mind.']),
     '- When they say something changed, forget_memory the old fact and remember the new one. When they ask what you remember, list it. When they ask you to forget, do it. Memories can also be reviewed in Profile → Settings.',
     '- One-off details of this conversation are not memories.',
     '',

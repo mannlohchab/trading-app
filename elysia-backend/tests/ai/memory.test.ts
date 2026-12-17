@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { checkMemory, MEMORY_LIMITS, sameMemory } from '../../src/modules/ai/domain/memory';
+import { checkMemory, containsSensitive, MEMORY_LIMITS, sameMemory } from '../../src/modules/ai/domain/memory';
 import { call, done, text } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
@@ -11,6 +11,8 @@ describe('memory rules', () => {
       expect(checkMemory(bad).ok).toBe(false);
     }
     expect(checkMemory('Risks at most 2% of a 50000 USDT account per trade').ok).toBe(true);
+    expect(containsSensitive('Email is asha@example.com')).toBe(true);
+    expect(containsSensitive('Risks at most 2% of a 50000 USDT account per trade')).toBe(false);
     expect(checkMemory('x'.repeat(MEMORY_LIMITS.contentMax + 1)).ok).toBe(false);
     expect(sameMemory('Only trades BTC.', 'only trades  btc')).toBe(true);
   });

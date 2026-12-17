@@ -27,6 +27,7 @@ import { WebResearchAgent } from './application/web-research-agent';
 import { MimoResearchModel, MimoScriptLlm } from './infrastructure/mimo';
 import { userSnapshotSource } from './infrastructure/user-snapshot';
 import { DrizzleMemoryRepository } from './infrastructure/drizzle-memory.repository';
+import { Mem0MemoryRepository } from './infrastructure/mem0-memory.repository';
 import { createMemoryTools } from './application/memory-tools';
 
 export type { ChatModelProvider, ChatRequest, ChatStreamEvent, ModelProfile } from './application/ports';
@@ -80,9 +81,12 @@ export function createAiModule(deps: {
   clock?: Clock;
   /** Structured events for observability (one `AI turn recorded` per stored usage event). */
   events?: Logger;
+  /** When set, memories are stored in Mem0. Otherwise they stay in Postgres. */
+  mem0?: { apiKey: string; baseUrl?: string };
 }) {
   const conversationsRepo = new DrizzleConversationRepository(deps.db);
-  const memories = new DrizzleMemoryRepository(deps.db);
+  const mem0 = deps.mem0 ? new Mem0MemoryRepository(deps.mem0) : undefined;
+  const memories = mem0 ?? new DrizzleMemoryRepository(deps.db);
   const strategies = strategyGateway(deps.strategies);
   const market = marketGateway(deps.market);
   const log = (message: string, error?: unknown) => console.warn(`[ai] ${message}`, error ?? '');
@@ -111,7 +115,8 @@ export function createAiModule(deps: {
       backtests: deps.research,
       liveTests: deps.liveTesting,
       holdings: deps.portfolio,
-      memories,
+      // Mem0 fills the prompt from search in the turn. Listing every fact here would be a second call.
+      memories: mem0 ? undefined : memories,
       log,
     }),
     tools: userId => [
@@ -129,6 +134,7 @@ export function createAiModule(deps: {
     limits: deps.limits,
     clock,
     webResearch: !!webResearch,
+    ...(mem0 && { recall: mem0 }),
     log,
   });
   const conversations = new ConversationService({ conversations: conversationsRepo, strategies });

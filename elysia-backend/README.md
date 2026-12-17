@@ -393,6 +393,8 @@ backtests and imported-data research, and manages virtual forward tests on live 
 | DELETE | `/api/v1/ai/memories/:id` | Forget one remembered fact |
 | POST | `/api/v1/ai/conversations/:id/messages/:messageId/strategies` | `{ draftId }`: save a strategy draft (idempotent) |
 
+**Memory.** `remember` and `forget_memory` save short facts about the user. Without `MEM0_API_KEY` they live in Postgres (`ai_user_memories`). With the key, the same tools and these routes use Mem0, either the hosted Platform or a self-hosted Mem0 server at `MEM0_BASE_URL`: a saved fact is stored as written, and each user message is also sent so Mem0 can extract further facts. The prompt receives the facts relevant to the current message. Messages that look like emails, phone or account numbers, credentials, or identity documents are not sent.
+
 **SSE events.** `user_message`, `status` (`thinking`, or `tool` with the tool name), `delta` (text), `block` (a data card as soon as it exists), `assistant_message` (final saved message), then `done`, or `error` with a code.
 
 **Structured replies.** `assistantMessage.metadata.blocks` holds, in order:

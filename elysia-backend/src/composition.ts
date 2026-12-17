@@ -132,6 +132,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     backtest: backtestGateway(backtesting.service),
     morningDecode: md,
     webResearch: config.ai.webResearch,
+    mem0: config.ai.mem0,
     newsHeadlines: {
       latest: async (limit) => {
         const page = await news.service.list({ limit });
@@ -139,6 +140,9 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
       },
     },
   });
+  console.log(config.ai.mem0
+    ? `[ai] long-term memory: Mem0 (${config.ai.mem0.baseUrl ?? 'https://api.mem0.ai'})`
+    : '[ai] long-term memory: database');
   if (config.ai.mimo) console.log(`[ai] main model: MiMo (${config.ai.defaultModel}, fallbacks ${config.ai.fallbackModels.join(', ')}) via ${config.ai.mimo.baseUrl}`);
   else if (!config.ai.openRouter && !config.ai.cloudflare) console.warn('[ai] No chat model configured: set MIMO_API_KEY (or OPENROUTER_API_KEY / CF_ACCOUNT_ID+CF_API_TOKEN)');
   else if (config.ai.openRouter) console.log('[ai] default chat model is free Nemotron when AI_DEFAULT_MODEL is nemotron-free');

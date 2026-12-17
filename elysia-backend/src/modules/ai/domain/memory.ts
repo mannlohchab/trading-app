@@ -15,12 +15,17 @@ const SENSITIVE: { pattern: RegExp; reason: string }[] = [
 
 export type MemoryCheck = { ok: true; content: string } | { ok: false; error: string };
 
+const sensitiveReason = (raw: string) => SENSITIVE.find(s => s.pattern.test(raw))?.reason;
+
+/** True when the text looks like contact details, account numbers, credentials or identity documents. */
+export const containsSensitive = (raw: string) => sensitiveReason(raw) !== undefined;
+
 export function checkMemory(raw: string): MemoryCheck {
   const content = raw.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!content) return { ok: false, error: 'The fact is empty.' };
   if (content.length > MEMORY_LIMITS.contentMax) return { ok: false, error: `Keep a memory under ${MEMORY_LIMITS.contentMax} characters.` };
-  const hit = SENSITIVE.find(s => s.pattern.test(content));
-  if (hit) return { ok: false, error: `Not saved: it looks like ${hit.reason}. Never store contact details, account numbers, credentials or identity documents.` };
+  const reason = sensitiveReason(content);
+  if (reason) return { ok: false, error: `Not saved: it looks like ${reason}. Never store contact details, account numbers, credentials or identity documents.` };
   return { ok: true, content };
 }
 

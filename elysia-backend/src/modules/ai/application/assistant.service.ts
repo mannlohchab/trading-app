@@ -13,7 +13,8 @@ import type {
   ChatMessage, ChatModelProvider, Clock, ConversationRepository, MessageMetadata, ModelProfile,
   ModelUsage, PersonaSource, StoredMessage, ToolCall, UsageRepository, UserSnapshotSource,
 } from './ports';
-import { renderTurnContext, type ClientTurnContext } from '../domain/turn-context';
+import { containsSensitive, type Memory } from '../domain/memory';
+import { renderTurnContext, type ClientTurnContext, type UserSnapshot } from '../domain/turn-context';
 import { ToolInputError, type AssistantTool } from './tools';
 import { coerceToSchema } from './tool-arguments';
 
@@ -53,9 +54,21 @@ type Deps = {
   clock: Clock;
   /** When set, the system prompt may delegate public-source questions to research_web. */
   webResearch?: boolean;
+  /**
+   * Mem0 recall. When set, the prompt gets memories relevant to this message (the snapshot does
+   * not list them) and the user message is sent for background extraction.
+   */
+  recall?: {
+    search(userId: string, query: string): Promise<Memory[]>;
+    list(userId: string): Promise<Memory[]>;
+    observe?(userId: string, content: string): Promise<void>;
+  };
   newId?: () => string;
   log?: (message: string, error?: unknown) => void;
 };
+
+/** Search can be slower than the rest of the snapshot; past this the prompt goes out without it. */
+const RECALL_MS = 4_000;
 
 /** Sent with the last model call of a turn, when no tools are offered any more. */
 const FINAL_ROUND_NOTE = '[Note from the app, not the user] All tool steps for this reply are used up. Write your final answer now from the tool results above, in plain words. Do not call tools or write tool calls, code or JSON.';
@@ -76,6 +89,45 @@ export class AssistantService {
 
   constructor(private readonly deps: Deps) {
     this.providers = new Map(deps.providers.map(p => [p.name, p]));
+  }
+
+  /** Relevant memories for the prompt. An empty search falls back to the full list; a timeout omits them. */
+  private async recallForTurn(userId: string, content: string): Promise<{ id: string; content: string }[] | undefined> {
+    const recall = this.deps.recall;
+    if (!recall) return undefined;
+    const within = async <T>(work: Promise<T>): Promise<T | undefined> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // Swallow a late rejection so a timed-out request cannot surface as unhandled.
+      const settled = work.then(
+        value => ({ ok: true as const, value }),
+        error => ({ ok: false as const, error }),
+      );
+      try {
+        const result = await Promise.race([
+          settled,
+          new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), RECALL_MS); }),
+        ]);
+        if (!result) return undefined;
+        if (!result.ok) throw result.error;
+        return result.value;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const view = (rows: Memory[]) => rows.map(m => ({ id: m.id, content: m.content }));
+    try {
+      const hits = await within(recall.search(userId, content));
+      if (hits?.length) return view(hits);
+    } catch (error) {
+      this.deps.log?.('Memory search failed', error);
+    }
+    try {
+      const all = await within(recall.list(userId));
+      return all && view(all);
+    } catch (error) {
+      this.deps.log?.('Memory list failed', error);
+      return undefined;
+    }
   }
 
   /** Models that can be used right now (their provider is configured). */
@@ -120,11 +172,23 @@ export class AssistantService {
       if (!conversation.title) await conversations.update(input.userId, conversation.id, { title: titleFromMessage(content) });
       yield { type: 'user_message', message: userMessage };
 
+      // Extraction is queued at Mem0 and must not delay the reply. Secrets never leave the process.
+      if (this.deps.recall?.observe && !containsSensitive(content)) {
+        void this.deps.recall.observe(input.userId, content).catch(error => this.deps.log?.('Memory observe failed', error));
+      }
+
       const turnId = this.deps.newId ? this.deps.newId() : crypto.randomUUID();
+      const snapshotPromise: Promise<UserSnapshot> = this.deps.snapshot
+        ? this.deps.snapshot.forUser(input.userId).catch((error): UserSnapshot => { this.deps.log?.('User snapshot failed', error); return {}; })
+        : Promise.resolve({});
       const [persona, snapshot] = await Promise.all([
         this.deps.persona.forUser(input.userId),
-        this.deps.snapshot?.forUser(input.userId).catch(error => { this.deps.log?.('User snapshot failed', error); return {}; }) ?? {},
+        snapshotPromise,
       ]);
+      if (this.deps.recall) {
+        const memories = await this.recallForTurn(input.userId, content);
+        if (memories) snapshot.memories = memories;
+      }
       // Only the tool groups this turn seems to need are offered (and their prompt sections sent):
       // the full set is most of every request and made each step slow. load_tools adds a group.
       const loaded = groupsForTurn({
@@ -142,6 +206,7 @@ export class AssistantService {
       const base: ChatMessage[] = [
         { role: 'system', content: buildSystemPrompt(persona, clock.now(), {
           webResearch: this.deps.webResearch,
+          automaticMemory: !!this.deps.recall,
           userContext: renderTurnContext(snapshot, input.context),
           historyReferences: renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? [])),
           groups: new Set(loaded),

@@ -143,6 +143,12 @@ export const config = {
       turnsPerDay: Number(env.AI_DAILY_TURN_LIMIT ?? 50),
       tokensPerDay: Number(env.AI_DAILY_TOKEN_LIMIT ?? 250_000),
     },
+    /** Mem0 long-term memory. Unset keeps facts in Postgres. */
+    mem0: (() => {
+      const apiKey = env.MEM0_API_KEY?.trim();
+      if (!apiKey) return undefined;
+      return { apiKey, baseUrl: env.MEM0_BASE_URL?.trim() || undefined };
+    })(),
     /**
      * Morning Decode (shared daily audio briefing).
      * Script: OPENROUTER (free Nemotron) or optional GEMINI.
