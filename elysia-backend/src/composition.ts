@@ -37,7 +37,7 @@ function forexAdapters() {
   return [];
 }
 
-export function composeModules() {
+export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
   const identity = createIdentityModule({
     db,
     config: config.auth,
@@ -49,6 +49,7 @@ export function composeModules() {
   const market = createMarketModule({
     db,
     requireActiveUser: identity.requireActiveUser,
+    connectMarketFeeds: options.connectMarketFeeds,
     exchanges: [
       binanceAdapters(),
       // FOREX: the first configured of EODHD (spot), FastForex (spot), Dhan (currency futures), else the gateway.

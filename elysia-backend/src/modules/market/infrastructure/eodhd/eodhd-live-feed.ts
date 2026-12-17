@@ -1,7 +1,8 @@
 // Live forex from EODHD's WebSocket (wss://ws.eodhistoricaldata.com/ws/forex): one connection that
-// streams every listed pair's bid and ask, several prices a second. Once started (the first time
-// forex data is wanted) it stays connected, because it also records one-minute bars for every pair:
-// EODHD's REST history runs hours behind, and those bars fill the recent end of the charts.
+// streams every listed pair's bid and ask, several prices a second. Once started it stays connected,
+// because it records one-minute bars for every pair. EODHD's REST history runs hours behind, and
+// those bars fill the recent end of the charts. A minute is handed to `minuteLog` once the next
+// minute starts, so a restart can load it back; the minute still forming stays in memory.
 // Bursts of prices are coalesced: tickers and forming candles are emitted at most every `flushMs`.
 import type { FeedEvent, FeedStatus, LiveFeed } from '../../application/ports';
 import type { Timeframe } from '../../domain/market-options';
@@ -26,6 +27,17 @@ export type EodhdSocket = {
 export const EODHD_STREAM_URL = 'wss://ws.eodhistoricaldata.com/ws/forex';
 
 const MINUTE = 60_000;
+/**
+ * Minutes of bars kept per pair. Long enough that a restart still covers the stretch EODHD's
+ * 1-minute history does not: it ends at the previous UTC day, and a weekend sits in between.
+ */
+export const EODHD_KEEP_MINUTES = 3 * 1440;
+
+/** Closed one-minute bars. `load` runs at start; `save` runs once a minute has closed. */
+export type EodhdMinuteLog = {
+  load(symbol: string): Promise<EodhdBar[]>;
+  save(symbol: string, bar: EodhdBar): Promise<void>;
+};
 
 type Options = {
   apiKey: string;
@@ -40,8 +52,10 @@ type Options = {
   clearTimer?: (id: unknown) => void;
   /** Most often tickers and forming candles are emitted per symbol. */
   flushMs?: number;
-  /** How many minutes of recorded bars to keep per pair. */
+  /** How many minutes of recorded bars to keep per pair. Defaults to `EODHD_KEEP_MINUTES`. */
   keepMinutes?: number;
+  /** Persists closed minutes and reloads them so a restart does not open a gap in the charts. */
+  minuteLog?: EodhdMinuteLog;
   /** Reconnect when no price has arrived for this long while the market is open. */
   staleMs?: number;
   log?: (message: string, error?: unknown) => void;
@@ -74,6 +88,11 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   private attempts = 0;
   private lastMessageAt = 0;
   private loggedNotices = new Set<string>();
+  private minuteLog?: EodhdMinuteLog;
+  private restored = false;
+  private restoring = false;
+  private loggedRestoreFailure = false;
+  private restoreTask: Promise<void> = Promise.resolve();
   private flushTimer: unknown;
   private reconnectTimer: unknown;
   private watchdogTimer: unknown;
@@ -83,6 +102,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
 
   constructor(private readonly options: Options) {
     this.bySymbol = new Map((options.listings ?? EODHD_LISTINGS).map(l => [l.symbol, l]));
+    this.minuteLog = options.minuteLog;
     this.candles = new LiveCandleBuilder({
       bucketStart: (ms, tf) => bucketStart(ms, tf, 0, UTC_OFFSET_MS),
       nextBucketStart: (ms, tf) => nextBucketStart(ms, tf, 0, UTC_OFFSET_MS),
@@ -117,6 +137,21 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
     return (this.minutes.get(symbol) ?? []).filter(b => b.time >= from && b.time <= to).map(b => ({ ...b }));
   }
 
+  /**
+   * Where closed minutes are kept. Installed before `begin` so the first start reloads them.
+   * A log attached after the stream is already up still loads whatever is stored.
+   */
+  useMinuteLog(log: EodhdMinuteLog) {
+    this.minuteLog = log;
+    if (this.started) this.kickRestore();
+  }
+
+  /** Opens the stream (and reloads stored minutes) without waiting for a chart to ask for forex. */
+  begin() { this.start(); }
+
+  /** Resolves when the latest attempt to reload stored minutes has finished. */
+  whenRestored() { return this.restoreTask; }
+
   stop() {
     this.stopped = true;
     this.topics = [];
@@ -130,6 +165,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
     if (this.started || this.stopped) return;
     this.started = true;
     this.options.info?.(`Live feed starting: streaming ${this.bySymbol.size} pairs`);
+    this.kickRestore();
     this.connect();
     this.scheduleWatchdog();
   }
@@ -248,16 +284,70 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
       last.close = bid;
       return;
     }
+    // The previous minute has had its last price. Hand off a copy; the forming minute stays here.
+    if (last) this.closedMinute(symbol, last);
     bars.push({ time, open: bid, high: bid, low: bid, close: bid });
-    const keepFrom = time - (this.options.keepMinutes ?? 3 * 1440) * MINUTE;
+    const keepFrom = time - this.keepMinutes() * MINUTE;
     if (bars[0]!.time < keepFrom) bars.splice(0, bars.findIndex(b => b.time >= keepFrom));
   }
 
-  /** Every minute: reconnect a stream gone silent while the market is open, and keep ticker stats fresh. */
+  /** Writes one finished minute. Failures stay in the log's own retry; this only reports them. */
+  private closedMinute(symbol: string, bar: EodhdBar) {
+    const save = this.minuteLog?.save;
+    if (!save) return;
+    void Promise.resolve(save(symbol, { ...bar })).catch(error => this.options.log?.(`Saving the ${symbol} minute at ${bar.time} failed`, error));
+  }
+
+  /** Loads stored minutes once. A failed attempt is tried again from the watchdog. */
+  private kickRestore() {
+    if (!this.minuteLog || this.restoring || this.restored) return;
+    this.restoring = true;
+    this.restoreTask = this.restoreMinutes().finally(() => { this.restoring = false; });
+  }
+
+  private async restoreMinutes() {
+    const log = this.minuteLog;
+    if (!log) return;
+    let failed = false;
+    await Promise.all([...this.bySymbol.keys()].map(async symbol => {
+      try {
+        this.mergeStored(symbol, await log.load(symbol));
+      } catch (error) {
+        failed = true;
+        if (!this.loggedRestoreFailure) {
+          this.loggedRestoreFailure = true;
+          this.options.log?.('Restoring minute bars failed', error);
+        }
+      }
+    }));
+    if (failed) return;
+    this.restored = true;
+    this.loggedRestoreFailure = false;
+  }
+
+  /** Folds stored minutes into the buffer. A bar already updated live wins, so a late restore cannot rewind it. */
+  private mergeStored(symbol: string, stored: EodhdBar[]) {
+    const now = this.now();
+    const incoming = stored.filter(b =>
+      b.time > 0 && b.time <= now && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
+    if (!incoming.length) return;
+    const byTime = new Map<number, EodhdBar>();
+    for (const bar of incoming) byTime.set(bar.time, { ...bar });
+    for (const bar of this.minutes.get(symbol) ?? []) byTime.set(bar.time, bar);
+    const merged = [...byTime.values()].sort((a, b) => a.time - b.time);
+    const keepFrom = (merged.at(-1)?.time ?? 0) - this.keepMinutes() * MINUTE;
+    const kept = merged.filter(b => b.time >= keepFrom);
+    if (kept.length) this.minutes.set(symbol, kept);
+  }
+
+  private keepMinutes() { return this.options.keepMinutes ?? EODHD_KEEP_MINUTES; }
+
+  /** Every minute: reconnect a silent stream while the market is open, retry a failed minute restore, and refresh ticker stats. */
   private scheduleWatchdog() {
     this.watchdogTimer = this.timer(() => {
       if (this.stopped) return;
       const now = this.now();
+      this.kickRestore();
       if (this.socket && forexOpen(now) && now - this.lastMessageAt > (this.options.staleMs ?? 3 * MINUTE)) {
         this.options.log?.(`No EODHD prices for ${Math.round((now - this.lastMessageAt) / 1000)} s while the market is open; reconnecting`);
         this.attempts++;

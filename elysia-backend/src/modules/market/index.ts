@@ -7,7 +7,7 @@ import type { UserGuard } from '../identity';
 import { InstrumentCatalogService } from './application/instrument-catalog.service';
 import { LiveMarketHub } from './application/live-market.hub';
 import { MarketDataService } from './application/market-data.service';
-import type { Clock, LiveFeed, MarketDataProvider } from './application/ports';
+import type { CandleRepository, Clock, InstrumentRepository, LiveFeed, MarketDataProvider } from './application/ports';
 import { BinanceLiveFeed } from './infrastructure/binance/binance-live-feed';
 import { BinanceRestProvider } from './infrastructure/binance/binance-rest.provider';
 import { DhanContractBook } from './infrastructure/dhan/dhan-contracts';
@@ -17,6 +17,7 @@ import { DhanRestProvider } from './infrastructure/dhan/dhan-rest.provider';
 import { DrizzleCandleRepository } from './infrastructure/drizzle-candle.repository';
 import { EodhdHttp } from './infrastructure/eodhd/eodhd-http';
 import { EodhdLiveFeed } from './infrastructure/eodhd/eodhd-live-feed';
+import { EodhdMinuteStore } from './infrastructure/eodhd/eodhd-minute-store';
 import { EodhdRestProvider } from './infrastructure/eodhd/eodhd-rest.provider';
 import { FastForexHttp } from './infrastructure/fastforex/fastforex-http';
 import { FastForexLiveFeed } from './infrastructure/fastforex/fastforex-live-feed';
@@ -36,7 +37,15 @@ export type { LiveFeed, MarketDataProvider } from './application/ports';
 export type { Candle, Instrument, Ticker } from './domain/types';
 
 /** One exchange's adapters. `feed` is optional for sources without live streaming. */
-export type ExchangeAdapters = { provider: MarketDataProvider; feed?: LiveFeed };
+export type ExchangeAdapters = {
+  provider: MarketDataProvider;
+  feed?: LiveFeed;
+  /**
+   * Called once the candle and instrument repositories exist. EODHD uses it to keep minute bars
+   * in Postgres and, on the API process, to open the stream without waiting for the first chart.
+   */
+  whenReady?: (deps: { candles: CandleRepository; instruments: InstrumentRepository; connect: boolean }) => void;
+};
 
 export const binanceAdapters = (): ExchangeAdapters => ({ provider: new BinanceRestProvider(), feed: new BinanceLiveFeed() });
 
@@ -70,7 +79,8 @@ export type EodhdSettings = { apiKey: string; baseUrl?: string; streamUrl?: stri
  * Spot forex as the FOREX exchange through EODHD: candles from its intraday and daily bars, live
  * prices from its WebSocket stream (every pair on one connection), and the day's open, high, low
  * and previous close from its delayed quotes. The stream also records minute bars that fill the
- * hours EODHD's REST history runs behind.
+ * hours EODHD's REST history runs behind. Closed minutes are stored and reloaded, so that fill
+ * survives a restart.
  */
 export function eodhdAdapters(settings: EodhdSettings): ExchangeAdapters {
   const log = (message: string, error?: unknown) => console.warn(`[market:eodhd] ${message}`, error ?? '');
@@ -85,8 +95,16 @@ export function eodhdAdapters(settings: EodhdSettings): ExchangeAdapters {
     info,
   });
   provider.live = feed;
-  info('FOREX is served from EODHD; the live stream starts when forex data is first requested and then stays connected');
-  return { provider, feed };
+  return {
+    provider,
+    feed,
+    whenReady({ candles, instruments, connect }) {
+      feed.useMinuteLog(new EodhdMinuteStore({ candles, instruments, log }));
+      if (!connect) return;
+      feed.begin();
+      info('FOREX is served from EODHD; the live stream connects at startup and then stays connected');
+    },
+  };
 }
 
 export type FastForexSettings = { apiKey: string; streaming: boolean; maxStreamPairs: number; pollSeconds: number; baseUrl?: string };
@@ -168,6 +186,11 @@ export function createMarketModule(deps: {
   exchanges: ExchangeAdapters[];
   defaultExchange?: string;
   clock?: Clock;
+  /**
+   * Open long-lived market streams at startup. The API process does; the jobs worker and one-off
+   * scripts do not, so a second process does not take EODHD's forex socket from the one serving charts.
+   */
+  connectMarketFeeds?: boolean;
 }) {
   const clock = deps.clock ?? systemClock;
   const providers = deps.exchanges.map(e => e.provider);
@@ -176,6 +199,8 @@ export function createMarketModule(deps: {
   const catalog = new InstrumentCatalogService({ providers, instruments, clock });
   const service = new MarketDataService({ providers, instruments, candles, cache: new MemoryCache(() => clock.now().getTime()), clock, log });
   const hub = new LiveMarketHub({ feeds: deps.exchanges.flatMap(e => e.feed ?? []), instruments, candles, log });
+  const connect = deps.connectMarketFeeds !== false;
+  for (const exchange of deps.exchanges) exchange.whenReady?.({ candles, instruments, connect });
 
   let syncTimer: ReturnType<typeof setInterval> | undefined;
   return {

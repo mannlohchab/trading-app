@@ -1,9 +1,10 @@
 // MarketDataProvider for spot forex over EODHD. Candles come from its intraday bars (1m, 5m, 1h)
 // and daily bars, with the other timeframes built from those. EODHD's REST history runs behind
 // (1-minute bars end at the previous UTC day, 5-minute and hourly ones a few hours back, daily
-// ones yesterday), so the recent end is filled from minute bars the live feed records from the
-// stream, and today's daily bar from the delayed quote. Tickers combine the streamed bid with the
-// day's open, high, low and previous close from that quote. Days run 00:00–24:00 UTC.
+// ones yesterday), so the recent end is filled from minute bars the live feed recorded, including
+// minutes reloaded after a restart. Today's daily bar comes from the delayed quote. Tickers combine
+// the streamed bid with the day's open, high, low and previous close from that quote.
+// Days run 00:00–24:00 UTC.
 import type { MarketDataProvider } from '../../application/ports';
 import type { Timeframe } from '../../domain/market-options';
 import type { Candle, Instrument, Ticker } from '../../domain/types';
@@ -141,9 +142,11 @@ export class EodhdRestProvider implements MarketDataProvider {
       cursor = from - 1;
     }
     bars = dedupe(bars).slice(-needed);
-    // Fill the time since EODHD's last bar from what the stream recorded.
-    const after = bars.length ? bars.at(-1)!.time + step : -Infinity;
-    const tail = this.live?.minuteBars(symbol, after, end) ?? [];
+    // Minutes from the last REST bar forward. One that falls inside that bar is aggregated with it,
+    // so ticks recorded while EODHD's final bar was still stale update its high, low and close.
+    // Minutes after it extend the series. A stretch nobody recorded stays missing.
+    const from = bars.at(-1)?.time ?? -Infinity;
+    const tail = this.live?.minuteBars(symbol, from, end) ?? [];
     return [...bars, ...tail];
   }
 

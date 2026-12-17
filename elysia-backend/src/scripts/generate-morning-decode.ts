@@ -22,7 +22,7 @@ const publish = args.has('--publish');
 const targetUrl = process.env.TARGET_DATABASE_URL?.trim() || process.env.PROD_DATABASE_URL?.trim();
 if (publish && !targetUrl) throw new Error('Set TARGET_DATABASE_URL (or PROD_DATABASE_URL) to publish.');
 
-const modules = composeModules();
+const modules = composeModules({ connectMarketFeeds: false });
 try {
   const view = force ? await modules.ai.morningDecode.forceToday() : await modules.ai.morningDecode.today();
   console.log(JSON.stringify({

@@ -4,7 +4,8 @@ import { hostname } from 'node:os';
 import { composeModules, startJobRunner } from './composition';
 import { closeDatabase } from './db/client';
 
-const modules = composeModules();
+// The API process holds EODHD's forex socket. A second connection here would take it from the charts.
+const modules = composeModules({ connectMarketFeeds: false });
 const stop = await startJobRunner(modules, `jobs:${hostname()}:${process.pid}`);
 console.log('Background jobs worker running');
 

@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { ProviderUnavailableError } from '../../src/modules/market/application/errors';
-import type { FeedEvent, FeedStatus } from '../../src/modules/market/application/ports';
-import type { Topic } from '../../src/modules/market/domain/types';
+import type { CandleRepository, FeedEvent, FeedStatus, InstrumentRepository } from '../../src/modules/market/application/ports';
+import type { Candle, Topic } from '../../src/modules/market/domain/types';
 import { EODHD_LISTINGS } from '../../src/modules/market/infrastructure/eodhd/eodhd-catalog';
 import { EodhdHttp, type EodhdBar, type EodhdInterval, type EodhdQuote } from '../../src/modules/market/infrastructure/eodhd/eodhd-http';
-import { EodhdLiveFeed, forexOpen, type EodhdSocket } from '../../src/modules/market/infrastructure/eodhd/eodhd-live-feed';
+import { EodhdLiveFeed, forexOpen, type EodhdMinuteLog, type EodhdSocket } from '../../src/modules/market/infrastructure/eodhd/eodhd-live-feed';
+import { EodhdMinuteStore } from '../../src/modules/market/infrastructure/eodhd/eodhd-minute-store';
 import { EodhdRestProvider } from '../../src/modules/market/infrastructure/eodhd/eodhd-rest.provider';
 import { FOREX_LISTINGS } from '../../src/modules/market/infrastructure/tradingview/tradingview-catalog';
 
@@ -151,6 +152,20 @@ describe('REST provider', () => {
     expect(h1.at(-1)!.isClosed).toBe(false);
   });
 
+  test('merges recorded minutes into the last REST bar instead of leaving that interval stale', async () => {
+    const { http } = fakeHttp({ lagMs: 3 * HOUR });
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    const recorded: EodhdBar[] = [];
+    for (let t = NOW - 3 * HOUR; t < NOW; t += MIN) recorded.push({ time: t, open: 1.2, high: 1.21, low: 1.19, close: 1.2 });
+    provider.live = { prices: () => new Map(), minuteBars: (_s, from, to) => recorded.filter(b => b.time >= from && b.time <= to) };
+
+    const m5 = await provider.fetchCandles('EURUSD', '5m', { limit: 300 });
+    const joined = m5.find(c => c.openTime === NOW - 3 * HOUR);
+    expect(joined).toMatchObject({ open: '1.1', close: '1.2' });
+    expect(m5.some(c => c.openTime === NOW - 150 * MIN)).toBe(true);
+    expect(m5.at(-1)!.openTime).toBe(NOW - 5 * MIN);
+  });
+
   test('builds 15-minute bars from 5-minute ones and pages back for long histories', async () => {
     const { calls, http } = fakeHttp();
     const provider = new EodhdRestProvider({ http, now: () => NOW });
@@ -201,7 +216,7 @@ class FakeSocket implements EodhdSocket {
   receive(msg: unknown) { this.onmessage?.({ data: JSON.stringify(msg) }); }
 }
 
-function feedHarness() {
+function feedHarness(extra: { minuteLog?: EodhdMinuteLog } = {}) {
   let now = NOW;
   const sockets: FakeSocket[] = [];
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -216,6 +231,7 @@ function feedHarness() {
     setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
     clearTimer: id => { timers.delete(id as number); },
     log: m => logs.push(m),
+    minuteLog: extra.minuteLog,
   });
   feed.onEvent(e => events.push(e));
   feed.onStatus(s => statuses.push(s));
@@ -315,6 +331,47 @@ describe('live feed', () => {
     expect(h.sockets).toHaveLength(1);
   });
 
+  test('saves a minute once the next one starts, and not the minute still forming', () => {
+    const saved: { symbol: string; time: number; close: number }[] = [];
+    const h = feedHarness({
+      minuteLog: {
+        load: async () => [],
+        save: async (symbol, bar) => { saved.push({ symbol, time: bar.time, close: bar.close }); },
+      },
+    });
+    h.feed.prices(['EURUSD']);
+    h.sockets[0]!.receive({ status_code: 200 });
+    h.tick('GBPUSD', 1.3, utc(10, 30, 5));
+    h.tick('GBPUSD', 1.31, utc(10, 30, 40));
+    expect(saved).toEqual([]);
+    h.tick('GBPUSD', 1.29, utc(10, 31, 2));
+    expect(saved).toEqual([{ symbol: 'GBPUSD', time: utc(10, 30), close: 1.31 }]);
+  });
+
+  test('reloads stored minutes and keeps a live bar ahead of the copy that was stored', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const stored = { time: utc(10, 0), open: 1.2, high: 1.2, low: 1.2, close: 1.2 };
+    const h = feedHarness({
+      minuteLog: {
+        load: async symbol => {
+          await gate;
+          return symbol === 'GBPUSD' ? [stored, { time: utc(10, 30), open: 1, high: 1, low: 1, close: 1 }] : [];
+        },
+        save: async () => {},
+      },
+    });
+    h.feed.prices(['EURUSD']);
+    h.sockets[0]!.receive({ status_code: 200 });
+    h.tick('GBPUSD', 1.4, utc(10, 30, 5));
+    release();
+    await h.feed.whenRestored();
+    expect(h.feed.minuteBars('GBPUSD', 0, Infinity)).toEqual([
+      stored,
+      { time: utc(10, 30), open: 1.4, high: 1.4, low: 1.4, close: 1.4 },
+    ]);
+  });
+
   test('stop closes the socket and stays down', () => {
     const h = feedHarness();
     h.feed.setTopics([ticker('EURUSD')]);
@@ -324,5 +381,69 @@ describe('live feed', () => {
     h.advance(10 * MIN);
     expect(h.sockets).toHaveLength(1);
     expect(h.feed.status).toBe('idle');
+  });
+});
+
+describe('minute store', () => {
+  const listing = EODHD_LISTINGS.find(l => l.symbol === 'EURUSD')!;
+
+  function store(options: { known?: boolean } = {}) {
+    const saved: Candle[] = [];
+    let known = options.known ?? true;
+    const candles = {
+      async saveClosed(_id: string, _timeframe: string, rows: Candle[]) {
+        saved.push(...rows);
+      },
+      async range() { return saved; },
+    };
+    const instruments = {
+      async findActive() {
+        return known ? new Map([['EURUSD', { id: 'sym-1' }]]) : new Map();
+      },
+    };
+    const minuteStore = new EodhdMinuteStore({
+      candles: candles as unknown as CandleRepository,
+      instruments: instruments as unknown as InstrumentRepository,
+      listings: [listing],
+    });
+    return { saved, minuteStore, setKnown: (value: boolean) => { known = value; } };
+  }
+
+  test('writes a closed minute and reads it back as a bar', async () => {
+    const { saved, minuteStore } = store();
+    const bar = { time: NOW, open: 1.1, high: 1.2, low: 1.05, close: 1.15 };
+    await minuteStore.save('EURUSD', bar);
+    expect(saved[0]).toMatchObject({ openTime: NOW, closeTime: NOW + MIN - 1, open: '1.1', high: '1.2', low: '1.05', close: '1.15', isClosed: true });
+    expect(await minuteStore.load('EURUSD')).toEqual([bar]);
+  });
+
+  test('holds a minute until the symbol has an id, then writes it with the next one', async () => {
+    const { saved, minuteStore, setKnown } = store({ known: false });
+    await expect(minuteStore.load('EURUSD')).rejects.toThrow('catalog');
+    await minuteStore.save('EURUSD', { time: NOW, open: 1.1, high: 1.1, low: 1.1, close: 1.1 });
+    expect(saved).toHaveLength(0);
+    setKnown(true);
+    await minuteStore.save('EURUSD', { time: NOW + MIN, open: 1.2, high: 1.2, low: 1.2, close: 1.2 });
+    expect(saved.map(c => c.openTime)).toEqual([NOW, NOW + MIN]);
+  });
+
+  test('a failed write stays queued and is sent with the next minute', async () => {
+    const saved: Candle[] = [];
+    let fail = true;
+    const minuteStore = new EodhdMinuteStore({
+      candles: {
+        async saveClosed(_id: string, _timeframe: string, rows: Candle[]) {
+          if (fail) throw new Error('db down');
+          saved.push(...rows);
+        },
+        async range() { return saved; },
+      } as unknown as CandleRepository,
+      instruments: { async findActive() { return new Map([['EURUSD', { id: 'sym-1' }]]); } } as unknown as InstrumentRepository,
+      listings: [listing],
+    });
+    await expect(minuteStore.save('EURUSD', { time: NOW, open: 1.1, high: 1.1, low: 1.1, close: 1.1 })).rejects.toThrow('db down');
+    fail = false;
+    await minuteStore.save('EURUSD', { time: NOW + MIN, open: 1.2, high: 1.2, low: 1.2, close: 1.2 });
+    expect(saved.map(c => c.openTime)).toEqual([NOW, NOW + MIN]);
   });
 });
