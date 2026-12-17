@@ -890,7 +890,7 @@ export class Replay {
     this.destroy();
   }
   /** Back to the session's page in the web app. */
-  _toResults() { if (this.session) location.href = '/backtests/' + encodeURIComponent(this.session.id); }
+  _toResults() { if (this.session) (window.top || window).location.href = '/backtests/' + encodeURIComponent(this.session.id); }
 
   /**
    * Finish the session (Finish button, or the range end when auto): working orders are cancelled and

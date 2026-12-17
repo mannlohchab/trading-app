@@ -485,7 +485,7 @@ export function makeDialogs(app) {
     box.onclick = async e => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const act = b.dataset.act, id = b.dataset.id;
-      if (act === 'new') { close(); location.href = '/backtests/new'; return; }
+      if (act === 'new') { close(); (window.top || window).location.href = '/backtests/new'; return; }
       if (act === 'open') {
         b.disabled = true;
         try { const s = await get('/api/replay/sessions/' + id); close(); app.startSessionReplay(s); }

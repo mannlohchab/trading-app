@@ -60,9 +60,11 @@ class App extends Emitter {
   // ---------------------------------------------------------------- boot
   async boot() {
     log.on('unauth', () => { if (this.user) location.reload(); });
+    // Inside the web app's Chart page the terminal is a frame: page links change the whole page.
+    this.page = window.top || window;
     const me = await get('/api/auth/me').catch(() => ({ user: null }));
     // Signing in is TradingGurukul's: send signed-out visitors to its login page.
-    if (!me.user) { location.replace('/login'); return; }
+    if (!me.user) { (window.top || window).location.replace('/login'); return; }
     this.user = me.user; this.me = me;
     await this.loadPrefs();
     if (this.prefs.tz) setTimezone(this.prefs.tz);
@@ -154,7 +156,7 @@ class App extends Emitter {
   topAction(a, anchor) {
     const c = this.activeCell, D = this.dialogs;
     ({
-      home: () => { location.assign('/'); },
+      home: () => { this.page.location.assign('/'); },
       symbol: async () => { const i = await D.symbolSearch(); if (i) this.openSymbol(i); },
       addsym: () => D.compare(c), interval: () => D.interval(c, anchor), type: () => D.chartType(c, anchor), indicators: () => D.indicators(c),
       templates: () => this.templatesMenu(anchor), alert: () => D.alert(c), replay: () => this.toggleReplay(anchor),
@@ -162,7 +164,7 @@ class App extends Emitter {
       palette: () => D.palette(), trade: () => this.openRight('trade'),
       snap: () => this.snapshot(anchor), theme: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark'), settings: () => D.chartSettings(c),
       full: () => this.toggleFullscreen(),
-      user: () => menu(anchor, [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }, { head: this.user.email }, { label: 'AI home', action: () => { this.saveNow(); location.assign('/'); } }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },
+      user: () => menu(anchor, [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }, { head: this.user.email }, { label: 'AI home', action: () => { this.saveNow(); this.page.location.assign('/'); } }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },
         { label: 'Command palette', key: 'Ctrl K', action: () => D.palette() }, { label: 'Guided tour', action: () => this.tour() }, ...(this.me?.no_login ? [] : [{ sep: 1 }, { label: 'Sign out', action: async () => { this.saveNow(); await post('/api/auth/logout'); location.reload(); } }])]),
     })[a]?.();
   }
@@ -684,7 +686,7 @@ class App extends Emitter {
     menu(el, [
       { label: 'Quick replay', icon: 'replay', action: () => this.quickReplay() },
       { sep: 1 },
-      { label: 'New backtesting session…', icon: 'trade', action: () => { location.href = '/backtests/new'; } },
+      { label: 'New backtesting session…', icon: 'trade', action: () => { this.page.location.href = '/backtests/new'; } },
       { label: 'Open backtesting session…', icon: 'watchlist', action: () => this.dialogs.openBacktestSession() },
     ]);
   }
