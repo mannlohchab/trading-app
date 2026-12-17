@@ -255,12 +255,6 @@ export const config = {
       return { apiKey, baseUrl: env.TRADINGVIEW_BASE_URL?.trim() || undefined };
     })(),
   },
-  community: {
-    /** The community service (community-service/ in this repository). This API is its only client. */
-    serviceUrl: (env.COMMUNITY_SERVICE_URL?.trim() || 'http://127.0.0.1:4002').replace(/\/+$/, ''),
-    /** Shared with the service (its COMMUNITY_SERVICE_SECRET). */
-    secret: required('COMMUNITY_SERVICE_SECRET', 'dev-community-secret'),
-  },
   paperTrading: {
     /** Run the live paper engine (market subscriptions, fills, strategy scheduling) in this process. */
     engineEnabled: (env.PAPER_ENGINE_ENABLED ?? 'true') === 'true',

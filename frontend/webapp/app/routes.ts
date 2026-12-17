@@ -24,8 +24,6 @@ export default [
     route("portfolio", "routes/portfolio.tsx"),
     route("news", "routes/news.tsx"),
     route("calendar", "routes/calendar.tsx"),
-    route("community", "routes/community.tsx"),
-    route("community/post/:id", "routes/community-post.tsx"),
-    route("community/user/:id", "routes/community-user.tsx"),
+    // Community (routes/community*.tsx) waits for the community service; see the community-service branch.
   ]),
 ] satisfies RouteConfig;

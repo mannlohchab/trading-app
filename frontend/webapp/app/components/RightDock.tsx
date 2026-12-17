@@ -135,10 +135,6 @@ export function RightDock({
         <path d="M6 4h12v16H6z" />
         <path d="M9 4v16M12 8h3M12 11h3" />
       </DockButton>
-      <DockButton active={dockTool === "community"} label="Community" shortcut="Shift+C" onClick={() => onToggleTool("community")}>
-        <path d="M4 5h13v9H9l-3.5 3V14H4V5z" />
-        <path d="M20 9v8h-2v2.3L15.3 17H12" opacity=".55" />
-      </DockButton>
       <Separator orientation="horizontal" className="!w-8" />
       <DockButton active={blotterOpen} label="Paper trading" shortcut="Shift+P" onClick={onToggleBlotter}>
         <path d="M5 6h14M5 12h14M5 18h9" />

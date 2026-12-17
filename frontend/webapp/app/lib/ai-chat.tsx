@@ -102,13 +102,14 @@ export const PAGE_PATH: Record<AppPage, string> = {
   portfolio: "/portfolio",
   news: "/news",
   calendar: "/calendar",
-  community: "/community",
+  // No Community page on the web yet: the assistant's "open Community" lands on the AI home.
+  community: "/home",
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Pages with their own chat, in sidebar order. */
-export const CHAT_PAGES: AppPage[] = ["home", "market", "chart", "backtest", "portfolio", "news", "calendar", "community"];
+export const CHAT_PAGES: AppPage[] = ["home", "market", "chart", "backtest", "portfolio", "news", "calendar"];
 
 /** The page whose chat a path shows; anything else uses the AI home's. */
 export function chatPageOf(pathname: string): AppPage {

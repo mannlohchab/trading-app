@@ -6,7 +6,6 @@ import { ChartAiBubble } from "../components/shell/AiBubble";
 import { BottomPanel } from "../components/BottomPanel";
 import { OrderForm } from "../components/OrderForm";
 import { AlertsPanel } from "../components/panels/AlertsPanel";
-import { CommunityPanel } from "../components/panels/CommunityPanel";
 import { FlowRadarPanel } from "../components/panels/FlowRadarPanel";
 import { JournalPanel } from "../components/panels/JournalPanel";
 import { ObjectsPanel } from "../components/panels/ObjectsPanel";
@@ -104,7 +103,6 @@ function Terminal() {
       { id: "panel.flow", keys: "Shift+R", description: "Flow radar", group: "Panels", run: () => setTool("flow") },
       { id: "panel.objects", keys: "Shift+O", description: "Objects & data window", group: "Panels", run: () => setTool("objects") },
       { id: "panel.journal", keys: "Shift+J", description: "Trade journal", group: "Panels", run: () => setTool("journal") },
-      { id: "panel.community", keys: "Shift+C", description: "Community", group: "Panels", run: () => setTool("community") },
       {
         id: "panel.blotter",
         keys: "Shift+P",
@@ -157,7 +155,6 @@ function Terminal() {
           {layout.dockTool === "flow" && <FlowRadarPanel onClose={() => setTool("flow")} />}
           {layout.dockTool === "objects" && <ObjectsPanel onClose={() => setTool("objects")} />}
           {layout.dockTool === "journal" && <JournalPanel onClose={() => setTool("journal")} />}
-          {layout.dockTool === "community" && <CommunityPanel onClose={() => setTool("community")} />}
         </SidePanelFrame>
       )}
       <RightDock

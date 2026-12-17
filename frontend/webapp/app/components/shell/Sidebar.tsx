@@ -104,19 +104,6 @@ export const NAV: { to: string; label: string; icon: ReactNode; hint: string }[]
       </>,
     ),
   },
-  {
-    to: "/community",
-    label: "Community",
-    hint: "Ideas from other traders",
-    icon: icon(
-      <>
-        <circle cx="9" cy="8" r="3.2" />
-        <path d="M3 19.5c.6-3.3 3-5.2 6-5.2s5.4 1.9 6 5.2" />
-        <circle cx="17" cy="9" r="2.4" />
-        <path d="M16.5 14.4c2.4.1 4 1.6 4.5 4.1" />
-      </>,
-    ),
-  },
 ];
 
 /** Phones and narrow windows always get the icon rail. */
