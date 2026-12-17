@@ -333,7 +333,27 @@ export function makeDialogs(app) {
   };
 
   // ---------------------------------------------------------------- alerts
+  /** Inside the web app: a price alert, which the app watches while it is open (no server-side or indicator alerts). */
+  D.priceAlert = async (cell, preset) => {
+    const ins = preset.ins || cell?.ins; if (!ins) return;
+    const dec = cell?.chart.priceDec ?? 2, last = cell?.ins?.key === ins.key ? cell.chart.raw.close[cell.chart.raw.close.length - 1] : null;
+    const box = document.createElement('div'); box.className = 'al';
+    box.innerHTML = `<div class="al-p"><div class="al-l">Symbol</div><div class="al-box">${esc(ins.display + ' · ' + ins.exch)}</div>
+      <div class="al-l">Alert me when the price</div>
+      <div class="al-cond"><select class="select" id="a-op">${[['cross', 'Crosses'], ['above', 'Rises to or above'], ['below', 'Falls to or below']].map(([v, l]) => `<option value="${v}" ${v === (preset.op || 'cross') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <input class="input" id="a-val" type="number" step="any" aria-label="Price" value="${preset.value ?? (last ? +last.toFixed(dec) : '')}"></div>
+      <p class="cs-note">It goes off once, and only while the Chart page is open.</p></div>`;
+    const ok = await modal({ title: preset.edit ? `Edit alert on ${ins.display}` : `Create alert on ${ins.display}`, body: box, cls: 'al-modal', buttons: [{ label: 'Cancel', value: null }, { label: preset.edit ? 'Save' : 'Create', primary: true, value: 1 }] });
+    if (!ok) return;
+    const params = { op: box.querySelector('#a-op').value, value: parseFloat(box.querySelector('#a-val').value) };
+    try {
+      if (preset.edit) await put('/api/alerts/' + preset.edit.id, { params });
+      else await post('/api/alerts', { key: ins.key, kind: 'price', params });
+      toast(preset.edit ? 'Alert updated' : `Alert on ${ins.display} created`, 'ok'); app.emit('alerts');
+    } catch (e) { toast(e.message, 'error'); }
+  };
   D.alert = async (cell, preset = {}) => {
+    if (app.embedded) return D.priceAlert(cell, preset);
     const ins = preset.ins || cell?.ins; const last = cell?.chart.disp?.close?.[cell.chart.n - 1];
     const chans = await get('/api/alerts/channels').catch(() => ({}));
     const box = document.createElement('div'); box.className = 'al';

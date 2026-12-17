@@ -40,6 +40,8 @@ export type TerminalChart = {
   disp: TerminalBars | null;
   raw: TerminalBars;
   priceDec: number;
+  /** The latest tick. */
+  live: { ltp?: number } | null;
   replayCut: number | null;
   settings: { type: string; typeParams?: unknown; [key: string]: unknown };
   meta: { tf?: string; intraday?: boolean; instrument?: { key: string } };
@@ -98,6 +100,10 @@ export type TerminalApp = {
   restoreIndicator(cell: TerminalCell, state: TerminalIndicatorState): void;
   loadWorkspace(id?: string): Promise<void>;
   collectWorkspace(): unknown;
+  /** Hands alert and paper-account requests to the app (host.ts). */
+  setHostApi(handler: ((method: string, path: string, body?: unknown) => unknown) | null): void;
+  emit(event: "alerts"): void;
+  emit(event: "paper", detail: { event: "local" }): void;
   /** The liquidity heatmap: the pair whose order book it wants, and where the books go. */
   liquidity: { key: string | null; push(key: string, book: { time: number; bids: [number, number][]; asks: [number, number][] }): void };
   openSymbol(key: string, tf?: string): void;
@@ -117,6 +123,7 @@ export type TerminalApp = {
     On<"hostpointer", []> &
     On<"liquidity", [string | null]> &
     On<"replay", [boolean]> &
+    On<"hosttrade", [{ key: string; side: "buy" | "sell"; type: "market" | "limit" | "stop"; price: string | null }]> &
     On<"theme", ["dark" | "light"]> &
     On<"panels", [TerminalPanels]> &
     On<"bar" | "bars" | "tick", [TerminalCell, ...unknown[]]>;

@@ -36,7 +36,7 @@ import { stepDecimals } from "./pricePrecision";
 import { pushRecentSymbol } from "./symbol-prefs";
 import type { Account, Fill, Interval, Order, PlaceOrderInput, Position, Side, Ticker } from "./types";
 
-type ActionResult = { ok: true; order?: Order } | { ok: false; error: string; code?: string };
+export type ActionResult = { ok: true; order?: Order } | { ok: false; error: string; code?: string };
 
 /** Loading state of something fetched in the background. */
 export type LoadStatus = "loading" | "ready" | "error";

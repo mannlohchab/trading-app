@@ -33,9 +33,11 @@ import {
   type SidePanel,
 } from "../lib/layout";
 import { EXCHANGE, exchangeOf, registerExchange } from "../lib/api/market";
+import { setOrderDraft } from "../lib/order-draft";
 import { pushNotification } from "../lib/notifications";
 import { useShortcuts, type Shortcut } from "../lib/shortcuts";
 import { connectAssistant } from "../lib/terminal-bridge/agent";
+import { connectHost, type HostTrading } from "../lib/terminal-bridge/host";
 import { feedLiquidity } from "../lib/terminal-bridge/liquidity";
 import { attachTerminal, clearRequestedTimeframe, currentTerminal, requestedTimeframe, useTerminal, withTerminal, type TerminalApp, type TerminalCell, type TerminalPanels } from "../lib/terminal-bridge/bridge";
 import { fromTerminalExchange, fromTerminalTf, toTerminalKey, toTerminalTf } from "../lib/terminal-bridge/convert";
@@ -219,6 +221,7 @@ function Terminal() {
           onToggleAi={(open) => setPanel("ai", open)}
           onHostPanel={(id) => hostPanel.current(id)}
           onPanels={setTermPanels}
+          onTrade={() => setPanel("order", true)}
         />
         {side}
       </div>
@@ -265,13 +268,16 @@ function ChartFrame({
   onToggleAi,
   onHostPanel,
   onPanels,
+  onTrade,
 }: {
   aiDocked: boolean;
   onToggleAi: (open: boolean) => void;
   onHostPanel: (id: string) => void;
   onPanels: (panels: TerminalPanels) => void;
+  /** An order was started on the chart: the ticket is filled in and should be on screen. */
+  onTrade: () => void;
 }) {
-  const { symbol, setSymbol, interval, setInterval: setChartInterval } = useTradingStore();
+  const { symbol, setSymbol, interval, setInterval: setChartInterval, positions, openOrders, stopOrders, fills, closePosition, cancelOrder } = useTradingStore();
   const frame = useRef<HTMLIFrameElement>(null);
   const symbolNow = useRef(symbol);
   symbolNow.current = symbol;
@@ -285,8 +291,11 @@ function ChartFrame({
   const [terminalTf, setTerminalTf] = useState<string | null>(null);
   const [replaying, setReplaying] = useState(false);
   const area = useChartArea(t);
-  const handlers = useRef({ onHostPanel, onPanels });
-  handlers.current = { onHostPanel, onPanels };
+  const dialogOpen = useTerminalDialog(t);
+  const handlers = useRef({ onHostPanel, onPanels, onTrade });
+  handlers.current = { onHostPanel, onPanels, onTrade };
+  const trading = useRef<HostTrading>(null!);
+  trading.current = { positions, working: [...openOrders, ...stopOrders], fills, closePosition, cancelOrder };
 
   useEffect(() => {
     const el = frame.current;
@@ -320,6 +329,10 @@ function ChartFrame({
       t.on("active", follow),
       t.on("replay", setReplaying),
       t.on("hostpanel", (id) => handlers.current.onHostPanel(id)),
+      t.on("hosttrade", (o) => {
+        setOrderDraft({ symbol: o.key.slice(o.key.indexOf(":") + 1), side: o.side, type: o.type, ...(o.price ? { price: o.price } : {}) });
+        handlers.current.onTrade();
+      }),
       t.on("panels", (p) => handlers.current.onPanels(p)),
       // The page's shortcuts (Shift+T, ?…) while the chart has the keyboard.
       t.on("hostkey", (k) => window.dispatchEvent(new KeyboardEvent("keydown", { ...k, bubbles: true, cancelable: true }))),
@@ -349,9 +362,12 @@ function ChartFrame({
     const late = requestedTimeframe();
     clearRequestedTimeframe();
     if (late && late !== asked) t.openSymbol(toTerminalKey(symbolNow.current, exchangeOf(symbolNow.current)), late);
-    const stops = [connectAssistant(t), feedLiquidity(t)];
+    const stops = [connectAssistant(t), feedLiquidity(t), connectHost(t, () => trading.current)];
     return () => stops.forEach((stop) => stop());
   }, [t, asked]);
+
+  // Positions, orders and fills on the chart follow the paper account.
+  useEffect(() => t?.emit("paper", { event: "local" }), [t, positions, openOrders, stopOrders, fills]);
 
   // The app → the terminal: a pair or interval chosen elsewhere (the watchlist, the blotter, the AI).
   useEffect(() => {
@@ -381,7 +397,7 @@ function ChartFrame({
     <div className="relative min-w-0 flex-1">
       <iframe ref={frame} src={src} title="Chart" className="block h-full w-full border-0 bg-ex-bg" />
       {area && (
-        <div className="pointer-events-none absolute" style={{ left: area.left, top: area.top, width: area.width, height: area.height }}>
+        <div className={`pointer-events-none absolute ${dialogOpen ? "hidden" : ""}`} style={{ left: area.left, top: area.top, width: area.width, height: area.height }}>
           <ChartAiBubble docked={aiDocked} onToggle={onToggleAi}>
             {trackable && <TrackingToggle />}
           </ChartAiBubble>
@@ -413,6 +429,24 @@ function useChartArea(t: TerminalApp | null) {
     return () => ro.disconnect();
   }, [t]);
   return rect;
+}
+
+/** One of the terminal's own dialogs is open: nothing of the page may lie over it. */
+function useTerminalDialog(t: TerminalApp | null): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const body = t?.activeCell?.el.ownerDocument.body;
+    if (!body) return;
+    const check = () => setOpen(body.querySelector(":scope > .modal-back") !== null);
+    const observer = new MutationObserver(check);
+    observer.observe(body, { childList: true });
+    check();
+    return () => {
+      observer.disconnect();
+      setOpen(false);
+    };
+  }, [t]);
+  return open;
 }
 
 /** Runs the price-alert engine for the whole terminal (alerts fire with the panel closed). */

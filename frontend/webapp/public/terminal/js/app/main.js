@@ -1,5 +1,5 @@
 // Terminal application shell.
-import { api, get, post, put, del, live, log, logLine, ApiError } from './api.js';
+import { api, get, post, put, del, live, log, logLine, ApiError, setHostApi } from './api.js';
 import { ICON, toast, menu, modal, promptText, confirm, download, closePop } from './ui.js';
 import { Cell } from './cell.js';
 import { makeDialogs } from './dialogs.js';
@@ -299,7 +299,7 @@ class App extends Emitter {
       ${T?.text ? `<button class="db-btn" data-a="text" title="Edit text">T</button>` : ''}
       <span class="db-sep"></span>
       <button class="db-btn" data-a="settings" title="Settings">${ICON.settings}</button>
-      <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert || T?.lineAlert ? '' : 'style="display:none"'}>${ICON.alert}</button>
+      <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert || (T?.lineAlert && !this.embedded) ? '' : 'style="display:none"'}>${ICON.alert}</button>
       <button class="db-btn" data-a="lock" title="${d.locked ? 'Unlock' : 'Lock'}">${d.locked ? ICON.lock : ICON.unlock}</button>
       <button class="db-btn" data-a="delete" title="Remove">${ICON.trash}</button>
       <button class="db-btn" data-a="more" title="More">⋯</button>`;
@@ -322,13 +322,13 @@ class App extends Emitter {
   /** alert on a drawing: horizontal line / ray -> price alert; trend line / ray / extended line -> "crossing the line" */
   drawingAlert(cell, d) {
     const T = TOOLS[d.tool];
-    if (T?.priceAlert) return this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: +d.pts[0].p.toFixed(2) });
+    if (T?.priceAlert) return this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: +d.pts[0].p.toFixed(cell.chart.priceDec) });
     const line = cell.drawings.lineAlertParams(d);
     if (!line) return toast('This line is vertical: an alert needs a line that moves through time', 'warn');
     const now = Date.now() / 1000, ch = cell.chart;
     const tf = i => ch.timeToIndex(i), x = Math.min(Math.max(tf(now), line.extend_left ? -Infinity : tf(line.t1)), line.extend_right ? Infinity : tf(line.t2));
     const value = line.p1 + (line.p2 - line.p1) * (x - tf(line.t1)) / ((tf(line.t2) - tf(line.t1)) || 1);
-    return this.dialogs.alert(cell, { kind: 'line', op: 'cross', line, label: T.name, value: +value.toFixed(2) });
+    return this.dialogs.alert(cell, { kind: 'line', op: 'cross', line, label: T.name, value: +value.toFixed(cell.chart.priceDec) });
   }
   async refreshAlertLines() {
     try {
@@ -341,7 +341,7 @@ class App extends Emitter {
   async onAlertLine(cell, act, a, price, price0) {
     try {
       if (act === 'delete') { await del('/api/alerts/' + a.id); toast('Alert removed', 'ok', 1500); }
-      else if (act === 'move') { await put('/api/alerts/' + a.id, { params: { ...a.row.params, value: price }, status: 'active' }); toast(`Alert moved to ${fmtPrice(price, cell.chart.priceDec)}`, 'ok', 1500); }
+      else if (act === 'move') { await put('/api/alerts/' + a.id, { params: { ...a.row.params, ...(this.embedded ? { op: 'cross' } : {}), value: price }, status: 'active' }); toast(`Alert moved to ${fmtPrice(price, cell.chart.priceDec)}`, 'ok', 1500); }
       else if (act === 'edit') { const r = a.row; return this.dialogs.alert(cell, { kind: r.kind, op: r.params.op, value: r.params.value, sound: r.params.sound, edit: r }); }
     } catch (e) { if (act === 'move') { a.price = price0; cell.chart.invalidate(); } toast(e.message, 'error'); }
     this.emit('alerts');
@@ -539,7 +539,7 @@ class App extends Emitter {
       menu(anchor, [{ label: 'Settings…', icon: 'settings', action: () => this.dialogs.indicatorSettings(cell, id) }, { label: inst.visible ? 'Hide' : 'Show', icon: inst.visible ? 'eyeoff' : 'eye', action: () => ch.updateIndicator(id, null, null, !inst.visible) },
         { label: 'Duplicate', action: () => this.addIndicator(cell, inst.def, { ...inst.inputs }) },
         { label: inst.pane === 'main' ? 'Move to new pane below' : 'Move to main pane', action: () => { this.history(cell); const x = { def: inst.def, inputs: { ...inst.inputs }, style: inst.style }; ch.removeIndicator(id); ch.addIndicator(x.def, x.inputs, x.style, { newPane: inst.pane === 'main' }); if (inst.pane !== 'main') { const ni = [...ch.indicators.values()].pop(); if (ni.pane !== 'main') { ch.removeIndicator(ni.id); const d2 = { ...x.def, overlay: true }; ch.addIndicator(d2, x.inputs, x.style); } } } },
-        { label: 'Add alert on ' + (inst.def.short || inst.def.name) + '…', icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'indicator' }) },
+        ...(this.embedded ? [] : [{ label: 'Add alert on ' + (inst.def.short || inst.def.name) + '…', icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'indicator' }) }]),
         { sep: 1 }, { label: 'Remove', icon: 'trash', action: () => { this.history(cell); ch.removeIndicator(id); } }]);
     }
   }
@@ -594,11 +594,11 @@ class App extends Emitter {
       return menu(e, [{ head: TOOLS[d.tool].name }, { label: 'Settings…', action: () => this.dialogs.drawingSettings(cell, d) }, ...(TOOLS[d.tool].text ? [{ label: 'Edit text…', action: () => this.dialogs.drawingText(cell, d) }] : []),
         { label: d.locked ? 'Unlock' : 'Lock', action: () => dm.toggleLock(d) }, { label: d.hidden ? 'Show' : 'Hide', action: () => dm.toggleHide(d) }, { label: 'Duplicate', action: () => { this.history(cell); dm.duplicate(d); } },
         { label: 'Bring to front', action: () => dm.bringToFront(d) }, { label: 'Send to back', action: () => dm.sendToBack(d) },
-        ...(TOOLS[d.tool].priceAlert || TOOLS[d.tool].lineAlert ? [{ label: `Add alert on ${TOOLS[d.tool].name}…`, icon: 'alert', action: () => this.drawingAlert(cell, d) }] : []),
+        ...(TOOLS[d.tool].priceAlert || (TOOLS[d.tool].lineAlert && !this.embedded) ? [{ label: `Add alert on ${TOOLS[d.tool].name}…`, icon: 'alert', action: () => this.drawingAlert(cell, d) }] : []),
         { label: 'Copy', key: '⌘ C', action: () => { dm.sel = d.id; dm.copy(); } },
         { label: 'Delete', key: 'Del', action: () => { this.history(cell); dm.sel = d.id; dm.deleteSelected(); } }]);
     }
-    const price = h.pane?.id === 'main' ? +h.price.toFixed(2) : null, sym = cell.ins?.display || '', P = fmtPrice(price);
+    const price = h.pane?.id === 'main' ? +h.price.toFixed(ch.priceDec) : null, sym = cell.ins?.display || '', P = price == null ? '' : fmtPrice(price, ch.priceDec);
     const nInd = ch.indicators.size, nDr = dm.items.length;
     menu(e, [{ label: 'Reset chart view', icon: 'replay', key: '⌥ R', action: () => ch.fit() },
       ...(price ? [{ label: `Copy price ${P}`, icon: 'templates', action: () => navigator.clipboard?.writeText(String(price)) }] : []),
@@ -620,7 +620,7 @@ class App extends Emitter {
 
   plusMenu(cell, price, e) {
     if (price == null) return;
-    const P = fmtPrice(+price.toFixed(2)), sym = cell.ins?.display || '', px = +price.toFixed(2);
+    const dec = cell.chart.priceDec, px = +price.toFixed(dec), P = fmtPrice(px, dec), sym = cell.ins?.display || '';
     menu(e, [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: px }) },
       ...this.tradeMenuItems(cell, price),
       { label: `Draw horizontal line at ${P}`, icon: 'Lines', action: () => { this.history(cell); cell.drawings.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: cell.chart.indexToTime(cell.chart.n - 1), p: px }], style: { color: '#2962ff', width: 1, dash: 'solid' }, locked: false, hidden: false }); cell.drawings.emit('commit'); } }]);
@@ -630,9 +630,17 @@ class App extends Emitter {
     this._paperSeen = new Set();
     this.on('paper', () => this.refreshTrading());
     this.on('symbol', () => this.refreshTrading());
-    this.on('trade', pre => this.openRight('trade').then(() => this.emit('tradeprefill', pre || {})));
+    this.on('trade', pre => this.embedded ? this.hostTrade(this.activeCell, pre || {}) : this.openRight('trade').then(() => this.emit('tradeprefill', pre || {})));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refreshTrading(); });
     this.refreshTrading();
+  }
+  /** The web app answers the alert and paper-account requests from its own stores (app/lib/terminal-bridge/host.ts). */
+  setHostApi(fn) { setHostApi(fn); this.emit('alerts'); this.emit('paper', { event: 'local' }); }
+  /** Inside the web app its order ticket places the orders: open it, filled in. */
+  hostTrade(cell, { side = 'BUY', otype = 'MARKET', price = null }) {
+    if (!cell?.ins) return;
+    const type = { LIMIT: 'limit', STOP: 'stop', 'SL-M': 'stop' }[otype] || 'market';
+    this.emit('hosttrade', { key: cell.ins.key, side: side === 'SELL' ? 'sell' : 'buy', type, price: type === 'market' || price == null ? null : price.toFixed(util.decimalsFor(cell.ins.tick || 0.01)) });
   }
   tradingActions() {
     return {
@@ -654,7 +662,7 @@ class App extends Emitter {
       const r = await get('/api/paper/chart?keys=' + encodeURIComponent(keys.join(',')));
       for (const c of this.cells) {
         const k = c.ins?.key; if (!k || !c.trading) continue;
-        c.trading.setData({ key: k, meta: r.meta[k] || null, pos: r.positions.find(p => p.key === k) || null, orders: r.orders.filter(o => o.key === k), fills: r.fills.filter(f => f.key === k) });
+        c.trading.setData({ key: k, meta: r.meta[k] || null, fixed: r.fixed, fmtMoney: r.fmtMoney, pos: r.positions.find(p => p.key === k) || null, orders: r.orders.filter(o => o.key === k), fills: r.fills.filter(f => f.key === k) });
       }
     } catch (_) { }
   }, 150);
@@ -683,6 +691,7 @@ class App extends Emitter {
   marketPrice(cell, side) { const ch = cell.chart, l = ch.live || {}, r = ch.raw, last = r.close[r.close.length - 1]; return side === 'BUY' ? (l.ask || l.ltp || last) : (l.bid || l.ltp || last); }
   quickTrade(cell, side) {
     const ins = cell.ins; if (!ins) return;
+    if (this.embedded) return this.hostTrade(cell, { side });
     const qty = this.tradeQty(ins);
     if (!qty) { toast('Set the quantity once in the order panel; after that the chart BUY / SELL buttons trade in one click (paper).', 'info', 6000); return this.emit('trade', { side, otype: 'MARKET' }); }
     return this.paperOrder(cell, { side, otype: 'MARKET', qty });
@@ -696,6 +705,10 @@ class App extends Emitter {
     if (this.replay?.owns(cell)) return this.replay.menuItems(price);                     // replay account, not paper
     const ins = cell.ins; if (price == null || !ins || !isFinite(price)) return [];
     const tick = ins.tick || 0.05, px = roundTick(price, tick), qty = this.tradeQty(ins) || qtyStep(ins), P = fmtPrice(px, util.decimalsFor(tick));
+    if (this.embedded) return ins.exch !== 'BINANCE' ? [] : ['SELL', 'BUY'].map(side => {   // the app's paper account trades crypto
+      const otype = orderTypeAt(side, px, this.marketPrice(cell, side));
+      return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${ins.display} @ ${P} ${otype.toLowerCase()}…`, icon: 'trade', action: () => this.hostTrade(cell, { side, otype, price: px }) };
+    });
     const mk = side => {
       const t = orderTypeAt(side, px, this.marketPrice(cell, side));
       return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${fmtQty(qty)} ${ins.display} @ ${P} ${t.toLowerCase()}`, icon: 'trade',

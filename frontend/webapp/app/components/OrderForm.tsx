@@ -4,6 +4,7 @@ import { EXCHANGE, exchangeOf, pairAssets, pairName } from "../lib/api/market";
 import { COMMISSION_RATE, MARKET_BUFFER, orderIssue, requiredCash, sellableQuantity, type OrderField } from "../lib/api/paper";
 import { formatQty, formatUsd } from "../lib/format";
 import { baseAsset, quoteAsset } from "../lib/marketAssets";
+import { setOrderDraft, useOrderDraft } from "../lib/order-draft";
 import { floorToStep, stepFor } from "../lib/pricePrecision";
 import { useQuote, useTradingStore } from "../lib/trading-store";
 import type { OrderType, Side } from "../lib/types";
@@ -72,6 +73,19 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [last, pricePrecision]);
+
+  // An order started on the chart fills the ticket in, after the pair's own reset above.
+  const draft = useOrderDraft();
+  useEffect(() => {
+    if (!draft || draft.symbol !== symbol) return;
+    setSide(draft.side);
+    setOrderSideFocus(draft.side);
+    setOrderType(draft.type);
+    if (draft.price && draft.type === "limit") setLimitPrice(draft.price);
+    if (draft.price && draft.type === "stop") setStopPrice(draft.price);
+    setServerError(null);
+    setOrderDraft(null);
+  }, [draft, symbol, setOrderSideFocus]);
 
   /** The price the order is expected to execute at, for sizing and cost estimates. */
   const refPrice =

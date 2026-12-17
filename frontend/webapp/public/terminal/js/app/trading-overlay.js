@@ -44,7 +44,7 @@ export class TradingOverlay {
     if (S.tradeOrders !== false) for (const o of orders) {
       const isKid = !!o.parent_id, p = live(o) ?? orderPrice(o);
       if (isKid && !(pos && pos.qty)) continue;
-      out.push({ id: o, kind: isKid ? (o.otype === 'LIMIT' ? 'tp' : 'sl') : 'order', o, price: p, qty: o.qty, drag: true,
+      out.push({ id: o, kind: isKid ? (o.otype === 'LIMIT' ? 'tp' : 'sl') : 'order', o, price: p, qty: o.qty, drag: !this.data.fixed,
         color: isKid ? (o.otype === 'LIMIT' ? C.tp : C.sl) : (o.side === 'BUY' ? C.buy : C.sell), canTP: !isKid && !o.tp, canSL: !isKid && !o.sl });
       if (!isKid) for (const f of ['tp', 'sl']) if (o[f]) {
         const ghost = { id: o.id + ':' + f, kind: 'p' + f, o, field: f, qty: o.qty, drag: true, color: f === 'tp' ? C.tp : C.sl };
@@ -98,8 +98,9 @@ export class TradingOverlay {
   }
   _label(c, L, right, y) {
     const segs = [], tx = this._text(L), ro = !!this.data.readonly;   // readonly: a session review, nothing to edit
-    if (L.canSL && !this.drag && !ro) segs.push({ t: 'SL', act: 'sl', bg: null, fg: C.sl, border: C.sl });
-    if (L.canTP && !this.drag && !ro) segs.push({ t: 'TP', act: 'tp', bg: null, fg: C.tp, border: C.tp });
+    const fixed = ro || !!this.data.fixed;   // fixed: lines close and cancel, but orders cannot be changed
+    if (L.canSL && !this.drag && !fixed) segs.push({ t: 'SL', act: 'sl', bg: null, fg: C.sl, border: C.sl });
+    if (L.canTP && !this.drag && !fixed) segs.push({ t: 'TP', act: 'tp', bg: null, fg: C.tp, border: C.tp });
     const th = this.chart.theme;
     if (tx.t) segs.push({ t: tx.t, act: L.kind === 'pos' ? 'info' : 'body', bg: th.bg, fg: tx.col || th.textStrong, border: L.color });
     segs.push({ t: fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });

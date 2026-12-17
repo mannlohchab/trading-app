@@ -109,6 +109,14 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
+/** Fires whenever an alert is set, removed or goes off. */
+export const onAlertsChange = (l: () => void): (() => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
 export function useAlerts(): PriceAlert[] {
   return useSyncExternalStore(subscribe, read, () => EMPTY);
 }

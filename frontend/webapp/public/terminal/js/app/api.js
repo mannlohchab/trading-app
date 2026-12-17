@@ -19,7 +19,14 @@ export function logLine(level, msg, data) {
 }
 export function logLines() { return LOG.slice(); }
 
+/** Inside the web app, the app answers some requests itself (its price alerts and paper account): the function gets
+ *  (method, path, body) and returns undefined for what is the server's. Set through app.setHostApi. */
+let hostApi = null;
+export const setHostApi = (fn) => { hostApi = fn; };
+
 export async function api(path, opts = {}) {
+  const own = hostApi?.(opts.method || 'GET', path, opts.body);
+  if (own !== undefined) return own;
   const url = apiUrl(path);
   const init = { method: opts.method || 'GET', headers: { 'X-Requested-With': 'terminal' }, credentials: 'same-origin' };
   if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json'; }
