@@ -70,7 +70,7 @@ export function personaSource(profiles: ProfileService): PersonaSource {
   return {
     async forUser(userId) {
       const p = await profiles.getPreferences(userId);
-      return { responseStyle: p.ai.responseStyle, explanationLevel: p.ai.explanationLevel, language: p.ai.language ?? p.general.language, timezone: p.general.timezone };
+      return { responseStyle: p.ai.responseStyle, explanationLevel: p.ai.explanationLevel, language: p.ai.language ?? p.general.language, timezone: p.general.timezone, customInstructions: p.ai.customInstructions };
     },
   };
 }

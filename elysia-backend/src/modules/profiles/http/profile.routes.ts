@@ -32,7 +32,7 @@ const preferencesPatch = z
       })
       .partial(),
     ai: z
-      .strictObject({ responseStyle: z.enum(AI_RESPONSE_STYLES), explanationLevel: z.enum(AI_EXPLANATION_LEVELS), language: z.string().nullable() })
+      .strictObject({ responseStyle: z.enum(AI_RESPONSE_STYLES), explanationLevel: z.enum(AI_EXPLANATION_LEVELS), language: z.string().nullable(), customInstructions: z.string().max(4000).nullable() })
       .partial(),
   })
   .partial()

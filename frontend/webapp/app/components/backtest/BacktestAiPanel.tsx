@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useAiActions } from "../../lib/ai-chat";
 import { ChatHistory, ChatLog, Composer } from "../ai/chat-parts";
+import { CustomizeAiButton } from "../ai/CustomizeAi";
 import { AuroraOrb } from "../ui/Aurora";
 import { CloseIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -36,6 +37,7 @@ export function BacktestAiPanel({
         <span className="font-semibold text-ex-text">TradingGurukul AI</span>
         <span className="ml-1 truncate rounded-full bg-ex-panel-2 px-2 py-0.5 text-micro text-ex-muted">Backtest</span>
         <div className="ml-auto flex items-center">
+          <CustomizeAiButton />
           <IconButton label="Chat history" active={showHistory} onClick={() => setShowHistory((v) => !v)}>
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2" />

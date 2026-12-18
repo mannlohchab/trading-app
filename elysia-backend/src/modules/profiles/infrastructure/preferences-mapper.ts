@@ -20,7 +20,7 @@ export function toPreferences(row: Row, exchangeCode: string | null, symbol: str
       timeframe: row.defaultTimeframe,
       chartType: row.chartType,
     },
-    ai: { responseStyle: row.aiResponseStyle, explanationLevel: row.aiExplanationLevel, language: row.aiLanguage },
+    ai: { responseStyle: row.aiResponseStyle, explanationLevel: row.aiExplanationLevel, language: row.aiLanguage, customInstructions: row.aiCustomInstructions },
   };
 }
 
@@ -39,5 +39,6 @@ export function toRow(p: Preferences, refs: { exchangeId: string | null; symbolI
     aiResponseStyle: p.ai.responseStyle,
     aiExplanationLevel: p.ai.explanationLevel,
     aiLanguage: p.ai.language,
+    aiCustomInstructions: p.ai.customInstructions,
   } satisfies Partial<Row>;
 }

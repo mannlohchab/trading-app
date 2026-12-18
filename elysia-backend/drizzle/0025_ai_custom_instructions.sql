@@ -1,0 +1,1 @@
+ALTER TABLE "user_preferences" ADD COLUMN "ai_custom_instructions" varchar(1500);

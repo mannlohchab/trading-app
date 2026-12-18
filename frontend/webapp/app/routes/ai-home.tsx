@@ -4,6 +4,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { Route } from "./+types/ai-home";
 import { ChatHistory, ChatLog, Composer } from "../components/ai/chat-parts";
+import { CustomizeAiDialog, SlidersIcon } from "../components/ai/CustomizeAi";
 import { Aurora } from "../components/ui/Aurora";
 import { useAiChat } from "../lib/ai-chat";
 import { displayName, useAuth } from "../lib/auth";
@@ -80,6 +81,7 @@ export default function AiHome() {
   const { symbol } = useTradingStore();
   const { messages, loading, send, newChat } = useAiChat();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const history = usePresence(historyOpen, 150);
   const started = messages.length > 0 || loading;
   const name = user ? displayName(user) : "";
@@ -108,6 +110,16 @@ export default function AiHome() {
             New chat
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => setCustomizeOpen(true)}
+          aria-haspopup="dialog"
+          className="press lg lg-hover flex items-center gap-1.5 rounded-full px-3 py-1 text-label text-ex-text-2 hover:text-ex-text"
+        >
+          <SlidersIcon className="size-3.5" />
+          Customize
+        </button>
+        <CustomizeAiDialog open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
       </div>
 
       {history.mounted && (

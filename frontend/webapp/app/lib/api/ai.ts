@@ -303,19 +303,29 @@ export type StreamEvent =
   | { type: "block"; block: AiBlock }
   | { type: "assistant_message"; message: StoredMessage };
 
+/** Ways to have an answer redone (the buttons under the last reply). */
+export type Rework = "shorter" | "detailed" | "simpler";
+
+/**
+ * How a turn relates to the chat so far. `replaceFrom`: one of the user's questions; the turn answers
+ * again from there and, once its reply is saved, that question and everything after it are gone.
+ */
+export type TurnOptions = { replaceFrom?: string; rework?: Rework; /** A picture of the chart on screen (data: URL). */ chartImage?: string };
+
 export async function streamMessage(
   conversationId: string,
   content: string,
   context: TurnContext,
   onEvent: (event: StreamEvent) => void,
   signal: AbortSignal,
+  options: TurnOptions = {},
 ): Promise<void> {
   const res = await fetch(`/api/v1/ai/conversations/${encodeURIComponent(conversationId)}/messages`, {
     method: "POST",
     signal,
     credentials: "include",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ content, context }),
+    body: JSON.stringify({ content, context, ...options }),
   });
   if (!res.ok) {
     let body: { error?: string; code?: string } = {};
@@ -361,6 +371,23 @@ export async function streamMessage(
     }
     if (done) return;
   }
+}
+
+/** How the assistant answers this user, in every chat (Customize AI). */
+export type AiPreferences = {
+  responseStyle: "CONCISE" | "BALANCED" | "DETAILED";
+  explanationLevel: "BEGINNER" | "INTERMEDIATE" | "ADVANCED";
+  language: string | null;
+  customInstructions: string | null;
+};
+export const CUSTOM_INSTRUCTIONS_MAX = 1500;
+
+export async function getAiPreferences(): Promise<AiPreferences> {
+  return (await apiFetch<{ ai: AiPreferences }>("/api/v1/me/preferences")).ai;
+}
+
+export async function saveAiPreferences(ai: Partial<Omit<AiPreferences, "language">>): Promise<AiPreferences> {
+  return (await apiFetch<{ ai: AiPreferences }>("/api/v1/me/preferences", { method: "PATCH", body: { ai } })).ai;
 }
 
 /** Plain-language problem for a failed turn. */

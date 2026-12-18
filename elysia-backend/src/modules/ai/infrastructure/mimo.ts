@@ -99,6 +99,9 @@ function toWire(message: ChatMessage | ResearchMessage): Record<string, unknown>
       }),
     };
   }
+  if (message.role === 'user' && 'images' in message && message.images?.length) {
+    return { role: 'user', content: [{ type: 'text', text: message.content }, ...message.images.map((url: string) => ({ type: 'image_url', image_url: { url } }))] };
+  }
   return { role: message.role, content: message.content };
 }
 

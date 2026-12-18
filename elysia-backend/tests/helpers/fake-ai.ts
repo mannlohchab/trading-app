@@ -1,7 +1,7 @@
 import type { ChatModelProvider, ChatRequest, ChatStreamEvent, ModelProfile } from '../../src/modules/ai';
 
 export const FAKE_MODELS: ModelProfile[] = [
-  { id: 'fake-main', provider: 'fake', providerModel: 'fake/main', label: 'Fake main', supportsTools: true, contextWindow: 100_000, maxOutputTokens: 512 },
+  { id: 'fake-main', provider: 'fake', providerModel: 'fake/main', label: 'Fake main', supportsTools: true, supportsImages: true, contextWindow: 100_000, maxOutputTokens: 512 },
   { id: 'fake-backup', provider: 'fake', providerModel: 'fake/backup', label: 'Fake backup', supportsTools: true, contextWindow: 100_000, maxOutputTokens: 512 },
 ];
 

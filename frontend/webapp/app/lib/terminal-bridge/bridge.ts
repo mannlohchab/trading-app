@@ -36,6 +36,8 @@ type Unsubscribe = () => void;
 type On<E extends string, A extends unknown[]> = (event: E, handler: (...args: A) => void) => Unsubscribe;
 
 export type TerminalChart = {
+  /** The chart's main canvas: candles, indicators and drawings (the crosshair is on another layer). */
+  cv: HTMLCanvasElement;
   n: number;
   disp: TerminalBars | null;
   raw: TerminalBars;

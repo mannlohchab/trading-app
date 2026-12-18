@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, ne, not, or, sql } from 'drizzle-orm';
 import { conversations, messages } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import { historyReferences, stripReferenceEcho } from '../domain/tool-context';
@@ -12,6 +12,10 @@ const toMessage = (r: MessageRow): StoredMessage => ({
 const toConversation = (r: typeof conversations.$inferSelect): Conversation => ({
   id: r.id, title: r.title, page: r.page, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt,
 });
+
+/** Messages before `m` in (created_at, id) order, the order the chat is shown in. */
+const earlierThan = (m: Pick<StoredMessage, 'id' | 'createdAt'>) =>
+  or(lt(messages.createdAt, m.createdAt), and(eq(messages.createdAt, m.createdAt), lt(messages.id, m.id)))!;
 
 export class DrizzleConversationRepository implements ConversationRepository {
   constructor(private readonly db: AppDatabase) {}
@@ -60,9 +64,9 @@ export class DrizzleConversationRepository implements ConversationRepository {
     return rows.reverse().map(toMessage);
   }
 
-  async history(conversationId: string, limit: number) {
+  async history(conversationId: string, limit: number, before?: Pick<StoredMessage, 'id' | 'createdAt'>) {
     const rows = await this.db.select({ role: messages.role, content: messages.content, metadata: messages.metadata }).from(messages)
-      .where(and(eq(messages.conversationId, conversationId), inArray(messages.role, ['USER', 'ASSISTANT'])))
+      .where(and(eq(messages.conversationId, conversationId), inArray(messages.role, ['USER', 'ASSISTANT']), before ? earlierThan(before) : undefined))
       .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(limit);
     return rows.reverse().map(row => row.role === 'ASSISTANT'
@@ -99,6 +103,13 @@ export class DrizzleConversationRepository implements ConversationRepository {
 
   async deleteMessage(messageId: string) {
     await this.db.delete(messages).where(eq(messages.id, messageId));
+  }
+
+  async deleteRange(conversationId: string, from: Pick<StoredMessage, 'id' | 'createdAt'>, before: Pick<StoredMessage, 'id' | 'createdAt'>) {
+    const rows = await this.db.delete(messages)
+      .where(and(eq(messages.conversationId, conversationId), not(earlierThan(from)), earlierThan(before)))
+      .returning({ id: messages.id });
+    return rows.length;
   }
 
   async touch(conversationId: string) {

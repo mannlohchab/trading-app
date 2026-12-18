@@ -286,6 +286,124 @@ describe('streaming', () => {
   });
 });
 
+describe('edit, regenerate and custom instructions', () => {
+  const thread = async (id: string) => (await c.get(`/api/v1/ai/conversations/${id}/messages`)).body.messages.map((m: any) => [m.role, m.content]);
+  const userMessageId = async (id: string, content: string) =>
+    (await c.get(`/api/v1/ai/conversations/${id}/messages`)).body.messages.find((m: any) => m.role === 'USER' && m.content === content).id as string;
+
+  test('an edited question replaces it and everything after it; the model sees only what came before', async () => {
+    const id = await newConversation();
+    t.model.script([text('A1.'), done()], [text('A2.'), done()], [text('A3.'), done()], [text('A2 again.'), done()]);
+    await ask(id, 'Q1');
+    await ask(id, 'Q2');
+    await ask(id, 'Q3');
+    const res = await ask(id, 'Q2 edited', { replaceFrom: await userMessageId(id, 'Q2') });
+    expect(res.status).toBe(201);
+    expect(t.model.requests[3]!.messages.slice(1).map(m => [m.role, (m as any).content])).toEqual([['user', 'Q1'], ['assistant', 'A1.'], ['user', 'Q2 edited']]);
+    expect(await thread(id)).toEqual([['USER', 'Q1'], ['ASSISTANT', 'A1.'], ['USER', 'Q2 edited'], ['ASSISTANT', 'A2 again.']]);
+  });
+
+  test('editing the first question renames the chat', async () => {
+    const id = await newConversation();
+    t.model.script([text('A.'), done()], [text('B.'), done()]);
+    await ask(id, 'What is RSI?');
+    await ask(id, 'What is MACD?', { replaceFrom: await userMessageId(id, 'What is RSI?') });
+    expect((await c.get(`/api/v1/ai/conversations/${id}`)).body.title).toBe('What is MACD?');
+    expect(await thread(id)).toEqual([['USER', 'What is MACD?'], ['ASSISTANT', 'B.']]);
+  });
+
+  test('rework answers the same question again, the asked way, from the earlier answer', async () => {
+    const id = await newConversation();
+    t.model.script([text('A long answer about support levels.'), done()], [text('Short one.'), done()]);
+    await ask(id, 'Explain support');
+    const res = await ask(id, 'Explain support', { replaceFrom: await userMessageId(id, 'Explain support'), rework: 'shorter' });
+    expect(res.status).toBe(201);
+    const sent = (t.model.requests[1]!.messages.at(-1) as any).content as string;
+    expect(sent.startsWith('Explain support\n')).toBe(true);
+    expect(sent).toContain('again, shorter');
+    expect(sent).toContain('A long answer about support levels.');
+    expect(await thread(id)).toEqual([['USER', 'Explain support'], ['ASSISTANT', 'Short one.']]);
+  });
+
+  test('a failed redo leaves the chat as it was', async () => {
+    const id = await newConversation();
+    t.model.script([text('A1.'), done()], new AiProviderError('AI_AUTH_ERROR', 'Credentials rejected.', false));
+    await ask(id, 'Q1');
+    const res = await ask(id, 'Q1', { replaceFrom: await userMessageId(id, 'Q1') });
+    expect(res.status).toBe(503);
+    expect(await thread(id)).toEqual([['USER', 'Q1'], ['ASSISTANT', 'A1.']]);
+  });
+
+  test('only a question of this chat can be replaced; rework needs one', async () => {
+    const id = await newConversation(), other = await newConversation();
+    t.model.script([text('A1.'), done()]);
+    await ask(id, 'Q1');
+    const msgs = (await c.get(`/api/v1/ai/conversations/${id}/messages`)).body.messages;
+    const answer = msgs.find((m: any) => m.role === 'ASSISTANT').id;
+    expect((await ask(id, 'x', { replaceFrom: answer })).status).toBe(404);
+    expect((await ask(other, 'x', { replaceFrom: await userMessageId(id, 'Q1') })).status).toBe(404);
+    expect((await ask(id, 'x', { rework: 'shorter' })).status).toBe(400);
+    expect((await ask(id, 'x', { replaceFrom: 'not-a-uuid' })).status).toBe(400);
+    expect(await thread(id)).toEqual([['USER', 'Q1'], ['ASSISTANT', 'A1.']]);
+  });
+
+  test('custom instructions are saved, trimmed and go into every prompt', async () => {
+    const { c: me } = await activeUser(t);
+    const saved = await me.patch('/api/v1/me/preferences', { ai: { customInstructions: '  I trade Nifty options.\r\nKeep it short.  ' } });
+    expect(saved.body.ai.customInstructions).toBe('I trade Nifty options.\nKeep it short.');
+    const id = (await me.post('/api/v1/ai/conversations', {})).body.id;
+    t.model.script([text('OK.'), done()]);
+    await ask(id, 'hi', {}, me);
+    const system = (t.model.requests[0]!.messages[0] as any).content as string;
+    expect(system).toContain("## The user's own instructions");
+    expect(system).toContain('I trade Nifty options.\nKeep it short.');
+
+    expect((await me.patch('/api/v1/me/preferences', { ai: { customInstructions: 'x'.repeat(1501) } })).status).toBe(400);
+    expect((await me.patch('/api/v1/me/preferences', { ai: { customInstructions: '   ' } })).body.ai.customInstructions).toBeNull();
+    t.model.script([text('OK.'), done()]);
+    await ask(id, 'hi again', {}, me);
+    expect((t.model.requests[0]!.messages[0] as any).content).not.toContain("## The user's own instructions");
+  });
+});
+
+describe('the chart picture', () => {
+  const picture = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8U';
+  const lastUser = (i: number) => t.model.requests[i]!.messages.filter(m => m.role === 'user').at(-1) as any;
+
+  test('goes with the question to a model that takes pictures, and the prompt says so', async () => {
+    const id = await newConversation();
+    t.model.script([text('Your trendline runs from the 17th low.'), done()]);
+    const res = await ask(id, 'Can you see my trendline?', { chartImage: picture });
+    expect(res.status).toBe(201);
+    expect(lastUser(0)).toEqual({ role: 'user', content: 'Can you see my trendline?', images: [picture] });
+    const system = (t.model.requests[0]!.messages[0] as any).content as string;
+    expect(system).toContain('A picture of their chart exactly as it looks now comes with their message');
+    expect(system).toContain('Never say you cannot see their screen or chart');
+    // The picture is not stored or sent again with later turns.
+    expect(res.body.userMessage.content).toBe('Can you see my trendline?');
+    t.model.script([text('OK.'), done()]);
+    await ask(id, 'Thanks');
+    expect(t.model.requests[0]!.messages.some(m => (m as any).images)).toBe(false);
+  });
+
+  test('a model that refuses the picture answers without it', async () => {
+    const id = await newConversation();
+    t.model.script(new AiProviderError('AI_PROVIDER_ERROR', 'image input not supported', false), [text('From the drawings list: one trendline.'), done()]);
+    const res = await ask(id, 'What is on my chart?', { chartImage: picture });
+    expect(res.status).toBe(201);
+    expect(t.model.requests).toHaveLength(2);
+    expect(lastUser(0).images).toEqual([picture]);
+    expect(lastUser(1).images).toBeUndefined();
+    expect(res.body.assistantMessage.content).toBe('From the drawings list: one trendline.');
+  });
+
+  test('only image data URLs are accepted', async () => {
+    const id = await newConversation();
+    expect((await ask(id, 'hi', { chartImage: 'https://example.com/x.png' })).status).toBe(400);
+    expect((await ask(id, 'hi', { chartImage: 'data:text/html;base64,PGI+' })).status).toBe(400);
+  });
+});
+
 describe('failures', () => {
   test('falls back to the next model when the first fails before answering', async () => {
     const id = await newConversation();

@@ -2,8 +2,9 @@
 // message bubbles, the recent-chats list, the composer and the scrolling log. State comes from
 // useAiChat, which shows the chat of the page the user is on.
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { aiErrorMessage, deleteConversation, listConversations, type ChatMessage, type Conversation } from "../../lib/api/ai";
-import { PAGE_LABEL, useAiChat } from "../../lib/ai-chat";
+import { aiErrorMessage, deleteConversation, listConversations, type ChatMessage, type Conversation, type Rework } from "../../lib/api/ai";
+import { PAGE_LABEL, useAiActions, useAiChat } from "../../lib/ai-chat";
+import { plainText } from "../../lib/plain-text";
 import { trackingLine } from "../../lib/tracking";
 import {
   dismissVoiceNote,
@@ -121,12 +122,222 @@ export function ChatHistory({ onPicked, className = "" }: { onPicked?: () => voi
  * One message. Memoised: while a reply streams only the last message changes, so earlier ones
  * (and their markdown) are not re-rendered for every token.
  */
-const MessageRow = memo(function MessageRow({ m, actionsFor }: { m: ChatMessage; actionsFor: (id: string) => BlockActions }) {
+const MessageRow = memo(function MessageRow({
+  m,
+  actionsFor,
+  question,
+  last,
+  busy,
+}: {
+  m: ChatMessage;
+  actionsFor: (id: string) => BlockActions;
+  /** For a reply: the question it answers (Regenerate and Rework ask it again). */
+  question?: ChatMessage;
+  /** The newest message of the chat: only the newest reply can be redone. */
+  last: boolean;
+  busy: boolean;
+}) {
   const actions = useMemo(() => actionsFor(m.id), [actionsFor, m.id]);
-  return <ChatMessageView m={m} actions={actions} />;
+  return <ChatMessageView m={m} actions={actions} question={question} last={last} busy={busy} />;
 });
 
-export function ChatMessageView({ m, actions }: { m: ChatMessage; actions: BlockActions }) {
+/** A question or reply the server has saved (not one still on its way). */
+const saved = (m: ChatMessage | undefined): m is ChatMessage => !!m && UUID.test(m.id);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The text of a reply as the user reads it. */
+function replyText(m: ChatMessage): string {
+  const md = m.blocks.filter((b): b is Extract<typeof b, { type: "markdown" }> => b.type === "markdown").map((b) => b.text);
+  return (md.length ? md.join("\n\n") : m.content).trim();
+}
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Not a secure context, or no permission: the old way.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+}
+
+const ACT = "press inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-label text-ex-muted transition-colors hover:bg-fg/[0.06] hover:text-ex-text disabled:pointer-events-none disabled:opacity-40";
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const { toast } = useToast();
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <IconButton
+      label={copied ? "Copied" : label}
+      tooltip="bottom"
+      onClick={async () => {
+        if (await copyToClipboard(text)) setCopied(true);
+        else toast({ tone: "error", title: "Couldn't copy", description: "Your browser blocked the clipboard. Select the text and copy it instead." });
+      }}
+    >
+      {copied ? (
+        <svg viewBox="0 0 24 24" className="size-4 text-ex-up" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m5 12.5 4.5 4.5L19 7.5" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+          <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+          <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
+        </svg>
+      )}
+    </IconButton>
+  );
+}
+
+const REWORKS: { id: Rework; label: string; hint: string }[] = [
+  { id: "shorter", label: "Shorter", hint: "Answer again, shorter" },
+  { id: "detailed", label: "More detail", hint: "Answer again, in more detail" },
+  { id: "simpler", label: "Simpler", hint: "Answer again, in simpler words" },
+];
+
+/** Under a reply: copy it; under the newest one also regenerate it or have it redone a way. */
+function ReplyActions({ m, question, last, busy }: { m: ChatMessage; question?: ChatMessage; last: boolean; busy: boolean }) {
+  const { resend } = useAiActions();
+  const text = replyText(m);
+  const redo = last && saved(question) && !busy;
+  if (!text && !redo) return null;
+  return (
+    <div className={`-ml-1.5 flex flex-wrap items-center gap-0.5 ${last ? "" : "opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100"}`}>
+      {text && <CopyButton text={plainText(text)} label="Copy answer" />}
+      {redo && (
+        <>
+          <IconButton label="Regenerate answer" tooltip="bottom" onClick={() => void resend(question.id, question.content)}>
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />
+            </svg>
+          </IconButton>
+          <span aria-hidden className="mx-1 h-4 w-px bg-ex-border" />
+          {REWORKS.map((r) => (
+            <button key={r.id} type="button" title={r.hint} className={ACT} onClick={() => void resend(question.id, question.content, r.id)}>
+              {r.label}
+            </button>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A question being edited in place: Enter sends it, which replaces it and the answers after it. */
+function EditQuestion({ m, onDone, last }: { m: ChatMessage; onDone: () => void; last: boolean }) {
+  const { resend } = useAiActions();
+  const [text, setText] = useState(m.content);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+  }, []);
+  const changed = text.trim() && text.trim() !== m.content.trim();
+  const submit = () => {
+    if (!changed) return;
+    void resend(m.id, text);
+    onDone();
+  };
+  return (
+    <div className="msg-in-right flex justify-end">
+      <div className="w-full max-w-[92%] rounded-[18px] bg-ex-panel-2 p-2 shadow-[inset_0_0_0_1px_rgba(44,47,54,0.52)] light:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.1)]">
+        <textarea
+          ref={ref}
+          value={text}
+          rows={1}
+          maxLength={4000}
+          aria-label="Edit your question"
+          onChange={(e) => {
+            setText(e.target.value);
+            e.target.style.height = "auto";
+            e.target.style.height = `${Math.min(e.target.scrollHeight, 240)}px`;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              onDone();
+            } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          className="w-full resize-none bg-transparent px-2 pt-1 text-ex-text outline-none focus-visible:outline-none"
+        />
+        <div className="mt-1 flex items-center gap-2 px-1">
+          <span className="min-w-0 flex-1 text-micro text-ex-muted">{last ? "Sending gets a new answer." : "Sending replaces this question and everything after it."}</span>
+          <button type="button" onClick={onDone} className="press h-7 rounded-full px-3 text-label text-ex-text-2 hover:bg-fg/[0.06] hover:text-ex-text">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!changed}
+            className="press h-7 rounded-full bg-ex-text px-3 text-label font-medium text-ex-bg hover:bg-fg disabled:bg-fg/[0.06] disabled:text-ex-muted"
+          >
+            Send
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UserMessage({ m, last, busy }: { m: ChatMessage; last: boolean; busy: boolean }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) return <EditQuestion m={m} last={last} onDone={() => setEditing(false)} />;
+  return (
+    <div className="msg-in-right group/msg flex flex-col items-end gap-0.5">
+      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-ex-accent bg-gradient-to-b from-white/[0.1] to-transparent px-4 py-2 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_-8px_rgba(0,113,227,0.6)] [overflow-wrap:anywhere]">
+        {m.content}
+      </div>
+      <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100">
+        <CopyButton text={m.content} label="Copy question" />
+        <IconButton label="Edit question" tooltip="bottom" disabled={busy || !saved(m)} onClick={() => setEditing(true)}>
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3ZM14 8l3 3" />
+          </svg>
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
+export function ChatMessageView({
+  m,
+  actions,
+  question,
+  last = false,
+  busy = false,
+}: {
+  m: ChatMessage;
+  actions: BlockActions;
+  question?: ChatMessage;
+  last?: boolean;
+  busy?: boolean;
+}) {
   if (m.role === "user") {
     // Sent by the tracking button, not typed: a quiet line, like a system note.
     const tracked = trackingLine(m.content);
@@ -143,18 +354,12 @@ export function ChatMessageView({ m, actions }: { m: ChatMessage; actions: Block
         </div>
       );
     }
-    return (
-      <div className="msg-in-right flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-ex-accent bg-gradient-to-b from-white/[0.1] to-transparent px-4 py-2 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_-8px_rgba(0,113,227,0.6)] [overflow-wrap:anywhere]">
-          {m.content}
-        </div>
-      </div>
-    );
+    return <UserMessage m={m} last={last} busy={busy} />;
   }
   const hasMarkdownBlock = m.blocks.some((b) => b.type === "markdown");
   const empty = !m.content && !m.blocks.length;
   return (
-    <div className="msg-in-ai flex gap-3">
+    <div className="msg-in-ai group/msg flex gap-3">
       <span className="msg-orb mt-0.5 shrink-0">
         <AuroraOrb className={`size-6 ${m.final || m.error ? "" : "animate-spin [animation-duration:2.4s]"}`} />
       </span>
@@ -176,6 +381,7 @@ export function ChatMessageView({ m, actions }: { m: ChatMessage; actions: Block
             {m.error}
           </p>
         )}
+        {(m.final || m.error) && <ReplyActions m={m} question={question} last={last} busy={busy} />}
       </div>
     </div>
   );
@@ -224,8 +430,15 @@ export function ChatLog({ className = "", empty }: { className?: string; empty?:
       )}
       {!loading && messages.length === 0 && empty}
       <div ref={content} className="space-y-6">
-        {messages.map((m) => (
-          <MessageRow key={m.key ?? m.id} m={m} actionsFor={actionsFor} />
+        {messages.map((m, i) => (
+          <MessageRow
+            key={m.key ?? m.id}
+            m={m}
+            actionsFor={actionsFor}
+            question={m.role === "assistant" && messages[i - 1]?.role === "user" ? messages[i - 1] : undefined}
+            last={i === messages.length - 1}
+            busy={busy}
+          />
         ))}
       </div>
     </div>

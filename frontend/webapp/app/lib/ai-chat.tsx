@@ -22,6 +22,7 @@ import {
   type ChartCommandData,
   type ChartCommandDrawing,
   type ChatMessage,
+  type Rework,
   type TerminalCommandData,
   type TurnContext,
 } from "./api/ai";
@@ -36,6 +37,7 @@ import { useAuth } from "./auth";
 import { latestPrice, useTradingStore } from "./trading-store";
 import { currentTerminal, requestTimeframe, terminalInReplay } from "./terminal-bridge/bridge";
 import { toTerminalTf } from "./terminal-bridge/convert";
+import { chartPicture } from "./terminal-bridge/picture";
 import { applyTerminalCommand, terminalSnapshot } from "./terminal-control";
 import type { Account, Interval, Order } from "./types";
 import { useToast } from "../components/ui/Toast";
@@ -224,6 +226,12 @@ type AiChatActions = {
    * when the reply has finished; null when nothing was sent (empty, or a reply is still streaming).
    */
   send: (text: string, options?: { page?: AppPage }) => Promise<SendResult | null>;
+  /**
+   * Answers again from one of the user's saved questions in this page's chat: edited (`text` is the
+   * new question) or redone (`rework`). That question and everything after it are replaced once
+   * the new reply is saved; if the reply fails, the chat is as it was.
+   */
+  resend: (questionId: string, text: string, rework?: Rework) => Promise<SendResult | null>;
   stop: () => void;
   /** Starts a new chat on the current page; the previous one stays in its history. */
   newChat: () => void;
@@ -518,23 +526,28 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
     [focusPair, goTo, applyChart, applyTerminal, openBacktest],
   );
 
-  const send = useCallback(
-    async (text: string, options?: { page?: AppPage }) => {
+  const runTurn = useCallback(
+    async (text: string, options: { page?: AppPage; replaceFrom?: string; rework?: Rework } = {}) => {
       const content = text.trim();
       if (!content) return null;
-      const target = options?.page ?? chatPageOf(pathRef.current);
+      const target = options.page ?? chatPageOf(pathRef.current);
       const existing = chatsRef.current[target];
       if (existing && busyKeys.current.has(existing)) return null;
+      const { replaceFrom, rework } = options;
+      // Only a saved question of a saved chat can be answered again.
+      const cut = replaceFrom && existing ? (threadsRef.current[existing]?.messages ?? []).findIndex((m) => m.id === replaceFrom && m.role === "user") : -1;
+      if (replaceFrom && (!existing || !UUID.test(existing) || cut < 0)) return null;
       const stamp = Date.now();
       let chat = existing ?? `new:${target}:${stamp}`;
       if (!existing) setChat(target, chat);
       busyKeys.current.add(chat);
+      const localId = `local-${stamp}`;
       patchThread(chat, (t) => ({
         ...t,
         busy: true,
         messages: [
-          ...t.messages,
-          { id: `local-${stamp}`, role: "user", content, blocks: [], final: true },
+          ...(replaceFrom ? t.messages.slice(0, cut) : t.messages),
+          { id: localId, role: "user", content, blocks: [], final: true },
           { id: `pending-${stamp}`, role: "assistant", content: "", blocks: [], final: false },
         ],
       }));
@@ -546,6 +559,8 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       // Voice chat (or "read replies aloud"): the reply is spoken when it is complete.
       const spoken = wantsSpokenReply();
       if (spoken) spokenTurnStarted();
+      // On the Chart page the assistant also gets a picture of the chart as it is now.
+      const picture = chatPageOf(pathRef.current) === "chart" ? chartPicture() : null;
       const context: TurnContext = {
         ...contextFor(chatPageOf(pathRef.current), symbolRef.current, intervalRef.current, searchRef.current, tradingRef.current),
         ...(spoken ? { voice: true } : {}),
@@ -566,6 +581,10 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
           context,
           (event) => {
             switch (event.type) {
+              case "user_message":
+                // The saved id, so this question can be edited later; the key keeps the row mounted.
+                patchThread(chat, (t) => ({ ...t, messages: t.messages.map((m) => (m.id === localId ? { ...m, id: event.message.id, key: m.key ?? m.id } : m)) }));
+                break;
               case "status":
                 patchLast(chat, (m) => ({ ...m, activity: event.stage === "tool" ? (ACTIVITY[event.tool ?? ""] ?? "Working") : undefined }));
                 break;
@@ -587,6 +606,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
             }
           },
           abort.signal,
+          { ...(replaceFrom ? { replaceFrom, ...(rework ? { rework } : {}) } : {}), ...(picture ? { chartImage: picture } : {}) },
         );
         // A stream that ended without a saved reply (e.g. the connection dropped).
         patchLast(chat, (m) => ({ ...m, final: true }));
@@ -604,11 +624,23 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         busyKeys.current.delete(chat);
         patchThread(chat, (t) => ({ ...t, busy: false }));
       }
+      if (replaceFrom && (failure || stopped)) {
+        // The server kept the chat as it was (plus any part of the reply it saved): show that.
+        const key = chat;
+        conversationMessages(key).then(
+          (messages) => patchThread(key, (t) => ({ ...t, messages })),
+          () => undefined,
+        );
+        if (failure) toast({ tone: "error", title: rework ? "Couldn't redo the answer" : "Couldn't send the edited question", description: failure });
+      }
       if (spoken) void replyFinished(failure || stopped ? null : reply, failure);
       return { ok: !failure && !stopped, text: reply, ...(failure ? { error: failure } : {}) };
     },
-    [patchThread, patchLast, rekey, runBlock, setChat],
+    [patchThread, patchLast, rekey, runBlock, setChat, toast],
   );
+
+  const send = useCallback((text: string, options?: { page?: AppPage }) => runTurn(text, { page: options?.page }), [runTurn]);
+  const resend = useCallback((questionId: string, text: string, rework?: Rework) => runTurn(text, { replaceFrom: questionId, rework }), [runTurn]);
 
   // Voice chat sends what it heard to the chat of the page on screen.
   useEffect(() => bindVoiceSend((heard) => send(heard).then((result) => result !== null)), [send]);
@@ -687,8 +719,8 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
   const busy = thread?.busy ?? false;
   const data = useMemo<AiChatData>(() => ({ page, conversationId, messages, loading, busy }), [page, conversationId, messages, loading, busy]);
   const actions = useMemo<AiChatActions>(
-    () => ({ send, stop, newChat, openConversation, forget, actionsFor, applyChart: (d, byAi) => applyChart(d, byAi) }),
-    [send, stop, newChat, openConversation, forget, actionsFor, applyChart],
+    () => ({ send, resend, stop, newChat, openConversation, forget, actionsFor, applyChart: (d, byAi) => applyChart(d, byAi) }),
+    [send, resend, stop, newChat, openConversation, forget, actionsFor, applyChart],
   );
 
   return (

@@ -13,6 +13,7 @@ import { onOpenChartChat, setChartChatVisible } from "../../lib/tracking";
 import { useTradingStore } from "../../lib/trading-store";
 import { useVoice } from "../../lib/voice";
 import { ChatHistory, ChatLog, Composer } from "../ai/chat-parts";
+import { CustomizeAiButton } from "../ai/CustomizeAi";
 import { AuroraOrb } from "../ui/Aurora";
 import { CloseIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -63,6 +64,7 @@ function BubbleChat({
           {PAGE_LABEL[page]}
         </span>
         <div className="ml-auto flex items-center">
+          <CustomizeAiButton />
           <IconButton label={`${PAGE_LABEL[page]} chat history`} active={showHistory} onClick={() => setShowHistory((v) => !v)}>
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2" />

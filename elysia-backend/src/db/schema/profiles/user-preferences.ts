@@ -42,6 +42,8 @@ export const userPreferences = pgTable(
     aiExplanationLevel: varchar({ length: 20, enum: AI_EXPLANATION_LEVELS }).notNull().default('BEGINNER'),
     /** Null = answer in the app language. */
     aiLanguage: varchar({ length: 16 }),
+    /** What the user told the assistant to keep in mind in every answer (Customize AI); null = none. */
+    aiCustomInstructions: varchar({ length: 1500 }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

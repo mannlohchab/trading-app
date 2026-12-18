@@ -13,7 +13,9 @@ import type { UsageToday } from '../domain/usage-policy';
 export type ToolCall = { id: string; name: string; arguments: string };
 
 export type ChatMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  /** `images`: data: URLs sent with the text (a picture of the user's chart); only to models with supportsImages. */
+  | { role: 'user'; content: string; images?: string[] }
   | { role: 'assistant'; content: string | null; toolCalls?: ToolCall[]; reasoning?: string; reasoningDetails?: unknown[] }
   | { role: 'tool'; toolCallId: string; content: string };
 
@@ -55,6 +57,8 @@ export type ModelProfile = {
   providerModel: string;
   label: string;
   supportsTools: boolean;
+  /** Takes pictures in user messages (OpenAI-style image_url parts). */
+  supportsImages?: boolean;
   contextWindow: number;
   /** For reasoning models this budget also covers their hidden thinking. */
   maxOutputTokens: number;
@@ -100,11 +104,14 @@ export interface ConversationRepository {
   update(userId: string, conversationId: string, changes: { title?: string; status?: ConversationStatus }): Promise<Conversation | null>;
   /** Oldest first. `before` pages backwards from a message id. */
   messages(conversationId: string, options: { limit: number; beforeId?: string }): Promise<StoredMessage[]>;
-  history(conversationId: string, limit: number): Promise<HistoryMessage[]>;
+  /** USER and ASSISTANT messages, oldest first; `before` keeps only those shown before that message. */
+  history(conversationId: string, limit: number, before?: Pick<StoredMessage, 'id' | 'createdAt'>): Promise<HistoryMessage[]>;
   addMessage(input: { id?: string; conversationId: string; role: StoredMessage['role']; content: string; metadata?: MessageMetadata; modelProvider?: string; modelName?: string; tokenUsage?: Record<string, unknown> }): Promise<StoredMessage>;
   findMessage(userId: string, conversationId: string, messageId: string): Promise<StoredMessage | null>;
   updateMessageMetadata(messageId: string, metadata: MessageMetadata): Promise<void>;
   deleteMessage(messageId: string): Promise<void>;
+  /** Deletes the messages from `from` (included) up to `before` (excluded); returns how many. */
+  deleteRange(conversationId: string, from: Pick<StoredMessage, 'id' | 'createdAt'>, before: Pick<StoredMessage, 'id' | 'createdAt'>): Promise<number>;
   /** Bumps updated_at so the conversation sorts as recent. */
   touch(conversationId: string): Promise<void>;
 }

@@ -7,9 +7,9 @@ import { FREE_NEMOTRON_MODEL } from '../domain/free-nemotron';
  * Their reasoning counts against maxOutputTokens, hence the larger budget.
  */
 export const MIMO_MODELS: ModelProfile[] = [
-  { id: 'mimo-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', label: 'MiMo Pro Ultraspeed', supportsTools: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
-  { id: 'mimo-pro', provider: 'mimo', providerModel: 'mimo-v2.6-pro', label: 'MiMo Pro', supportsTools: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
-  { id: 'mimo-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', label: 'MiMo Flash', supportsTools: true, contextWindow: 128_000, maxOutputTokens: 4096, reasoningEffort: 'low' },
+  { id: 'mimo-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', label: 'MiMo Pro Ultraspeed', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
+  { id: 'mimo-pro', provider: 'mimo', providerModel: 'mimo-v2.6-pro', label: 'MiMo Pro', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
+  { id: 'mimo-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', label: 'MiMo Flash', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 4096, reasoningEffort: 'low' },
 ];
 export const MIMO_DEFAULT_MODEL = 'mimo-ultraspeed';
 export const MIMO_FALLBACK_MODELS = ['mimo-pro', 'mimo-flash'];

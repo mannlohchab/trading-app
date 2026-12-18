@@ -67,6 +67,24 @@ type Deps = {
   log?: (message: string, error?: unknown) => void;
 };
 
+/** Ways to ask for an answer again (the Rework buttons under a reply). */
+export const REWORKS = ['shorter', 'detailed', 'simpler'] as const;
+export type Rework = (typeof REWORKS)[number];
+const REWORK_NOTE: Record<Rework, string> = {
+  shorter: 'shorter: keep what matters and cut the rest, about half the length or less',
+  detailed: 'in more detail: expand it with the reasons, specifics and an example where one helps',
+  simpler: 'in simpler words: plain language a beginner follows, with no jargon left unexplained',
+};
+/** The question again, with a note asking for the earlier answer to be redone a certain way. */
+export function reworkMessage(question: string, rework: Rework, previous: string | undefined): string {
+  return [
+    question,
+    '',
+    `[Note from the app, not the user] The user asked for your answer to this again, ${REWORK_NOTE[rework]}. Check the data again with tools only if the answer needs it.`,
+    ...(previous ? ['Your earlier answer, which the new one replaces:', '<<<', previous.slice(0, 6000), '>>>'] : []),
+  ].join('\n');
+}
+
 /** Search can be slower than the rest of the snapshot; past this the prompt goes out without it. */
 const RECALL_MS = 4_000;
 
@@ -142,7 +160,12 @@ export class AssistantService {
     return { ...totals, limits: this.deps.limits, resetAt: new Date(startOfUtcDay(now).getTime() + 86_400_000), allowed: decision.allowed };
   }
 
-  async *sendMessage(input: { userId: string; conversationId: string; content: string; modelId?: string; context?: ClientTurnContext; signal?: AbortSignal }): AsyncGenerator<TurnEvent> {
+  /**
+   * One turn. `replaceFrom` (a USER message id) answers again from that point: the new question
+   * takes its place, and it and everything after it are deleted once the new reply is saved (a
+   * failed turn leaves the chat as it was). `rework` asks for the earlier answer redone a way.
+   */
+  async *sendMessage(input: { userId: string; conversationId: string; content: string; modelId?: string; context?: ClientTurnContext; replaceFrom?: string; rework?: Rework; chartImage?: string; signal?: AbortSignal }): AsyncGenerator<TurnEvent> {
     const { conversations, usage, clock } = this.deps;
     const content = input.content.trim();
     if (!content || content.length > CONVERSATION_LIMITS.messageMaxChars) {
@@ -167,13 +190,29 @@ export class AssistantService {
     let markupRemoved = false;
     const blocks: ResponseBlock[] = [];
     try {
-      const history = selectHistory(await conversations.history(conversation.id, CONVERSATION_LIMITS.historyMaxMessages * 2));
+      let replaced: StoredMessage | null = null;
+      let previousAnswer: string | undefined;
+      if (input.replaceFrom) {
+        replaced = await conversations.findMessage(input.userId, conversation.id, input.replaceFrom);
+        if (!replaced || replaced.role !== 'USER') throw new AssistantError('NOT_FOUND', 'That question is not in this conversation.');
+        if (input.rework) {
+          const recent = await conversations.messages(conversation.id, { limit: 100 });
+          const at = recent.findIndex(m => m.id === replaced!.id);
+          previousAnswer = at >= 0 ? recent.slice(at + 1).find(m => m.role === 'ASSISTANT')?.content || undefined : undefined;
+        }
+      } else if (input.rework) {
+        throw new AssistantError('VALIDATION_ERROR', 'Rework needs the question it redoes (replaceFrom).');
+      }
+      const earlier = await conversations.history(conversation.id, CONVERSATION_LIMITS.historyMaxMessages * 2, replaced ?? undefined);
+      const history = selectHistory(earlier);
       userMessage = await conversations.addMessage({ conversationId: conversation.id, role: 'USER', content });
-      if (!conversation.title) await conversations.update(input.userId, conversation.id, { title: titleFromMessage(content) });
+      // An edited first question renames the chat, as a first question names it.
+      if (!conversation.title || (replaced && !earlier.length && replaced.content !== content)) await conversations.update(input.userId, conversation.id, { title: titleFromMessage(content) });
       yield { type: 'user_message', message: userMessage };
 
       // Extraction is queued at Mem0 and must not delay the reply. Secrets never leave the process.
-      if (this.deps.recall?.observe && !containsSensitive(content)) {
+      // A question asked again unchanged has been seen already.
+      if (this.deps.recall?.observe && !containsSensitive(content) && replaced?.content !== content) {
         void this.deps.recall.observe(input.userId, content).catch(error => this.deps.log?.('Memory observe failed', error));
       }
 
@@ -207,13 +246,20 @@ export class AssistantService {
         { role: 'system', content: buildSystemPrompt(persona, clock.now(), {
           webResearch: this.deps.webResearch,
           automaticMemory: !!this.deps.recall,
-          userContext: renderTurnContext(snapshot, input.context),
+          userContext: [
+            ...renderTurnContext(snapshot, input.context),
+            ...(input.chartImage ? ['- A picture of their chart exactly as it looks now comes with their message: candles, indicators, drawings (theirs and yours), the price scale and the time axis. Look at it for anything about what is on the chart.'] : []),
+          ],
           historyReferences: renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? [])),
           groups: new Set(loaded),
         }) },
         ...history.filter(m => m.content).map(m => m.role === 'USER' ? { role: 'user' as const, content: m.content } : { role: 'assistant' as const, content: stripToolMarkup(m.content) }),
-        { role: 'user', content },
+        { role: 'user', content: input.rework ? reworkMessage(content, input.rework, previousAnswer) : content, ...(input.chartImage && { images: [input.chartImage] }) },
       ];
+      // The picture goes only to a model that takes pictures, and is dropped if the model refuses it.
+      let picture = !!input.chartImage;
+      const forModel = (messages: ChatMessage[], m: ModelProfile): ChatMessage[] =>
+        picture && m.supportsImages ? messages : messages.map(x => (x.role === 'user' && x.images ? { role: 'user', content: x.content } : x));
       const turn: ChatMessage[] = [];
       const toolLog: NonNullable<MessageMetadata['toolCalls']> = [];
       let total: ModelUsage = { inputTokens: 0, outputTokens: 0 };
@@ -241,7 +287,7 @@ export class AssistantService {
           try {
             for await (const event of this.provider(model).stream({
               model: model.providerModel,
-              messages: [...base, ...turn, ...finalNote],
+              messages: forModel([...base, ...turn, ...finalNote], model),
               tools: allowTools ? offered().map(t => t.spec) : undefined,
               maxOutputTokens: model.maxOutputTokens,
               temperature: 0.3,
@@ -277,6 +323,11 @@ export class AssistantService {
             const cancelled = input.signal?.aborted;
             await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: cancelled ? 'CANCELLED' : 'FAILED', usage: { inputTokens: 0, outputTokens: 0 }, toolCalls: 0, latencyMs: Date.now() - started, errorCode: error instanceof AiProviderError ? error.code : 'UNEXPECTED' })
               .catch(e => this.deps.log?.('Recording AI usage failed', e));
+            if (!cancelled && picture && model.supportsImages && !round.text && !round.calls.length && !(error instanceof AiProviderError && ['AI_RATE_LIMITED', 'AI_AUTH_ERROR', 'AI_PROVIDER_QUOTA'].includes(error.code))) {
+              this.deps.log?.(`Model ${model.id} failed with the chart picture (${error instanceof AiProviderError ? error.code : 'unexpected'}); retrying without it`);
+              picture = false;
+              continue;
+            }
             const next = chain[chain.indexOf(model) + 1];
             if (!cancelled && error instanceof AiProviderError && error.retryable && next && !round.text && !round.calls.length) {
               this.deps.log?.(`Model ${model.id} failed (${error.code}); falling back to ${next.id}`);
@@ -347,6 +398,8 @@ export class AssistantService {
         modelName: model.providerModel,
         tokenUsage: { ...total, calls: toolLog.length },
       });
+      // The answer is in: what it replaces goes (the replaced question and everything after it).
+      if (replaced) await conversations.deleteRange(conversation.id, replaced, userMessage);
       await conversations.touch(conversation.id);
       yield { type: 'assistant_message', message: assistant };
     } catch (error) {

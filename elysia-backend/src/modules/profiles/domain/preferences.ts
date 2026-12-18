@@ -6,16 +6,18 @@ export type Preferences = {
   general: { language: string; timezone: string; currency: string; theme: Theme; notificationsEnabled: boolean };
   /** `exchange` is an exchange code (e.g. "BINANCE"), `tradingPair` a symbol on it (e.g. "BTCUSDT"). */
   trading: { exchange: string | null; marketType: MarketType; tradingPair: string | null; timeframe: Timeframe; chartType: ChartType };
-  /** `language` null = reply in the app language. */
-  ai: { responseStyle: AiResponseStyle; explanationLevel: AiExplanationLevel; language: string | null };
+  /** `language` null = reply in the app language. `customInstructions`: the user's own standing instructions to the assistant. */
+  ai: { responseStyle: AiResponseStyle; explanationLevel: AiExplanationLevel; language: string | null; customInstructions: string | null };
 };
 
 /** Must match the column defaults in db/schema/profiles/user-preferences.ts (a test checks this). */
 export const DEFAULT_PREFERENCES: Preferences = {
   general: { language: 'en', timezone: 'UTC', currency: 'USDT', theme: 'SYSTEM', notificationsEnabled: true },
   trading: { exchange: null, marketType: 'SPOT', tradingPair: null, timeframe: '1h', chartType: 'CANDLES' },
-  ai: { responseStyle: 'BALANCED', explanationLevel: 'BEGINNER', language: null },
+  ai: { responseStyle: 'BALANCED', explanationLevel: 'BEGINNER', language: null, customInstructions: null },
 };
+
+export const CUSTOM_INSTRUCTIONS_MAX_CHARS = 1500;
 
 export type PreferencesPatch = {
   general?: Partial<Preferences['general']>;
@@ -45,6 +47,12 @@ export function applyPreferencesPatch(current: Preferences, patch: PreferencesPa
     const aiLanguage = canonicalLanguage(next.ai.language);
     if (!aiLanguage) errors['ai.language'] = 'Use a language tag such as "en" or "hi-IN", or null for the app language.';
     else next.ai.language = aiLanguage;
+  }
+
+  if (next.ai.customInstructions !== null) {
+    const text = next.ai.customInstructions.replace(/\r\n?/g, '\n').trim();
+    if (text.length > CUSTOM_INSTRUCTIONS_MAX_CHARS) errors['ai.customInstructions'] = `Keep custom instructions under ${CUSTOM_INSTRUCTIONS_MAX_CHARS} characters.`;
+    next.ai.customInstructions = text || null;
   }
 
   if (next.trading.exchange) next.trading.exchange = next.trading.exchange.toUpperCase();

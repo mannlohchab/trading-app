@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { eventStream } from '../../../http/event-stream';
 import { parseJson, validationError } from '../../../http/validation';
 import type { UserGuard } from '../../identity';
-import { AssistantError, type AssistantService, type TurnEvent } from '../application/assistant.service';
+import { AssistantError, REWORKS, type AssistantService, type TurnEvent } from '../application/assistant.service';
 import type { ConversationService } from '../application/conversation.service';
 import type { MorningDecodeService } from '../application/morning-decode.service';
 import { AiProviderError } from '../application/errors';
@@ -94,11 +94,19 @@ const turnContext = z.strictObject({
     unrealized: z.number().finite().optional(),
   }).optional().catch(undefined),
 });
+/** About 1.1 MB of image: the app sends a ~1280px JPEG of the chart, far smaller. */
+const CHART_IMAGE_MAX_CHARS = 1_500_000;
 const messageBody = z.strictObject({
   content: z.string().min(1).max(CONVERSATION_LIMITS.messageMaxChars),
   model: z.string().max(60).optional(),
   stream: z.boolean().default(true),
   context: turnContext.optional(),
+  /** Answer again from this question of the user's: it and what follows are replaced (edit, regenerate). */
+  replaceFrom: id.optional(),
+  /** With replaceFrom: redo the answer shorter, in more detail or in simpler words. */
+  rework: z.enum(REWORKS).optional(),
+  /** A picture of the chart on the user's screen (Chart page), as a data: URL. */
+  chartImage: z.string().max(CHART_IMAGE_MAX_CHARS).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Send a JPEG, PNG or WebP data URL.').optional(),
 });
 const saveDraftBody = z.strictObject({ draftId: z.string().min(1).max(40) });
 /** Text to read aloud: one reply, already stripped of markdown by the app. */
@@ -247,7 +255,7 @@ export function aiRoutes(deps: {
 
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, c.request.signal]);
-    const turn = assistant.sendMessage({ userId: c.user.id, conversationId, content: body.data.content, modelId: body.data.model, context: body.data.context, signal })[Symbol.asyncIterator]();
+    const turn = assistant.sendMessage({ userId: c.user.id, conversationId, content: body.data.content, modelId: body.data.model, context: body.data.context, replaceFrom: body.data.replaceFrom, rework: body.data.rework, chartImage: body.data.chartImage, signal })[Symbol.asyncIterator]();
     // Pull the first event before responding so validation/quota/config errors get real status codes.
     const first = await turn.next();
 

@@ -10,6 +10,7 @@ import { CloseIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AuroraOrb } from "../ui/Aurora";
 import { ChatHistory, ChatLog, Composer } from "./chat-parts";
+import { CustomizeAiButton } from "./CustomizeAi";
 
 export function AiPanel({ onClose }: { onClose: () => void }) {
   const { symbol, interval } = useTradingStore();
@@ -32,6 +33,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
           {symbol} · {intervalLabel(interval)}
         </span>
         <div className="ml-auto flex items-center">
+          <CustomizeAiButton />
           <IconButton label="Chart chat history" active={showHistory} onClick={() => setShowHistory((v) => !v)}>
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2" />

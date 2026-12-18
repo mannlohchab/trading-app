@@ -111,6 +111,8 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
           providerModel: config.ai.mimo.chatModel,
           label: config.ai.mimo.chatModel,
           supportsTools: true,
+          // Any OpenAI-compatible model: tried with the chart picture, and without it if it refuses.
+          supportsImages: true,
           contextWindow: 128_000,
           maxOutputTokens: 8192,
         }]

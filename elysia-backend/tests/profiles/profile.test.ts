@@ -103,7 +103,7 @@ describe('preferences', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.general).toEqual({ ...DEFAULT_PREFERENCES.general, theme: 'DARK', language: 'hi-IN', currency: 'INR' });
-    expect(res.body.ai).toEqual({ responseStyle: 'CONCISE', explanationLevel: 'BEGINNER', language: 'en-IN' });
+    expect(res.body.ai).toEqual({ responseStyle: 'CONCISE', explanationLevel: 'BEGINNER', language: 'en-IN', customInstructions: null });
 
     await c.patch('/api/v1/me/preferences', { general: { notificationsEnabled: false } });
     const saved = (await c.get('/api/v1/me/preferences')).body;
