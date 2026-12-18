@@ -48,6 +48,7 @@ Conventions: Wilder smoothing = RMA (alpha 1/len, seeded with the SMA of the fir
 | linreg | Linear Regression | curve = rolling least-squares end point over N; channel = one line fitted to the last N bars ± dev·stdev(residuals) | curve none; channel repaints (refit every bar) |
 | correl | Correlation coefficient | Pearson r of close vs `ctx.compare` over N | none; without `ctx.compare` → NaN + `error: 'needs compare symbol'` |
 | swings | Swing High/Low | high > all `left` highs and ≥ all `right` highs (low mirrored); step lines of the last confirmed swing high/low | confirmation: markers at bar j appear at `confirmedAt = j + right`; step lines change only on confirmation |
+| sessions | Trading Sessions | Sydney 07:00–16:00, Tokyo 09:00–18:00, London 08:00–17:00, New York 08:00–17:00 (each in its own market's time zone, so DST follows the market), India 09:15–15:30 IST; bars opening inside a session form one box per session day (high, low, open, close, average close); intraday charts only; code in `sessions.js` | repaints: the running session's box grows with its bars (drawn out to the scheduled close); finished sessions are fixed |
 
 ## Result shape
 
@@ -56,6 +57,7 @@ Conventions: Wilder smoothing = RMA (alpha 1/len, seeded with the SMA of the fir
   colors?: { plotKey: Array<string|null> },        // per-bar colours (vol, macd, updownvol)
   markers?: [{ i, price, kind, confirmedAt?, provisional? }],
   profile?: { rows: [{lo, hi, up, down}], poc, pocIndex, vah, val, from, to, total },
+  boxes?: [{ key, name, color, i0, i1, hi, lo, open, close, avg, live, endIndex }],   // sessions, drawn under the candles
   offsets?: { plotKey: bars },                      // ichimoku, follows the displacement input
   error?: string }
 ```

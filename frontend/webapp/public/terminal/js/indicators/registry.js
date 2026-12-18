@@ -17,6 +17,7 @@ import {
   change, roc, tr, atr, linreg, fitLine, correlation, nanArray, istPeriodKey,
   volumeProfile, SOURCES, sum,
 } from './lib.js';
+import { SESSION_PRESETS, tradingSessions } from './sessions.js';
 
 // ---------------------------------------------------------------- palette
 
@@ -35,6 +36,8 @@ const floatIn = (key, label, def, min = 0, max = 1e9, step = 0.1) => ({ key, lab
 const srcIn = (def = 'close') => ({ key: 'source', label: 'Source', type: 'source', default: def, options: SOURCES });
 const boolIn = (key, label, def) => ({ key, label, type: 'bool', default: def });
 const selIn = (key, label, options, def) => ({ key, label, type: 'select', options, default: def ?? options[0] });
+const strIn = (key, label, def) => ({ key, label, type: 'string', default: def, legend: false });
+const colIn = (key, label, def) => ({ key, label, type: 'color', default: def });
 const lenIn = (def) => intIn('length', 'Length', def);
 const line = (key, title, color, extra = {}) => ({ key, title, type: 'line', color, lineWidth: 1.5, ...extra });
 
@@ -730,6 +733,33 @@ export const INDICATORS = {
   },
 };
 
+// ---------------------------------------------------------------- trading sessions
+
+INDICATORS.sessions = {
+  id: 'sessions', name: 'Trading Sessions', short: 'Sessions', group: 'Other', overlay: true,
+  inputs: [
+    ...SESSION_PRESETS.flatMap(s => [
+      boolIn(s.key, s.name, s.on),
+      { ...strIn(s.key + 'Time', `${s.name} hours, HH:MM-HH:MM in ${s.tz} time`, s.time), inline: true, width: 110, placeholder: 'HH:MM-HH:MM', suffix: s.zone },
+      { ...colIn(s.key + 'Color', `${s.name} colour`, s.color), inline: true },
+    ]),
+    { ...selIn('display', 'Display', ['Boxes', 'Background'], 'Boxes'), legend: false },
+    { ...intIn('opacity', 'Fill opacity %', 10, 0, 100), legend: false },
+    boolIn('names', 'Session names', true),
+    boolIn('range', 'Session range (high − low)', false),
+    boolIn('avg', 'Average price line', false),
+    boolIn('openClose', 'Open and close lines', false),
+    boolIn('extend', 'Draw the running session to its close', true),
+  ],
+  plots: [],
+  repaint: 'The box of the session in progress grows as its bars come in; finished sessions do not change.',
+  notes: 'Hours are local to each market, so daylight saving moves them with the market (London 08:00 is 07:00 UTC in summer). A bar belongs to a session when it opens inside it. Shown on intraday charts only.',
+  calc(bars, p, ctx) {
+    const sessions = SESSION_PRESETS.filter(s => p[s.key]).map(s => ({ ...s, time: p[s.key + 'Time'], color: p[s.key + 'Color'] || s.color }));
+    return { plots: {}, boxes: tradingSessions(bars, sessions, ctx?.tfSec) };
+  },
+};
+
 // ---------------------------------------------------------------- public API
 
 /** Resolve inputs: defaults filled in, ints rounded, numbers clamped, selects validated. */
@@ -745,6 +775,8 @@ export function resolveInputs(def, inputs = {}) {
       if (inp.max !== undefined) v = Math.min(inp.max, v);
     } else if (inp.type === 'bool') {
       v = Boolean(v);
+    } else if (inp.type === 'string') {
+      v = v == null ? '' : String(v);
     } else if ((inp.type === 'select' || inp.type === 'source') && inp.options && !inp.options.includes(v)) {
       v = inp.default;
     }
@@ -769,6 +801,7 @@ export function computeIndicator(id, bars, inputs = {}, ctx = {}) {
   if (res.colors) out.colors = res.colors;
   if (res.markers) out.markers = res.markers;
   if (res.profile !== undefined) out.profile = res.profile;
+  if (res.boxes) out.boxes = res.boxes;
   if (res.offsets) out.offsets = res.offsets;
   if (res.error) out.error = res.error;
   return out;

@@ -428,6 +428,7 @@ export class Chart extends Emitter {
       }
       if (this.settings.watermark && this.meta.instrument) this._renderWatermark(c, p, x0, w);
       if (this.underlay) this.underlay(c, p);   // under the candles: app/liquidity.js
+      if (!this.hiddenIndicators) for (const id of p.ind) { const inst = this.indicators.get(id); if (inst?.visible && inst.result?.boxes && visibleOnTf(inst.vis, this.meta.tf)) this._renderBoxes(c, p, inst, a, b); }   // trading sessions, under the candles
       if (this.n) {
         if (this.settings.showVolume && !this.disp.synthetic && this.settings.type !== 'volcandles') this._renderVolume(c, p, a, b);
         renderSeries(this, c, p, a, b);
@@ -651,10 +652,46 @@ export class Chart extends Emitter {
       }
     }
     if (R.profile && p.id === 'main') this._renderProfile(c, p, R.profile, inst);
+    if (R.boxes && inst._labels?.length) {
+      c.font = '11px ' + FONT; c.textBaseline = 'bottom'; c.textAlign = 'left';
+      for (const [txt, col, x, y] of inst._labels) { c.fillStyle = col; c.fillText(txt, x, y); }
+    }
     if (R.bgcolor) {
       const sp2 = this.view.spacing;
       for (let i = a; i <= b; i++) { const col = R.bgcolor[i]; if (!col) continue; c.fillStyle = col; c.fillRect(this.xOf(i) - sp2 / 2, p.top, sp2, p.height); }
     }
+  }
+
+  /** Trading session boxes (indicators/sessions.js): a tinted box over each session's high-low, or a full-height band. */
+  _renderBoxes(c, p, inst, a, b) {
+    const R = inst.result, I = inst.inputs, sp = this.view.spacing;
+    const alpha = clamp((I.opacity ?? 10) / 100, 0, 1), bg = I.display === 'Background';
+    const dec = this.priceDec, top = p.top, bottom = p.top + p.height;
+    const labels = [];
+    c.save();
+    for (const bx of R.boxes) {
+      const i1 = I.extend && bx.live ? bx.endIndex : bx.i1;
+      if (i1 < a || bx.i0 > b) continue;
+      const x0 = this.xOf(bx.i0) - sp / 2, x1 = this.xOf(i1) + sp / 2, w = Math.max(1, x1 - x0);
+      const yh = bg ? top : this.yOf(p, bx.hi), yl = bg ? bottom : this.yOf(p, bx.lo);
+      const y0 = Math.min(yh, yl), h = Math.max(1, Math.abs(yl - yh));
+      c.fillStyle = hexA(bx.color, alpha); c.fillRect(x0, y0, w, h);
+      if (!bg) {
+        c.strokeStyle = hexA(bx.color, 0.7); c.lineWidth = 1;
+        if (bx.live && I.extend) c.setLineDash([4, 3]);
+        c.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
+        c.setLineDash([]);
+      }
+      const hline = (v, dash) => { const y = Math.round(this.yOf(p, v)) + 0.5; c.strokeStyle = bx.color; c.lineWidth = 1; c.setLineDash(dash); c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); c.setLineDash([]); };
+      if (I.avg) hline(bx.avg, [1, 3]);
+      if (I.openClose) { hline(bx.open, [5, 3]); hline(bx.close, [5, 3]); }
+      if (I.names || I.range) {
+        const txt = [I.names ? bx.name : '', I.range ? (bx.hi - bx.lo).toFixed(dec) : ''].filter(Boolean).join('  ');
+        if (w >= 24) labels.push([txt, bx.color, x0 + 3, bg ? bottom - 4 : Math.max(top + 12, y0 - 2)]);
+      }
+    }
+    c.restore();
+    inst._labels = labels;   // drawn over the candles by _renderIndicator
   }
 
   _renderProfile(c, p, prof, inst) {
@@ -911,7 +948,7 @@ export class Chart extends Emitter {
       const col = inst.style[pl.key]?.color || pl.color;
       vals.push(`<b style="color:${col}">${isFinite(v) ? (Math.abs(v) >= 1e5 ? fmtVol(v) : (+v).toFixed(2)) : '∅'}</b>`);
     }
-    const ins = S.lgIndInputs ? (inst.def.inputs || []).filter(x => x.type !== 'color' && x.type !== 'bool').map(x => inst.inputs[x.key]).join(' ') : '';
+    const ins = S.lgIndInputs ? (inst.def.inputs || []).filter(x => x.type !== 'color' && x.type !== 'bool' && x.legend !== false).map(x => inst.inputs[x.key]).join(' ') : '';
     return `<div class="lg-row lg-ind${inst.visible ? '' : ' lg-off'}">${S.lgIndTitles ? `<span class="lg-name" data-act="settings" data-id="${inst.id}">${esc(inst.def.short || inst.def.name)}${ins ? ` <span class="lg-dim">${esc(ins)}</span>` : ''}</span>` : ''}${vals.join(' ')}`
       + `${inst.error ? `<span class="lg-err" title="${esc(inst.error)}">⚠</span>` : ''}${inst.def.repaint ? `<span class="lg-warn" title="${esc(inst.def.repaint)}">ⓘ</span>` : ''}`
       + `<span class="lg-tools"><button class="lg-btn" data-act="toggle" data-id="${inst.id}" title="${inst.visible ? 'Hide' : 'Show'}">${inst.visible ? EYE_SVG : EYEOFF_SVG}</button><button class="lg-btn" data-act="settings" data-id="${inst.id}" title="Settings">${GEAR_SVG}</button><button class="lg-btn" data-act="remove" data-id="${inst.id}" title="Remove">${X_SVG}</button><button class="lg-btn" data-act="more" data-id="${inst.id}" title="More">${MORE_SVG}</button></span></div>`;
@@ -971,7 +1008,7 @@ export class Chart extends Emitter {
     const nl = () => { cx = 10; y += 20; };
     const indRow = inst => {
       if (!inst || !inst.visible || this.hiddenIndicators) return;
-      const inputs = S.lgIndInputs ? (inst.def.inputs || []).filter(q => q.type !== 'color' && q.type !== 'bool').map(q => inst.inputs[q.key]).join(' ') : '';
+      const inputs = S.lgIndInputs ? (inst.def.inputs || []).filter(q => q.type !== 'color' && q.type !== 'bool' && q.legend !== false).map(q => inst.inputs[q.key]).join(' ') : '';
       if (S.lgIndTitles) { put(inst.def.short || inst.def.name, th.textStrong, `13px ${FONT}`, 4); if (inputs) put(inputs, th.text, `13px ${FONT}`, 8); }
       if (S.lgIndValues && S.legendValues && inst.result) for (const pl of inst.def.plots || []) {
         const arr = inst.result.plots?.[pl.key]; if (!arr || pl.type === 'zigzag') continue;

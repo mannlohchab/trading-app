@@ -105,12 +105,21 @@ export function makeDialogs(app) {
     const inField = i => { const v = inst.inputs[i.key];
       if (i.type === 'bool') return `<label class="cs-row"><input type="checkbox" data-in="${i.key}" ${v ? 'checked' : ''}><span>${esc(i.label)}</span></label>`;
       const ctrl = i.type === 'source' || i.type === 'select' ? `<select class="select cs-sel" data-in="${i.key}">${(i.type === 'source' ? ['close', 'open', 'high', 'low', 'hl2', 'hlc3', 'ohlc4', 'hlcc4'] : i.options).map(o => `<option ${String(o) === String(v) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-        : i.type === 'color' ? `<input type="color" class="swatch" data-in="${i.key}" value="${toHex(v)}">` : `<input class="input cs-num" style="width:110px" type="number" data-in="${i.key}" value="${esc(v)}" ${i.min != null ? `min="${i.min}"` : ''} ${i.max != null ? `max="${i.max}"` : ''} step="${i.step || (i.type === 'int' ? 1 : 'any')}">`;
+        : i.type === 'color' ? `<input type="color" class="swatch" data-in="${i.key}" value="${toHex(v)}">`
+        : i.type === 'string' ? `<input class="input" style="width:${i.width || 140}px" type="text" data-in="${i.key}" value="${esc(v)}" ${i.placeholder ? `placeholder="${esc(i.placeholder)}"` : ''} title="${esc(i.label)}">${i.suffix ? `<span class="muted" style="font-size:11px;width:84px">${esc(i.suffix)}</span>` : ''}` : `<input class="input cs-num" style="width:110px" type="number" data-in="${i.key}" value="${esc(v)}" ${i.min != null ? `min="${i.min}"` : ''} ${i.max != null ? `max="${i.max}"` : ''} step="${i.step || (i.type === 'int' ? 1 : 'any')}">`;
+      if (i.inline) return ctrl;   // drawn inside the row of the checkbox before it (inputsHtml)
       return `<div class="cs-row"><span class="cs-l">${esc(i.label)}</span><span class="cs-c">${ctrl}</span></div>`; };
+    // A checkbox followed by inputs marked `inline` is one row: Trading Sessions' "London  08:00-17:00  colour".
+    const inputsHtml = (inputs) => inputs.map((i, k) => {
+      if (i.inline) return '';
+      const tail = []; for (let j = k + 1; j < inputs.length && inputs[j].inline; j++) tail.push(inField(inputs[j]));
+      if (!tail.length) return inField(i);
+      return `<div class="cs-row"><label class="row cs-l" style="gap:8px"><input type="checkbox" data-in="${i.key}" ${inst.inputs[i.key] ? 'checked' : ''}>${esc(i.label)}</label><span class="cs-c" style="gap:8px">${tail.join('')}</span></div>`;
+    }).join('');
     const styleRow = p => { const st = inst.style[p.key] || {}; return `<div class="cs-row"><label class="row" style="width:190px;gap:8px"><input type="checkbox" data-sv="${p.key}" ${st.visible !== false ? 'checked' : ''}>${esc(p.title || p.key)}</label>
       <input type="color" class="swatch" data-sc="${p.key}" value="${toHex(st.color || p.color)}">${['histogram', 'columns', 'dots', 'cross'].includes(p.type) ? '' : `<select class="select" data-sw="${p.key}" style="width:80px">${[1, 1.5, 2, 3, 4].map(w => `<option ${w === (st.lineWidth || p.lineWidth || 1.5) ? 'selected' : ''}>${w}</option>`).join('')}</select>`}
       <select class="select" data-st="${p.key}" style="width:120px">${['line', 'step', 'area', 'histogram', 'columns', 'dots', 'cross'].map(t => `<option ${t === (st.type || p.type || 'line') ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`; };
-    const box = tabbed([['in', 'Inputs', (def.inputs || []).map(inField).join('') || '<p class="cs-note">This indicator has no inputs.</p>'],
+    const box = tabbed([['in', 'Inputs', inputsHtml(def.inputs || []) || '<p class="cs-note">This indicator has no inputs.</p>'],
       ['st', 'Style', (def.plots || []).map(styleRow).join('') + (def.levels?.length ? `<div class="cs-h">Levels</div>` + def.levels.map(l => `<div class="cs-row"><span class="cs-l">${l.value}</span></div>`).join('') : '') + (def.repaint ? `<p class="cs-note warn">${esc(def.repaint)}</p>` : '') + (def.notes ? `<p class="cs-note">${esc(def.notes)}</p>` : '')],
       ['vis', 'Visibility', visHtml(inst.vis)]]);
     const live = () => {
