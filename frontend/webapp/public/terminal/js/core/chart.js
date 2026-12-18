@@ -31,7 +31,7 @@ export class Chart extends Emitter {
     this.id = opts.id || uid('c');
     this.settings = Object.assign({
       theme: 'dark', type: 'candles', typeParams: {}, grid: true, gridV: true, crosshair: 'cross', showVolume: true,
-      priceLine: true, countdown: true, hiLo: true, prevClose: false, sessionBreaks: true, watermark: false,
+      priceLine: true, countdown: true, hiLo: true, prevClose: false, sessionBreaks: false, watermark: false,
       bidAsk: false, leftAxis: false, rightOffset: 10, autoScroll: true, magnet: false, magnetStrong: false,
       colors: {}, candleWidth: 0.72, volumeHeight: 0.18, logScale: false, scaleMode: 'normal', inverted: false,
       lockScale: false, showLegend: true, legendValues: true, precision: 'default', marginTop: 8, marginBottom: 8, colorByPrev: false,
@@ -40,7 +40,7 @@ export class Chart extends Emitter {
       newsEvents: true,
       wmContent: 'symbol', wmText: '', wmColor: null, wmOpacity: 0.08,   // symbol watermark (Chart settings > Status line)
     }, opts.settings || {});
-    if (!(opts.settings && 'wmContent' in opts.settings)) this.settings.watermark = true;   // charts saved before the watermark options: symbol watermark on
+    if (!(opts.settings && 'cleanV' in opts.settings)) { this.settings.watermark = false; this.settings.sessionBreaks = false; this.settings.cleanV = 1; }   // charts saved while the symbol watermark and session breaks were on by default: turn them off once (Chart settings can turn them back on)
     if (!(opts.settings && 'bidAskV' in opts.settings)) { this.settings.bidAsk = false; this.settings.bidAskV = 1; }   // charts saved while bid/ask lines were on by default: turn them off once
     this.raw = emptyBars(); this.bars = emptyBars(); this.disp = null;
     this.meta = { tf: '1D', tfSec: 86400, instrument: null, intraday: false };
