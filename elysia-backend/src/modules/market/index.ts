@@ -4,8 +4,10 @@
 // registering more adapters.
 import type { AppDatabase } from '../../db/types';
 import type { UserGuard } from '../identity';
+import { PostgresJobQueue } from '../system/jobs';
 import { InstrumentCatalogService } from './application/instrument-catalog.service';
 import { LiveMarketHub } from './application/live-market.hub';
+import { ForexCandleRepair } from './application/forex-candle-repair';
 import { MarketDataService } from './application/market-data.service';
 import type { CandleRepository, Clock, InstrumentRepository, LiveFeed, MarketDataProvider } from './application/ports';
 import { BinanceLiveFeed } from './infrastructure/binance/binance-live-feed';
@@ -203,12 +205,20 @@ export function createMarketModule(deps: {
   const hub = new LiveMarketHub({ feeds: deps.exchanges.flatMap(e => e.feed ?? []), instruments, candles, log });
   const connect = deps.connectMarketFeeds !== false;
   for (const exchange of deps.exchanges) exchange.whenReady?.({ candles, instruments, connect });
+  const eodhd = providers.find((provider): provider is EodhdRestProvider => provider instanceof EodhdRestProvider);
+  const repair = eodhd ? new ForexCandleRepair({
+    provider: eodhd, instruments, candles, queue: new PostgresJobQueue(deps.db, () => clock.now()),
+    now: () => clock.now().getTime(),
+    log: (message, fields) => console.info(`[market:repair] ${message}`, fields ?? {}),
+  }) : null;
 
   let syncTimer: ReturnType<typeof setInterval> | undefined;
+  let repairTimer: ReturnType<typeof setInterval> | undefined;
   return {
     catalog,
     service,
     hub,
+    repairJobHandler: repair?.jobHandler,
     routes: marketRoutes({ service, hub, requireActiveUser: deps.requireActiveUser, defaultExchange: deps.defaultExchange ?? providers[0]?.exchange ?? 'BINANCE' }),
     /** Syncs stale catalogs now and every few hours. */
     startCatalogSync(everyMs = 6 * 3_600_000) {
@@ -216,8 +226,16 @@ export function createMarketModule(deps: {
       void run();
       syncTimer = setInterval(run, everyMs);
     },
+    async startRepairScheduling(everyMs = 5 * 60_000) {
+      if (!repair) return;
+      const run = () => repair.schedule().catch(error => log('Scheduling forex candle repair failed', error));
+      await run();
+      repairTimer = setInterval(run, everyMs);
+    },
+    stopRepairScheduling() { clearInterval(repairTimer); },
     stop() {
       clearInterval(syncTimer);
+      clearInterval(repairTimer);
       hub.stop();
     },
   };

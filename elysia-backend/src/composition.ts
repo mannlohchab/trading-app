@@ -197,7 +197,7 @@ export async function startJobRunner(modules: ReturnType<typeof composeModules>,
   }
   const runner = new JobRunner({
     queue: backtesting.queue,
-    handlers: [...(sandboxReady ? [backtesting.jobHandler, backtesting.experimentJobHandler] : []), modules.paperTrading.jobHandler, modules.news.jobHandler],
+    handlers: [...(sandboxReady ? [backtesting.jobHandler, backtesting.experimentJobHandler] : []), modules.paperTrading.jobHandler, modules.news.jobHandler, ...(modules.market.repairJobHandler ? [modules.market.repairJobHandler] : [])],
     workerId,
     concurrency: config.backtesting.jobConcurrency,
     leaseMs: backtesting.leaseMs,
@@ -206,10 +206,12 @@ export async function startJobRunner(modules: ReturnType<typeof composeModules>,
   runner.start();
   if (config.paperTrading.engineEnabled) await modules.paperTrading.engine.start();
   await modules.news.startScheduling();
+  await modules.market.startRepairScheduling();
   await modules.ai.startScheduling();
   return async () => {
     modules.ai.stop();
     modules.news.stop();
+    modules.market.stopRepairScheduling();
     await modules.paperTrading.engine.stop();
     await runner.stop();
     await backtesting.portfolio.dispose();

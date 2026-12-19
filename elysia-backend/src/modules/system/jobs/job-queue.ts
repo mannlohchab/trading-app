@@ -25,6 +25,18 @@ export type EnqueueInput = {
 export class PostgresJobQueue {
   constructor(private readonly db: AppDatabase, private readonly now: () => Date = () => new Date()) {}
 
+  /** Schedules a recurring time slot once, even after its previous job has completed. */
+  async enqueueOnce(input: EnqueueInput & { id: string }): Promise<JobRecord> {
+    const [inserted] = await this.db.insert(backgroundJobs).values({
+      id: input.id, jobType: input.type, payload: input.payload,
+      availableAt: input.availableAt ?? this.now(), maxAttempts: input.maxAttempts ?? 3,
+    }).onConflictDoNothing({ target: backgroundJobs.id }).returning();
+    if (inserted) return inserted;
+    const existing = await this.find(input.id);
+    if (!existing) throw new Error(`Scheduled job ${input.id} disappeared`);
+    return existing;
+  }
+
   /** Pass a transaction to enqueue atomically with the caller's own writes. */
   async enqueue(input: EnqueueInput, tx: Executor = this.db): Promise<JobRecord> {
     const values = {
