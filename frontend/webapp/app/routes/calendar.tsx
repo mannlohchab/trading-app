@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Page, Segmented } from "../components/shell/Page";
 import type { Route } from "./+types/calendar";
 import { humanizeApiError } from "../lib/auth";
+import { earningsFocus, economicFocus, openAiBubble, setCalendarFocus, useCalendarFocus } from "../lib/calendar/focus";
 import { addDays, dayNews, istDay, istTime, listEarnings, listEvents, weekStart, type DayNews, type EarningsItem, type EconomicEvent, type Impact, type Market } from "../lib/calendar/api";
 
 export function meta({}: Route.MetaArgs) {
@@ -84,6 +85,18 @@ function DayNewsSection({ date }: { date: string }) {
   );
 }
 
+/** Under the selected row: the assistant has it, and a way to ask about it. */
+function AskStrip({ what }: { what: "event" | "report" }) {
+  return (
+    <div className="flex items-center gap-3 bg-ex-accent/10 px-4 pb-2.5 pl-[19px] text-label text-ex-muted shadow-[inset_3px_0_0_var(--color-ex-accent)]">
+      <span className="min-w-0 flex-1">The Calendar assistant now knows this is the {what} you mean.</span>
+      <button type="button" onClick={openAiBubble} className="shrink-0 rounded-full bg-ex-accent px-3 py-1 text-label font-medium text-white hover:bg-ex-accent-hover">
+        Ask AI about it
+      </button>
+    </div>
+  );
+}
+
 export default function CalendarPage() {
   const today = istDay(Date.now());
   const [tab, setTab] = useState<"economic" | "earnings">("economic");
@@ -135,6 +148,21 @@ export default function CalendarPage() {
   const byDay = (day: string) => visible.filter((e) => e.day === day);
   const dayEvents = byDay(selected).sort((a, b) => (a.allDay === b.allDay ? a.time.localeCompare(b.time) : a.allDay ? -1 : 1));
   const dayEarnings = (earnings ?? []).filter((e) => e.reportDate === selected);
+
+  // The row the user clicked goes to the Calendar assistant as context. It is let go when it is no
+  // longer on screen (another day, tab or filter) and when the page closes.
+  const focus = useCalendarFocus();
+  useEffect(() => () => setCalendarFocus(null), []);
+  useEffect(() => {
+    if (!focus) return;
+    const shown =
+      focus.kind === "economic"
+        ? tab === "economic" && dayEvents.some((e) => e.id === focus.id)
+        : tab === "earnings" && dayEarnings.some((e) => `${e.symbol}-${e.reportDate}` === focus.id);
+    // Wait for the lists to load before deciding.
+    if (!shown && (tab === "economic" ? events : earnings)) setCalendarFocus(null);
+  });
+  const pick = (next: ReturnType<typeof economicFocus>) => setCalendarFocus(focus?.kind === next.kind && focus.id === next.id ? null : next);
   const toggle = (i: Impact) =>
     setImpacts((prev) => {
       const next = new Set(prev);
@@ -245,8 +273,17 @@ export default function CalendarPage() {
         {tab === "economic" && events && !error && (
           <div className="overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
             {!dayEvents.length && <p className="p-6 text-center text-body text-ex-muted">No events on this day for the current filters.</p>}
-            {dayEvents.map((e) => (
-              <div key={e.id} className="grid grid-cols-[56px_44px_1fr] items-start gap-3 border-t border-ex-border px-4 py-3 first:border-t-0 md:grid-cols-[64px_52px_1fr_auto]">
+            {dayEvents.map((e) => {
+              const on = focus?.kind === "economic" && focus.id === e.id;
+              return (
+              <div key={e.id} className="border-t border-ex-border first:border-t-0">
+              <button
+                type="button"
+                aria-pressed={on}
+                title={on ? "Selected: the Calendar assistant sees this event. Click again to clear." : "Select this event so the Calendar assistant knows which one you mean"}
+                onClick={() => pick(economicFocus(e))}
+                className={`grid w-full grid-cols-[56px_44px_1fr] items-start gap-3 px-4 py-3 text-left transition-colors md:grid-cols-[64px_52px_1fr_auto] ${on ? "bg-ex-accent/10 shadow-[inset_3px_0_0_var(--color-ex-accent)]" : "hover:bg-ex-panel-2/60"}`}
+              >
                 <span className="text-body tabular-nums text-ex-muted">{e.allDay ? "All day" : istTime(e.time)}</span>
                 <span className="flex items-center gap-1.5 text-body font-semibold text-ex-text">
                   <span className={`size-2 rounded-full ${dot(e.impact)}`} title={`${e.impact ?? "unrated"} impact`} />
@@ -261,21 +298,36 @@ export default function CalendarPage() {
                     </span>
                   ))}
                 </span>
+              </button>
+              {on && <AskStrip what="event" />}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
         {tab === "earnings" && earnings && !error && (
           <div className="overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
             {!dayEarnings.length && <p className="p-6 text-center text-body text-ex-muted">No earnings reports on this day{symbol ? " for that symbol" : ""}.</p>}
-            {dayEarnings.map((e) => (
-              <div key={`${e.symbol}-${e.reportDate}`} className="flex items-center gap-3 border-t border-ex-border px-4 py-3 first:border-t-0">
-                <span className="w-20 text-body font-semibold text-ex-text">{e.symbol}</span>
-                <span className="min-w-0 flex-1 truncate text-body text-ex-text">{e.name ?? ""}</span>
-                <span className="text-label tabular-nums text-ex-muted">{e.epsEstimate != null ? `EPS est. ${e.epsEstimate}${e.currency ? ` ${e.currency}` : ""}` : "No estimate"}</span>
-              </div>
-            ))}
+            {dayEarnings.map((e) => {
+              const on = focus?.kind === "earnings" && focus.id === `${e.symbol}-${e.reportDate}`;
+              return (
+                <div key={`${e.symbol}-${e.reportDate}`} className="border-t border-ex-border first:border-t-0">
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    title={on ? "Selected: the Calendar assistant sees this report. Click again to clear." : "Select this report so the Calendar assistant knows which one you mean"}
+                    onClick={() => pick(earningsFocus(e))}
+                    className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${on ? "bg-ex-accent/10 shadow-[inset_3px_0_0_var(--color-ex-accent)]" : "hover:bg-ex-panel-2/60"}`}
+                  >
+                    <span className="w-20 text-body font-semibold text-ex-text">{e.symbol}</span>
+                    <span className="min-w-0 flex-1 truncate text-body text-ex-text">{e.name ?? ""}</span>
+                    <span className="text-label tabular-nums text-ex-muted">{e.epsEstimate != null ? `EPS est. ${e.epsEstimate}${e.currency ? ` ${e.currency}` : ""}` : "No estimate"}</span>
+                  </button>
+                  {on && <AskStrip what="report" />}
+                </div>
+              );
+            })}
           </div>
         )}
         <p className="mt-3 text-label text-ex-muted">

@@ -270,6 +270,10 @@ export type TurnContext = {
     entryPrice?: number;
     unrealized?: number;
   };
+  /** The calendar item the user clicked on the Calendar page: "this event" means it. */
+  calendarItem?:
+    | { kind: "economic"; event: string; currency: string; impact?: "low" | "medium" | "high" | "holiday"; time: string; allDay: boolean; actual?: string; forecast?: string; previous?: string }
+    | { kind: "earnings"; symbol: string; name?: string; reportDate: string; fiscalEnd?: string; epsEstimate?: number; currency?: string };
   /** The chart on screen (Chart page): timeframe, style, indicators with periods, drawing counts. */
   timeframe?: string;
   chart?: { style?: string; indicators?: string[]; drawings?: number; aiDrawings?: number };

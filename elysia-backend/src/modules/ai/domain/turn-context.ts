@@ -30,6 +30,8 @@ export type ClientTurnContext = {
   chart?: { style?: string; indicators?: string[]; drawings?: number; aiDrawings?: number };
   /** The trading terminal around the chart, as the app shows it now (validated at the HTTP edge). */
   terminal?: TerminalState;
+  /** The economic release or earnings report the user selected on the Calendar page. */
+  calendarItem?: CalendarItem;
   /** Voice chat: the reply is read aloud to the user. */
   voice?: boolean;
   /** Active tracking is on for the chart; `low`/`high` are the range being watched, once set. */
@@ -57,6 +59,22 @@ export type TerminalState = {
     orders: { symbol: string; side: 'buy' | 'sell'; type: 'market' | 'limit' | 'stop'; price?: number; quantity: number }[];
   };
 };
+
+/** A row of the Calendar page, as the app shows it (validated at the HTTP edge). */
+export type CalendarItem =
+  | {
+      kind: 'economic';
+      event: string;
+      currency: string;
+      impact?: 'low' | 'medium' | 'high' | 'holiday';
+      /** ISO time of the release (UTC). */
+      time: string;
+      allDay: boolean;
+      actual?: string;
+      forecast?: string;
+      previous?: string;
+    }
+  | { kind: 'earnings'; symbol: string; name?: string; reportDate: string; fiscalEnd?: string; epsEstimate?: number; currency?: string };
 
 /** Where the on-screen replay of a backtest stands. Numbers come from the stored run, sent by the app. */
 export type BacktestReplayMoment = {
@@ -149,6 +167,37 @@ function describeReplay(r: BacktestReplayMoment): string {
   return `the replay of this backtest, ${r.playing ? 'playing' : 'paused'} at ${when} (candle ${r.bar} of ${r.bars}): price ${r.price}, equity ${r.equity} (${pct(r.returnPercent)}), ${r.closedTrades} trade${r.closedTrades === 1 ? '' : 's'} closed so far (${r.wins} won), ${position}. "Here", "now" and "this moment" mean that date and time; read the trades around it with get_backtest (section trades), and move the replay with replay_backtest.`;
 }
 
+/** Calendar text from the feed: one line, bounded, quoted (validated at the HTTP edge too). */
+const quoted = (value: string, max: number) => name(value, max);
+
+/** The calendar row the user selected, so "this event", "it" and "this report" mean exactly that. */
+function describeCalendarItem(item: CalendarItem): string {
+  if (item.kind === 'earnings') {
+    const facts = [
+      `the earnings report of ${item.symbol}${item.name ? ` (${quoted(item.name, 80)})` : ''}, expected on ${item.reportDate}`,
+      item.fiscalEnd ? `for the fiscal period ending ${item.fiscalEnd}` : '',
+      item.epsEstimate !== undefined ? `EPS estimate ${item.epsEstimate}${item.currency ? ` ${item.currency}` : ''}` : 'no EPS estimate published',
+    ].filter(Boolean);
+    return `${facts.join(', ')}. "This report", "this stock" and "it" mean it. Report dates are company-announced and can change.`;
+  }
+  const date = new Date(item.time);
+  const valid = !Number.isNaN(date.getTime());
+  // The page shows India time; the model gets UTC too, to convert for the user's own timezone.
+  const ist = valid ? new Date(date.getTime() + 330 * 60_000).toISOString() : '';
+  const when = !valid
+    ? 'time unknown'
+    : item.allDay
+      ? `all day on ${ist.slice(0, 10)}`
+      : `${date.toISOString().slice(0, 10)} ${date.toISOString().slice(11, 16)} UTC (${ist.slice(0, 10)} ${ist.slice(11, 16)} IST as the page shows it)`;
+  const impact = item.impact === 'holiday' ? 'a bank holiday' : item.impact ? `${item.impact} impact` : 'impact not rated';
+  const figures = [
+    item.actual ? `actual ${quoted(item.actual, 40)}` : 'actual not released yet',
+    item.forecast ? `forecast ${quoted(item.forecast, 40)}` : '',
+    item.previous ? `previous ${quoted(item.previous, 40)}` : '',
+  ].filter(Boolean);
+  return `${quoted(item.event, 120)} for ${item.currency}, ${impact}, ${when}; ${figures.join(', ')}. "This event", "this release" and "it" mean it; relate it to ${item.currency} pairs when that helps.`;
+}
+
 /** The "This user right now" section of the system prompt. */
 export function renderTurnContext(snapshot: UserSnapshot, client: ClientTurnContext = {}): string[] {
   const lines: string[] = [];
@@ -167,6 +216,7 @@ export function renderTurnContext(snapshot: UserSnapshot, client: ClientTurnCont
       ? `- Active tracking is on: the app is watching the range ${low} to ${high} on their chart and messages you when price leaves it. Use track_range to set a new range.`
       : '- Active tracking is on but no range is set yet: call track_range for the pair and timeframe on their chart.');
   }
+  if (client.calendarItem) lines.push(`- Selected on their Calendar: ${describeCalendarItem(client.calendarItem)}`);
   if (client.voice) lines.push('- Voice chat: this reply is read aloud. Answer in two to four short spoken sentences, numbers written plainly, no tables, lists, headings or symbols.');
   if (client.backtestId) lines.push(`- On screen: their saved backtest ${client.backtestId}. "This backtest" or "this run" means it; pass this id to analyze_backtest, get_backtest or replay_backtest. Never write the id in a reply.`);
   if (client.backtestId && client.backtestReplay) lines.push(`- Also on screen: ${describeReplay(client.backtestReplay)}`);

@@ -40,6 +40,8 @@ const pageSize = (raw: string | undefined) => {
 const createBody = z.strictObject({ title: z.string().max(200).optional(), page: z.enum(APP_PAGES).optional() });
 const updateBody = z.strictObject({ title: z.string().min(1).max(200).optional(), status: z.enum(['ACTIVE', 'ARCHIVED']).optional() })
   .refine(v => Object.keys(v).length > 0, 'Provide title or status.');
+/** Text from the calendar feed: one line, no quotes or markup, so it stays data in the prompt. */
+const CALENDAR_TEXT = /^[^\u0000-\u001f\u007f"`<>]+$/;
 /** Where the user is in the app. Unknown screens are dropped rather than rejected, so older servers and newer apps stay compatible. */
 const turnContext = z.strictObject({
   mode: z.enum(ASSISTANT_MODES).optional(),
@@ -78,6 +80,29 @@ const turnContext = z.strictObject({
       orders: z.array(z.strictObject({ symbol: z.string().regex(/^[A-Z0-9]{2,30}$/), side: z.enum(['buy', 'sell']), type: z.enum(['market', 'limit', 'stop']), price: z.number().positive().finite().optional(), quantity: z.number().positive().finite() })).max(8),
     }).optional(),
   }).optional().catch(undefined),
+  /** The economic release or earnings report the user clicked on the Calendar page. */
+  calendarItem: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('economic'),
+      event: z.string().trim().min(1).max(120).regex(CALENDAR_TEXT),
+      currency: z.string().regex(/^[A-Z]{2,5}$/),
+      impact: z.enum(['low', 'medium', 'high', 'holiday']).optional(),
+      time: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/),
+      allDay: z.boolean(),
+      actual: z.string().trim().min(1).max(40).regex(CALENDAR_TEXT).optional(),
+      forecast: z.string().trim().min(1).max(40).regex(CALENDAR_TEXT).optional(),
+      previous: z.string().trim().min(1).max(40).regex(CALENDAR_TEXT).optional(),
+    }),
+    z.strictObject({
+      kind: z.literal('earnings'),
+      symbol: z.string().regex(/^[A-Z0-9][A-Z0-9.-]{0,19}$/),
+      name: z.string().trim().min(1).max(120).regex(CALENDAR_TEXT).optional(),
+      reportDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      fiscalEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      epsEstimate: z.number().finite().optional(),
+      currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+    }),
+  ]).optional().catch(undefined),
   /** The replay of the backtest on screen: the moment it has reached and the account at that moment. */
   backtestReplay: z.strictObject({
     at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/),
