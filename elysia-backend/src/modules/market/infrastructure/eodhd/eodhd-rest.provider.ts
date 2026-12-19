@@ -11,7 +11,7 @@ import type { Candle, Instrument, Ticker } from '../../domain/types';
 import { makeTicker, price, type DailyStats, type ForexQuote } from '../forex-ticker';
 import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type EodhdListing } from './eodhd-catalog';
-import { forexOpen } from './eodhd-live-feed';
+import { forexOpen } from '../../domain/trading-hours';
 import { INTERVAL_MS, MAX_RANGE_MS, type EodhdBar, type EodhdHttp, type EodhdInterval, type EodhdQuote } from './eodhd-http';
 
 const DAY = 86_400_000;

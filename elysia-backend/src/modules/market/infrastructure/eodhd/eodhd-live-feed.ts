@@ -9,6 +9,7 @@ import type { Timeframe } from '../../domain/market-options';
 import type { Candle, Topic } from '../../domain/types';
 import { makeTicker, price, type DailyStats, type ForexQuote } from '../forex-ticker';
 import { bucketStart, nextBucketStart, UTC_OFFSET_MS } from '../ist-time';
+import { forexOpen } from '../../domain/trading-hours';
 import { LiveCandleBuilder } from '../live-candles';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, type EodhdListing } from './eodhd-catalog';
 import type { EodhdBar } from './eodhd-http';
@@ -62,26 +63,8 @@ type Options = {
   info?: (message: string) => void;
 };
 
-const NEW_YORK = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
-const WEEKDAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-/** The answer for the last minute asked about: prices arrive several a millisecond, all in the same minute. */
-let lastOpen = { minute: Number.NaN, open: false };
-
-/**
- * Spot forex trades from Sunday 17:00 to Friday 17:00 New York time: 22:00 UTC in winter and 21:00
- * UTC in summer, which New York time follows by itself. Outside those hours EODHD still sends the odd
- * quote, often with a wide spread; recorded, those became flat weekend candles with spikes.
- */
-export function forexOpen(ms: number) {
-  const minute = Math.floor(ms / MINUTE);
-  if (minute === lastOpen.minute) return lastOpen.open;
-  const parts = NEW_YORK.formatToParts(new Date(ms));
-  const day = WEEKDAYS[parts.find(p => p.type === 'weekday')?.value ?? ''] ?? 0;
-  const hour = Number(parts.find(p => p.type === 'hour')?.value ?? 0);
-  const open = day === 6 ? false : day === 0 ? hour >= 17 : day === 5 ? hour < 17 : true;
-  lastOpen = { minute, open };
-  return open;
-}
+// Market hours live in the domain; re-exported for the feed's callers and tests.
+export { forexOpen };
 
 export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   readonly exchange = FOREX_EXCHANGE;
