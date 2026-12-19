@@ -152,7 +152,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="settings" title="Settings">${ICON.settings}</button>
       <button class="tb-btn${fs ? ' on' : ''}" data-a="full" title="${fs ? 'Exit fullscreen mode (Esc)' : 'Fullscreen mode (Shift+F)'}">${fs ? FS_EXIT : ICON.full}</button>
       <button class="tb-btn" data-a="snap" title="Take a snapshot">${ICON.camera}</button>
-      <button class="tb-btn" data-a="theme" title="Dark / light theme">${ICON.theme}</button>
+      ${this.embedded ? '' : `<button class="tb-btn" data-a="theme" title="Dark / light theme">${ICON.theme}</button>`}
       <button class="tb-btn outline" data-a="trade" title="Paper trading order ticket">Trade</button></div>`;
     tb.onclick = e => {
       const b = e.target.closest('button,[data-a]'); if (!b || b.disabled || !b.dataset) return;

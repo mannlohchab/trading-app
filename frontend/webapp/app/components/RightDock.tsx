@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { DockTool } from "../lib/layout";
 import type { TerminalPanels } from "../lib/terminal-bridge/bridge";
 import { useThemePreference } from "../lib/theme";
@@ -51,12 +52,33 @@ function DockButton({
   );
 }
 
-/** Light / Auto / Dark from the chart, without leaving it: the same switch as the account menu. */
+/** Light / Auto / Dark from the chart, without leaving it: the same switch as the account menu.
+ *  The menu is portaled to the page so the chart iframe cannot cover it or steal the click. */
 function ThemeDockButton() {
   const pref = useThemePreference();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useDismiss(open, () => setOpen(false), [ref]);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  useDismiss(open, () => setOpen(false), [ref, menuRef]);
+  useLayoutEffect(() => {
+    if (!open) {
+      setAnchor(null);
+      return;
+    }
+    const place = () => {
+      const box = ref.current?.getBoundingClientRect();
+      if (!box) return;
+      setAnchor({ left: box.left, top: box.top, width: box.width, height: box.height });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open]);
   return (
     <div ref={ref} className="relative">
       <IconButton
@@ -85,14 +107,23 @@ function ThemeDockButton() {
           )}
         </Icon>
       </IconButton>
-      {open && (
-        <Menu label="Appearance" align="left-end" className="w-64">
-          <div className="px-2 pb-1.5 pt-1" role="presentation">
-            <div className="px-1 pb-1.5 text-micro font-medium uppercase tracking-wider text-ex-muted">Appearance</div>
-            <ThemeSwitcher inMenu />
-          </div>
-        </Menu>
-      )}
+      {open &&
+        anchor &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="fixed z-(--z-menu)"
+            style={{ left: anchor.left, top: anchor.top, width: anchor.width, height: anchor.height }}
+          >
+            <Menu label="Appearance" align="left-end" className="w-64">
+              <div className="px-2 pb-1.5 pt-1" role="presentation">
+                <div className="px-1 pb-1.5 text-micro font-medium uppercase tracking-wider text-ex-muted">Appearance</div>
+                <ThemeSwitcher inMenu />
+              </div>
+            </Menu>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
