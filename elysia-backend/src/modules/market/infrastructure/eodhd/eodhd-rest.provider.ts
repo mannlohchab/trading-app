@@ -53,6 +53,8 @@ export class EodhdRestProvider implements MarketDataProvider {
   private pendingStats = new Map<string, Promise<void>>();
   /** Set after construction: the feed needs the provider (seeds, stats) and the provider needs the feed. */
   live?: EodhdLiveSource;
+  /** Closed minutes recorded from EODHD's live feed, used only where REST omitted a minute. */
+  minuteHistory?: (symbol: string, from: number, to: number) => Promise<EodhdBar[]>;
 
   constructor(private readonly options: {
     http: EodhdHttp;
@@ -121,6 +123,17 @@ export class EodhdRestProvider implements MarketDataProvider {
     const bars = source.interval === 'd'
       ? await this.dailyBars(symbol, needed, end, now)
       : await this.intradayBars(symbol, source.interval, needed, end);
+    if (timeframe === '5m' && this.minuteHistory && bars.length) {
+      try {
+        // Keep the supplement within the live feed's three-day recording window. REST wins
+        // wherever it has a minute; the store supplies only timestamps the provider omitted.
+        const stored = await this.minuteHistory(symbol, Math.max(bars[0]!.time, now - LAG_MS), end);
+        const present = new Set(bars.map(b => b.time));
+        bars.push(...stored.filter(b => !present.has(b.time)));
+      } catch (error) {
+        this.options.log?.(`Recorded minutes for ${symbol} could not be read`, error);
+      }
+    }
     const p = listing.precision;
     const valid = bars.filter(b => b.time <= end && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
     // An incomplete historical minute group is a gap, not a finished 5m candle. The current

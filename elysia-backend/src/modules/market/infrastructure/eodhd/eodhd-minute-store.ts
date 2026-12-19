@@ -43,6 +43,14 @@ export class EodhdMinuteStore implements EodhdMinuteLog {
     return candles.map(c => ({ time: c.openTime, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) }));
   }
 
+  /** Recorded minutes for a history window; REST uses these only for missing timestamps. */
+  async range(symbol: string, from: number, to: number): Promise<EodhdBar[]> {
+    const id = await this.symbolId(symbol);
+    if (!id) return [];
+    const candles = await this.deps.candles.range(id, '1m', { start: from, end: to });
+    return candles.map(c => ({ time: c.openTime, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) }));
+  }
+
   /** Inserts one closed minute. A minute that arrives before its symbol id exists is written on a later save. */
   async save(symbol: string, bar: EodhdBar): Promise<void> {
     this.unsaved.set(`${symbol}:${bar.time}`, bar);

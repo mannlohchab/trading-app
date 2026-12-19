@@ -177,6 +177,24 @@ describe('REST provider', () => {
     expect(candles.map(c => c.openTime)).toEqual([start + 5 * MIN]);
   });
 
+  test('fills only missing REST minutes from the recorded EODHD minute store', async () => {
+    const start = NOW - 10 * MIN;
+    const http = {
+      intraday: async () => [0, 1, 3, 4, 5, 6, 7, 8, 9].map(i => ({
+        time: start + i * MIN, open: 1.07, high: 1.08, low: 1.06, close: 1.075,
+      })),
+      daily: async () => [], quotes: async () => new Map(),
+    } as unknown as EodhdHttp;
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    provider.minuteHistory = async () => [
+      { time: start, open: 1.5, high: 1.5, low: 1.5, close: 1.5 }, // REST wins at this time
+      { time: start + 2 * MIN, open: 1.071, high: 1.082, low: 1.059, close: 1.076 },
+    ];
+    const candles = await provider.fetchCandles('EURUSD', '5m', { limit: 2 });
+    expect(candles.map(c => c.openTime)).toEqual([start, start + 5 * MIN]);
+    expect(candles[0]).toMatchObject({ open: '1.07', high: '1.082', low: '1.059', close: '1.075' });
+  });
+
   test('drops history bars from while the market was shut', async () => {
     const saturday = Date.UTC(2026, 11, 19, 12, 0);
     const bars: EodhdBar[] = [];
@@ -527,6 +545,7 @@ describe('minute store', () => {
     await minuteStore.save('EURUSD', bar);
     expect(saved[0]).toMatchObject({ openTime: NOW, closeTime: NOW + MIN - 1, open: '1.1', high: '1.2', low: '1.05', close: '1.15', isClosed: true });
     expect(await minuteStore.load('EURUSD')).toEqual([bar]);
+    expect(await minuteStore.range('EURUSD', NOW, NOW)).toEqual([bar]);
   });
 
   test('holds a minute until the symbol has an id, then writes it with the next one', async () => {
