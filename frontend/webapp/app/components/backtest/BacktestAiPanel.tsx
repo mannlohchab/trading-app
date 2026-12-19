@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useAiActions } from "../../lib/ai-chat";
 import { ChatHistory, ChatLog, Composer } from "../ai/chat-parts";
 import { CustomizeAiButton } from "../ai/CustomizeAi";
-import { AuroraOrb } from "../ui/Aurora";
+import { AiAvatar } from "../ui/AiAvatar";
 import { CloseIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 
@@ -33,7 +33,7 @@ export function BacktestAiPanel({
   return (
     <section className="flex h-full min-h-0 flex-col bg-ex-panel" aria-label="TradingGurukul AI">
       <header className="flex h-[48px] shrink-0 items-center gap-2 border-b border-ex-border pl-3 pr-1.5">
-        <AuroraOrb className="size-4" />
+        <AiAvatar className="size-5" />
         <span className="font-semibold text-ex-text">TradingGurukul AI</span>
         <span className="ml-1 truncate rounded-full bg-ex-panel-2 px-2 py-0.5 text-micro text-ex-muted">Backtest</span>
         <div className="ml-auto flex items-center">
@@ -68,7 +68,7 @@ export function BacktestAiPanel({
           empty={
             <div className="flex h-full flex-col justify-end gap-4 pb-1">
               <div>
-                <AuroraOrb className="mb-3 size-9" />
+                <AiAvatar className="mb-3 size-9" />
                 <p className="text-control font-semibold text-ex-text">{replay ? "Your replay coach" : "Your strategy lab partner"}</p>
                 <p className="mt-1 text-ex-muted">
                   {replay

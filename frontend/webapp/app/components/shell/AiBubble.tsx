@@ -1,4 +1,4 @@
-// The floating TradingGurukul AI bubble: an aurora orb that opens the assistant. On the data pages (Market,
+// The floating TradingGurukul AI bubble: the Bloom Chuckle avatar that opens the assistant. On the data pages (Market,
 // Portfolio, News, Calendar, Community) it sits in the corner of the window and opens a compact
 // chat over the page. On the Chart it sits over the chart, next to the tracking button, and opens
 // the assistant docked on the right of the chart. Each page has its own chat and history
@@ -15,7 +15,7 @@ import { focusIdeas, focusLabel, focusName, OPEN_AI_EVENT, useAiFocus } from "..
 import { useVoice } from "../../lib/voice";
 import { ChatHistory, ChatLog, Composer } from "../ai/chat-parts";
 import { CustomizeAiButton } from "../ai/CustomizeAi";
-import { AuroraOrb } from "../ui/Aurora";
+import { AiAvatar } from "../ui/AiAvatar";
 import { CloseIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 
@@ -59,7 +59,7 @@ function BubbleChat({
       className={`lg lg--strong lg-blur lg-rim flex flex-col overflow-hidden rounded-[24px] ${className} ${closing ? "pop-out" : "pop-in"}`}
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-fg/[0.06] pl-4 pr-1.5">
-        <AuroraOrb className="size-4" />
+        <AiAvatar className="size-5" />
         <span className="font-semibold text-ex-text">TradingGurukul AI</span>
         <span className="truncate rounded-full bg-fg/[0.06] px-2 py-0.5 text-micro text-ex-muted" title={`This chat belongs to the ${PAGE_LABEL[page]} page`}>
           {PAGE_LABEL[page]}
@@ -111,7 +111,7 @@ function BubbleChat({
   );
 }
 
-/** The orb itself. Its halo quickens while the AI answers and it glows while voice chat is on. */
+/** The avatar button. Its halo quickens while the AI answers and it glows while voice chat is on. */
 function OrbButton({ open, onClick, className, orb }: { open: boolean; onClick: () => void; className: string; orb: string }) {
   const { busy, messages } = useAiChat();
   const voice = useVoice();
@@ -128,9 +128,7 @@ function OrbButton({ open, onClick, className, orb }: { open: boolean; onClick: 
       {/* A slow aurora halo; it quickens and a ripple breathes out while the AI is answering. */}
       <span aria-hidden className={`orb-halo ${live ? "!opacity-100 [animation-duration:2s]" : "group-hover:!opacity-90"}`} />
       {live && <span aria-hidden className="orb-breathe absolute inset-0 rounded-full ring-2 ring-[#ff8a3d]/60" />}
-      <AuroraOrb
-        className={`${orb} transition-transform duration-700 ease-(--ease-spring) ${busy ? "animate-spin [animation-duration:3s]" : "group-hover:rotate-[135deg] group-hover:scale-110"}`}
-      />
+      <AiAvatar className={`${orb} transition-transform duration-300 ease-(--ease-spring) group-hover:scale-110`} />
       {busy && !open && <span className="sr-only">TradingGurukul AI is answering</span>}
       {!open && messages.length > 0 && !busy && <span aria-hidden className="absolute right-1 top-1 size-2.5 rounded-full bg-[#ffc46b] ring-2 ring-ex-bg" />}
     </button>
@@ -197,7 +195,7 @@ export function AiBubble() {
           onClose={() => setOpen(false)}
         />
       )}
-      <OrbButton open={open} onClick={() => setOpen((o) => !o)} className="fixed bottom-5 right-5 z-(--z-drawer) size-14" orb="size-8" />
+      <OrbButton open={open} onClick={() => setOpen((o) => !o)} className="fixed bottom-5 right-5 z-(--z-drawer) size-14" orb="size-10" />
     </>
   );
 }
@@ -223,7 +221,7 @@ export function ChartAiBubble({ docked, onToggle, children }: { docked: boolean;
   return (
     <div className="pointer-events-none absolute inset-0 z-(--z-raised)">
       <div className="pointer-events-auto absolute bottom-[4.5rem] left-3 flex items-center gap-2">
-        <OrbButton open={docked} onClick={() => onToggle(!docked)} className="relative size-12" orb="size-7" />
+        <OrbButton open={docked} onClick={() => onToggle(!docked)} className="relative size-12" orb="size-9" />
         {children}
       </div>
     </div>

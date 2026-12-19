@@ -67,8 +67,8 @@ export default function BacktestsPage() {
         label="Backtest mode"
         value="replay"
         options={[
-          { id: "lab", label: "Strategy lab" },
           { id: "replay", label: "Replay" },
+          { id: "lab", label: "Strategy lab" },
         ]}
         onChange={(next) => next === "lab" && navigate("/backtest", { viewTransition: true })}
       />

@@ -8,7 +8,7 @@ import { useAiActions } from "../../lib/ai-chat";
 import { useTradingStore } from "../../lib/trading-store";
 import { CloseIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
-import { AuroraOrb } from "../ui/Aurora";
+import { AiAvatar } from "../ui/AiAvatar";
 import { ChatHistory, ChatLog, Composer } from "./chat-parts";
 import { CustomizeAiButton } from "./CustomizeAi";
 
@@ -27,7 +27,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   return (
     <section className="flex h-full min-h-0 flex-col bg-ex-panel" aria-label="TradingGurukul AI">
       <header className="flex h-[44px] shrink-0 items-center gap-2 border-b border-ex-border pl-3 pr-1.5">
-        <AuroraOrb className="size-4" />
+        <AiAvatar className="size-5" />
         <span className="font-semibold text-ex-text">TradingGurukul AI</span>
         <span className="ml-1 truncate rounded-full bg-ex-panel-2 px-2 py-0.5 font-mono text-micro text-ex-muted" title="The assistant sees this chart: its pair, timeframe, indicators and drawings">
           {symbol} · {intervalLabel(interval)}
@@ -64,7 +64,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
           empty={
             <div className="flex h-full flex-col justify-end gap-4 pb-1">
               <div>
-                <AuroraOrb className="mb-3 size-9" />
+                <AiAvatar className="mb-3 size-9" />
                 <p className="text-control font-semibold text-ex-text">Your chart copilot</p>
                 <p className="mt-1 text-ex-muted">
                   A chat just for the chart. TradingGurukul AI sees {symbol} on the {intervalLabel(interval)} chart with its indicators and drawings; ask for indicators, levels or

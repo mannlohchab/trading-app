@@ -11,6 +11,7 @@
         "@fontsource-variable/newsreader": "^5.3.1",
         "@react-router/node": "^8",
         "@react-router/serve": "^8",
+        "@winkfold/avatars": "^2.5.0",
         "better-auth": "^1.7.18",
         "border-beam": "1.4.1",
         "hls.js": "^1.7.5",
@@ -238,6 +239,8 @@
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
     "@webgpu/types": ["@webgpu/types@0.1.74", "", {}, "sha512-lgiI4hbuLcI9unnm2cL/tvCaQU45dp0xcLWJh5uB/9MBGvIA4F8XIk7nSiBeg+K4xWGYwgZKn80LmERI5CxoTA=="],
+
+    "@winkfold/avatars": ["@winkfold/avatars@2.5.0", "", { "peerDependencies": { "react": ">=18.0.0" }, "optionalPeers": ["react"] }, "sha512-6iO/Whz7p2Ng2WZyZUAoaf10cpw/Ul39sSNcwOyOk96KxebTFFG2LqxMyio4frpjP4bTItQs7dyVpPc/HQmgRQ=="],
 
     "accepts": ["accepts@2.0.0", "", { "dependencies": { "mime-types": "^3.0.0", "negotiator": "^1.0.0" } }, "sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng=="],
 

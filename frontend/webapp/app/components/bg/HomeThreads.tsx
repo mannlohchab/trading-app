@@ -15,8 +15,8 @@ export function HomeThreads({ soft = false }: { soft?: boolean }) {
       <Threads
         color={light ? "#5c4033" : "#ffc46b"}
         accentColor={light ? "#c2410c" : "#ff3d7f"}
-        enableMouseInteraction
-        parting={0.4}
+        enableMouseInteraction={false}
+        parting={0}
         fade={0.35}
         opacity={soft ? 0.45 : 0.88}
         brightness={light ? 1.05 : 1.35}

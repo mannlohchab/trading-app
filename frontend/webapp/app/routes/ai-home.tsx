@@ -6,6 +6,7 @@ import type { Route } from "./+types/ai-home";
 import { ChatHistory, ChatLog, Composer } from "../components/ai/chat-parts";
 import { CustomizeAiDialog, SlidersIcon } from "../components/ai/CustomizeAi";
 import { HomeThreads } from "../components/bg/HomeThreads";
+import { AiAvatar } from "../components/ui/AiAvatar";
 import { useAiChat } from "../lib/ai-chat";
 import { displayName, useAuth } from "../lib/auth";
 import { usePresence } from "../lib/motion";
@@ -134,6 +135,7 @@ export default function AiHome() {
 
       {!started ? (
         <div className="relative z-10 mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-5 pb-[12vh]">
+          <AiAvatar className="mb-4 size-14" />
           <h1 className="font-display text-display font-semibold tracking-[-0.022em] text-ex-text" aria-label={name ? `${greeting()}, ${name}` : greeting()}>
             <span aria-hidden>
               <RiseWords text={name ? `${greeting()},` : greeting()} className="text-shine" />

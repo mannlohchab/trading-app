@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/portfolio";
+import { PortfolioWaves } from "../components/bg/PortfolioWaves";
 import { EmptyNote, Page, Panel, Segmented, Stat } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
@@ -26,8 +27,10 @@ export default function PortfolioPage() {
   const { send } = useAiActions();
 
   return (
-    <Page
-      title="Portfolio"
+    <div className="relative h-full min-h-0">
+      <PortfolioWaves />
+      <Page
+        title="Portfolio"
       subtitle={accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with 100,000 USDT, no real money."}
       actions={
         <button
@@ -90,6 +93,7 @@ export default function PortfolioPage() {
         {tab === "journal" && <Journal fills={fills} />}
       </Panel>
     </Page>
+    </div>
   );
 }
 

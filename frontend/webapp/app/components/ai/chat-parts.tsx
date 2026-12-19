@@ -20,7 +20,7 @@ import {
 import { AiBlocks, type BlockActions } from "./AiBlocks";
 import { AttachButton, DraftChips, pastedFiles, SentAttachments, useDraftFiles } from "./attachments";
 import { Markdown } from "./Markdown";
-import { AuroraOrb } from "../ui/Aurora";
+import { AiAvatar } from "../ui/AiAvatar";
 import { BorderBeam } from "../ui/border-beam";
 import { IconButton } from "../ui/IconButton";
 import { Skeleton } from "../ui/Skeleton";
@@ -363,7 +363,7 @@ export function ChatMessageView({
   return (
     <div className="msg-in-ai group/msg flex gap-3">
       <span className="msg-orb mt-0.5 shrink-0">
-        <AuroraOrb className={`size-6 ${m.final || m.error ? "" : "animate-spin [animation-duration:2.4s]"}`} />
+        <AiAvatar className="size-6" />
       </span>
       <div className="min-w-0 flex-1 space-y-2.5 break-words text-ex-text [overflow-wrap:anywhere]">
         {!hasMarkdownBlock && m.content && <Markdown text={m.content} />}

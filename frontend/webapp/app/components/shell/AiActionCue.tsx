@@ -2,7 +2,7 @@
 // glow around the window, a light sweeping across the top edge, and a pill saying what it did.
 // Only opacity and transform animate (styles: `.ai-cue*` in app.css).
 import { useAiCue } from "../../lib/ai-cue";
-import { AuroraOrb } from "../ui/Aurora";
+import { AiAvatar } from "../ui/AiAvatar";
 
 export function AiActionCue() {
   const cue = useAiCue();
@@ -12,7 +12,7 @@ export function AiActionCue() {
       <span className="ai-cue__frame" />
       <span className="ai-cue__sweep" />
       <div className="ai-cue__pill lg lg--strong lg-blur">
-        <AuroraOrb className="size-4 animate-spin [animation-duration:2.4s]" />
+        <AiAvatar className="size-5" />
         <span className="text-body font-medium text-ex-text">{cue.title}</span>
         {cue.detail && <span className="font-mono text-label text-ex-muted">{cue.detail}</span>}
       </div>

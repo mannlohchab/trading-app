@@ -21,7 +21,8 @@ import {
   type SettingsState,
 } from "../components/backtest/StrategyBuilder";
 import { Segmented } from "../components/shell/Page";
-import { Aurora, AuroraOrb } from "../components/ui/Aurora";
+import { Aurora } from "../components/ui/Aurora";
+import { AiAvatar } from "../components/ui/AiAvatar";
 import { Button } from "../components/ui/Button";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
@@ -137,7 +138,7 @@ function RunProgress({ run }: { run: BacktestRun }) {
         <Aurora intensity="soft" />
       </div>
       <div className="relative">
-        <AuroraOrb className="mx-auto mb-4 size-12" />
+        <AiAvatar className="mx-auto mb-4 size-12" />
         <p className="text-control font-semibold text-ex-text">{run.status === "PENDING" ? "Queued for the engine…" : "Running the backtest…"}</p>
         <p className="mx-auto mt-1 max-w-md text-body text-ex-muted">
           Fetching closed candles, replaying every bar through the sandboxed engine and then building the full analysis. This usually takes a few seconds.
@@ -175,7 +176,7 @@ function EmptyLab({ onAsk }: { onAsk: (prompt: string) => void }) {
         <Aurora intensity="soft" />
       </div>
       <div className="relative mx-auto max-w-xl text-center">
-        <AuroraOrb className="mx-auto mb-4 size-12" />
+        <AiAvatar className="mx-auto mb-4 size-12" />
         <h2 className="font-display text-[24px] font-semibold tracking-tight text-ex-text">Test an idea before you trade it</h2>
         <p className="mt-2 text-body text-ex-muted">
           Build the rules on the left and press <b className="text-ex-text">Run backtest</b>, or describe the idea to TradingGurukul AI. Every run replays real historical candles and ends with a full analysis: a robustness score, drawdowns, risk ratios, monthly returns and a Monte Carlo stress test.
@@ -456,7 +457,7 @@ export default function BacktestPage() {
                 className="reveal press sheen ml-auto flex items-center gap-2 rounded-full bg-fg/[0.08] px-4 py-1.5 text-label font-medium text-ex-text hover:bg-fg/[0.12]"
                 style={{ "--i": 2 } as React.CSSProperties}
               >
-                <AuroraOrb className="size-4" />
+                <AiAvatar className="size-5" />
                 Build with TradingGurukul AI
               </button>
             )}
@@ -467,8 +468,8 @@ export default function BacktestPage() {
               label="Backtest mode"
               value={mode}
               options={[
-                { id: "lab", label: "Strategy lab" },
                 { id: "replay", label: "Replay" },
+                { id: "lab", label: "Strategy lab" },
               ]}
               onChange={setMode}
             />
