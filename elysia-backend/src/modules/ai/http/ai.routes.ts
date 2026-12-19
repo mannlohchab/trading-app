@@ -44,8 +44,8 @@ const pageSize = (raw: string | undefined) => {
 const createBody = z.strictObject({ title: z.string().max(200).optional(), page: z.enum(APP_PAGES).optional() });
 const updateBody = z.strictObject({ title: z.string().min(1).max(200).optional(), status: z.enum(['ACTIVE', 'ARCHIVED']).optional() })
   .refine(v => Object.keys(v).length > 0, 'Provide title or status.');
-/** Text from the calendar feed: one line, no quotes or markup, so it stays data in the prompt. */
-const CALENDAR_TEXT = /^[^\u0000-\u001f\u007f"`<>]+$/;
+/** Text from the calendar feed: one line, no quotes or backticks, so it stays data in the prompt. "<" and ">" stay: figures such as "<1.50%" use them. */
+const CALENDAR_TEXT = /^[^\u0000-\u001f\u007f"`]+$/;
 /** Where the user is in the app. Unknown screens are dropped rather than rejected, so older servers and newer apps stay compatible. */
 const turnContext = z.strictObject({
   mode: z.enum(ASSISTANT_MODES).optional(),

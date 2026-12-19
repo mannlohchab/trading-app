@@ -194,6 +194,12 @@ describe('assistant turns with context', () => {
     // Released, and a bank holiday all day.
     const released = renderTurnContext({}, { calendarItem: { ...calendarItem, actual: '72K' } as never }).join('\n');
     expect(released).toContain('actual "72K", forecast "50K", previous "64K"');
+
+    // Forex Factory writes some figures with "<" (BOJ rate: forecast "<1.50%"): they get through.
+    t.model.script([text('The BOJ decides.'), done()]);
+    const boj = { kind: 'economic', event: 'BOJ Policy Rate', currency: 'JPY', impact: 'high', time: '2026-12-19T03:00:00.000Z', allDay: false, forecast: '<1.50%', previous: '<1.25%' };
+    expect((await ask({ content: 'What about this one?', context: { from: 'calendar', calendarItem: boj } })).status).toBe(201);
+    expect(systemPrompt()).toContain('"BOJ Policy Rate" for JPY, high impact, 2026-12-19 03:00 UTC (2026-12-19 08:30 IST as the page shows it); actual not released yet, forecast "<1.50%", previous "<1.25%"');
     const holiday = renderTurnContext({}, { calendarItem: { kind: 'economic', event: 'Bank Holiday', currency: 'GBP', impact: 'holiday', time: '2026-12-25T00:00:00.000Z', allDay: true } }).join('\n');
     expect(holiday).toContain('"Bank Holiday" for GBP, a bank holiday, all day on 2026-12-25');
 

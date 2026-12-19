@@ -80,7 +80,8 @@ export const focusLabel = (f: CalendarFocus) => (f.kind === "economic" ? `${f.cu
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const clean = (s: string | null | undefined, max: number) => {
-  const v = (s ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  // The server drops the whole item over a quote, backtick or control character, so they go here.
+  const v = (s ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/["`]/g, "'").replace(/\s+/g, " ").trim();
   return v ? clip(v, max) : undefined;
 };
 
