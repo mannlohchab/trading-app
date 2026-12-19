@@ -32,6 +32,14 @@ const hourly = (count: number, from = START): Candle[] =>
   Array.from({ length: count }, (_, i) => candle(from + i * HOUR, String(100 + i), true, 60));
 
 describe('candle store range', () => {
+  test('provider correction replaces a stored closed bar only when requested', async () => {
+    await store.saveClosed(symbolId, '5m', [candle(START, '1.07', true, 5)]);
+    await store.saveClosed(symbolId, '5m', [candle(START, '1.08', true, 5)]);
+    expect((await store.latest(symbolId, '5m', { limit: 1 }))[0]?.close).toBe('1.07');
+    await store.saveClosed(symbolId, '5m', [candle(START, '1.08', true, 5)], { replace: true });
+    expect((await store.latest(symbolId, '5m', { limit: 1 }))[0]?.close).toBe('1.08');
+  });
+
   test('returns stored candles ascending inside [start, end], bounds included', async () => {
     await store.saveClosed(symbolId, '1h', hourly(10));
     const rows = await store.range(symbolId, '1h', { start: START + 2 * HOUR, end: START + 5 * HOUR });

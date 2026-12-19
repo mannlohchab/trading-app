@@ -122,7 +122,7 @@ export class MarketDataService {
             .map(c => ({ ...c, isClosed: c.isClosed && c.closeTime < now }));
           const closed = fetched.filter(c => c.isClosed);
           if (closed.length) {
-            await this.deps.candles.saveClosed(instrument.id, input.timeframe, closed).catch(error => this.deps.log?.('Saving candles failed', error));
+            await this.deps.candles.saveClosed(instrument.id, input.timeframe, closed, { replace: provider.refreshClosedTimeframes?.includes(input.timeframe) }).catch(error => this.deps.log?.('Saving candles failed', error));
           }
           return fetched;
         })
@@ -157,7 +157,7 @@ export class MarketDataService {
       );
       const closed = candles.filter(c => c.isClosed);
       if (closed.length) {
-        await this.deps.candles.saveClosed(instrument.id, input.timeframe, closed).catch(error => this.deps.log?.('Saving candles failed', error));
+        await this.deps.candles.saveClosed(instrument.id, input.timeframe, closed, { replace: provider.refreshClosedTimeframes?.includes(input.timeframe) }).catch(error => this.deps.log?.('Saving candles failed', error));
       }
       return { ...result, source: 'exchange', candles };
     } catch (error) {

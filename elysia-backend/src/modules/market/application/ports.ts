@@ -6,6 +6,8 @@ import type { Candle, Depth, Instrument, Ticker, Topic, Trade } from '../domain/
 export interface MarketDataProvider {
   /** Exchange code this provider serves, e.g. "BINANCE". */
   readonly exchange: string;
+  /** Timeframes whose provider history corrects previously stored closed bars. */
+  readonly refreshClosedTimeframes?: readonly Timeframe[];
   fetchInstruments(): Promise<Instrument[]>;
   /** 24h tickers for `symbols`, or for every listed symbol when omitted. */
   fetchTickers(symbols?: string[]): Promise<Ticker[]>;
@@ -50,8 +52,8 @@ export interface InstrumentRepository {
 export type CandleCoverage = { from: number; to: number; bars: number };
 
 export interface CandleRepository {
-  /** Stores closed candles; already-stored ones are left unchanged (closed candles are final). */
-  saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[]): Promise<void>;
+  /** Stores closed candles; `replace` lets authoritative provider history correct existing rows. */
+  saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options?: { replace?: boolean }): Promise<void>;
   /** Newest `limit` stored candles ending at `endTime` (or the latest), oldest first. */
   latest(symbolId: string, timeframe: Timeframe, options: { limit: number; endTime?: number }): Promise<Candle[]>;
   /**

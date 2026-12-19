@@ -144,6 +144,39 @@ function fakeHttp(options: { lagMs?: number; quote?: EodhdQuote; dailyUntil?: nu
 }
 
 describe('REST provider', () => {
+  test('derives 5-minute forex OHLC from minute bars when native 5-minute prices are inconsistent', async () => {
+    const start = utc(10, 0);
+    const intervals: EodhdInterval[] = [];
+    const http = {
+      intraday: async (_symbol: string, interval: EodhdInterval) => {
+        intervals.push(interval);
+        if (interval === '5m') return [{ time: start, open: 1.07, high: 1.08, low: 1.06, close: 1.07 }];
+        return [1.07249, 1.07252, 1.07255, 1.07259, 1.07265].map((open, i) => ({
+          time: start + i * MIN, open, high: open + 0.0001, low: open - 0.0001, close: open + 0.00002,
+        }));
+      },
+      daily: async () => [], quotes: async () => new Map(),
+    } as unknown as EodhdHttp;
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    const candles = await provider.fetchCandles('EURUSD', '5m', { limit: 1 });
+    expect(intervals.length).toBeGreaterThan(0);
+    expect(intervals.every(interval => interval === '1m')).toBe(true);
+    expect(candles).toMatchObject([{ openTime: start, open: '1.07249', high: '1.07275', low: '1.07239', close: '1.07267' }]);
+  });
+
+  test('leaves incomplete historical 5-minute buckets empty', async () => {
+    const start = utc(10, 0);
+    const http = {
+      intraday: async () => [0, 1, 3, 4, 5, 6, 7, 8, 9].map(i => ({
+        time: start + i * MIN, open: 1.07, high: 1.08, low: 1.06, close: 1.075,
+      })),
+      daily: async () => [], quotes: async () => new Map(),
+    } as unknown as EodhdHttp;
+    const provider = new EodhdRestProvider({ http, now: () => NOW });
+    const candles = await provider.fetchCandles('EURUSD', '5m', { limit: 2 });
+    expect(candles.map(c => c.openTime)).toEqual([start + 5 * MIN]);
+  });
+
   test('drops history bars from while the market was shut', async () => {
     const saturday = Date.UTC(2026, 11, 19, 12, 0);
     const bars: EodhdBar[] = [];
@@ -168,7 +201,7 @@ describe('REST provider', () => {
     expect(m5.at(-1)!.close).toBe('1.2');
     // The REST bars stop three hours back; the hour before the recording is a gap, not invented.
     const times = new Set(m5.map(c => c.openTime));
-    expect(times.has(NOW - 3 * HOUR)).toBe(true);
+    expect(times.has(NOW - 3 * HOUR)).toBe(false); // only the first minute exists; no complete 5m bar
     expect(times.has(NOW - 150 * MIN)).toBe(false);
 
     const h1 = await provider.fetchCandles('EURUSD', '1h', { limit: 10 });
@@ -176,7 +209,7 @@ describe('REST provider', () => {
     expect(h1.at(-1)!.isClosed).toBe(false);
   });
 
-  test('merges recorded minutes into the last REST bar instead of leaving that interval stale', async () => {
+  test('uses recorded minutes over an overlapping stale REST minute', async () => {
     const { http } = fakeHttp({ lagMs: 3 * HOUR });
     const provider = new EodhdRestProvider({ http, now: () => NOW });
     const recorded: EodhdBar[] = [];
@@ -185,7 +218,7 @@ describe('REST provider', () => {
 
     const m5 = await provider.fetchCandles('EURUSD', '5m', { limit: 300 });
     const joined = m5.find(c => c.openTime === NOW - 3 * HOUR);
-    expect(joined).toMatchObject({ open: '1.1', close: '1.2' });
+    expect(joined).toMatchObject({ open: '1.2', close: '1.2' });
     expect(m5.some(c => c.openTime === NOW - 150 * MIN)).toBe(true);
     expect(m5.at(-1)!.openTime).toBe(NOW - 5 * MIN);
   });

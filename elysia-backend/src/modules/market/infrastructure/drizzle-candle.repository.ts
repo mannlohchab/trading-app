@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, lte, max, min } from 'drizzle-orm';
+import { and, count, desc, eq, gte, lte, max, min, sql } from 'drizzle-orm';
 import { marketCandles } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type { CandleCoverage, CandleRepository } from '../application/ports';
@@ -20,10 +20,10 @@ const toCandle = (r: Row): Candle => ({
 export class DrizzleCandleRepository implements CandleRepository {
   constructor(private readonly db: AppDatabase) {}
 
-  async saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[]) {
+  async saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options: { replace?: boolean } = {}) {
     const closed = candles.filter(c => c.isClosed);
     for (let i = 0; i < closed.length; i += CHUNK) {
-      await this.db
+      const insert = this.db
         .insert(marketCandles)
         .values(closed.slice(i, i + CHUNK).map(c => ({
           symbolId, timeframe,
@@ -31,8 +31,14 @@ export class DrizzleCandleRepository implements CandleRepository {
           open: c.open, high: c.high, low: c.low, close: c.close,
           volume: c.volume, quoteVolume: c.quoteVolume, tradesCount: c.trades,
           isClosed: true,
-        })))
-        .onConflictDoNothing({ target: [marketCandles.symbolId, marketCandles.timeframe, marketCandles.openTime] });
+        })));
+      const target = [marketCandles.symbolId, marketCandles.timeframe, marketCandles.openTime];
+      if (options.replace) await insert.onConflictDoUpdate({ target, set: {
+        closeTime: sql`excluded.close_time`, open: sql`excluded.open`, high: sql`excluded.high`,
+        low: sql`excluded.low`, close: sql`excluded.close`, volume: sql`excluded.volume`,
+        quoteVolume: sql`excluded.quote_volume`, tradesCount: sql`excluded.trades_count`, isClosed: true,
+      } });
+      else await insert.onConflictDoNothing({ target });
     }
   }
 

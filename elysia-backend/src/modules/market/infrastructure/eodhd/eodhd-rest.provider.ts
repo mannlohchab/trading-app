@@ -1,6 +1,6 @@
-// MarketDataProvider for spot forex over EODHD. Candles come from its intraday bars (1m, 5m, 1h)
+// MarketDataProvider for spot forex over EODHD. Candles come from its intraday bars (1m, 1h)
 // and daily bars, with the other timeframes built from those. EODHD's REST history runs behind
-// (1-minute bars end at the previous UTC day, 5-minute and hourly ones a few hours back, daily
+// (1-minute bars end at the previous UTC day, hourly ones a few hours back, daily
 // ones yesterday), so the recent end is filled from minute bars the live feed recorded, including
 // minutes reloaded after a restart. Today's daily bar comes from the delayed quote. Tickers combine
 // the streamed bid with the day's open, high, low and previous close from that quote.
@@ -23,10 +23,11 @@ const LAG_MS = 3 * DAY;
 /** Forex trades about five days in seven: windows are widened by this much to hold enough bars. */
 const SPREAD = 1.6;
 
-/** The intervals EODHD serves; `ratio` is how many source bars make one bar of the timeframe. */
+/** The intervals EODHD serves; `ratio` is how many source bars make one bar of the timeframe.
+ * EODHD's native 5m forex OHLC can diverge sharply from its complete 1m history, so derive 5m from 1m. */
 const SOURCE: Record<Timeframe, { interval: EodhdInterval | 'd'; ratio: number }> = {
   '1m': { interval: '1m', ratio: 1 },
-  '5m': { interval: '5m', ratio: 1 },
+  '5m': { interval: '1m', ratio: 5 },
   '15m': { interval: '5m', ratio: 3 },
   '30m': { interval: '5m', ratio: 6 },
   '1h': { interval: '1h', ratio: 1 },
@@ -46,6 +47,7 @@ export interface EodhdLiveSource {
 
 export class EodhdRestProvider implements MarketDataProvider {
   readonly exchange = FOREX_EXCHANGE;
+  readonly refreshClosedTimeframes = ['5m'] as const;
   private readonly bySymbol: Map<string, EodhdListing>;
   private stats = new Map<string, { at: number; quote: EodhdQuote }>();
   private pendingStats = new Map<string, Promise<void>>();
@@ -114,13 +116,17 @@ export class EodhdRestProvider implements MarketDataProvider {
     const source = SOURCE[timeframe];
     const now = this.now();
     const end = Math.min(endTime ?? now, now);
-    const needed = limit * source.ratio;
+    // Leave room for a truncated first 5m bucket when the minute page is clipped to `needed` rows.
+    const needed = limit * source.ratio + (timeframe === '5m' ? 4 : 0);
     const bars = source.interval === 'd'
       ? await this.dailyBars(symbol, needed, end, now)
       : await this.intradayBars(symbol, source.interval, needed, end);
     const p = listing.precision;
-    const candles: Candle[] = bars
-      .filter(b => b.time <= end && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close))
+    const valid = bars.filter(b => b.time <= end && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
+    // An incomplete historical minute group is a gap, not a finished 5m candle. The current
+    // forming bucket is allowed to be partial; the recorded minute wins over a stale REST copy.
+    const sourceBars = timeframe === '5m' ? completeFiveMinuteGroups(dedupe(valid), now) : valid;
+    const candles: Candle[] = sourceBars
       .map(b => ({
         openTime: b.time, closeTime: b.time,
         open: price(b.open, p), high: price(b.high, p), low: price(b.low, p), close: price(b.close, p),
@@ -171,3 +177,16 @@ export class EodhdRestProvider implements MarketDataProvider {
 }
 
 const dedupe = (bars: EodhdBar[]) => [...new Map(bars.map(b => [b.time, b])).values()].sort((a, b) => a.time - b.time);
+
+function completeFiveMinuteGroups(bars: EodhdBar[], now: number): EodhdBar[] {
+  const counts = new Map<number, number>();
+  for (const bar of bars) {
+    const start = bucketStart(bar.time, '5m', 0, UTC_OFFSET_MS);
+    counts.set(start, (counts.get(start) ?? 0) + 1);
+  }
+  const forming = bucketStart(now, '5m', 0, UTC_OFFSET_MS);
+  return bars.filter(bar => {
+    const start = bucketStart(bar.time, '5m', 0, UTC_OFFSET_MS);
+    return start === forming || counts.get(start) === 5;
+  });
+}
