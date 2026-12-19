@@ -32,7 +32,7 @@ import { exchangeOf, registerExchange } from "./api/market";
 import { announceAiAction, markAiNavigation } from "./ai-cue";
 import { publishBacktestEvent } from "./backtest-bus";
 import { replayCommandOf, requestRunReplay, runReplayContext } from "./run-replay";
-import { calendarFocus, focusContext } from "./calendar/focus";
+import { aiFocus, focusContext } from "./ai-focus";
 import type { StrategyDefinition } from "./api/backtest";
 import { openAiPanelOnChart } from "./layout";
 import { useAuth } from "./auth";
@@ -160,12 +160,12 @@ function contextFor(page: AppPage, symbol: string, interval: string, search = ""
       return { ...base, mode: "portfolio", from: "portfolio_holdings" };
     case "market":
       return { ...base, mode: "chat", from: "markets" };
-    case "calendar": {
-      // The event or earnings report they clicked, so "this event" means it.
-      const focus = calendarFocus();
-      return { ...base, mode: "chat", from: "calendar", ...(focus ? { calendarItem: focusContext(focus) } : {}) };
+    case "calendar":
+    case "news": {
+      // The event, earnings report or headline they picked, so "this event" or "this article" means it.
+      const focus = aiFocus();
+      return { ...base, mode: "chat", from: page, ...(focus ? focusContext(focus) : {}) };
     }
-    case "news":
     case "community":
       return { ...base, mode: "chat", from: page };
     default:

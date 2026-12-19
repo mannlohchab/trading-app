@@ -1,5 +1,7 @@
 // News: a calm, readable feed of crypto and macro headlines from the backend's stored articles.
 // Filter by asset, publisher or search text; a symbol chip puts that market on the chart.
+// Clicking a headline selects it: the News assistant gets it as context ("this article"), and the
+// row offers Ask AI or Open the article.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/news";
@@ -23,6 +25,8 @@ import {
 import { formatAgo } from "../lib/format";
 import { baseAsset } from "../lib/marketAssets";
 import { useTradingStore } from "../lib/trading-store";
+import { articleFocus, setAiFocus, useAiFocus } from "../lib/ai-focus";
+import { FocusStrip } from "../components/ai/FocusStrip";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "News — TradingGurukul" }, { name: "description", content: "Crypto and macro market headlines" }];
@@ -106,6 +110,13 @@ export default function NewsPage() {
   const [q, setQ] = useState("");
 
   const [articles, setArticles] = useState<NewsArticle[]>([]);
+  // The headline picked for the assistant: let go when it leaves the list or the page closes.
+  const focus = useAiFocus();
+  const picked = focus?.kind === "article" ? focus.id : null;
+  useEffect(() => () => setAiFocus(null), []);
+  useEffect(() => {
+    if (picked && status === "ready" && !articles.some((a) => a.id === picked)) setAiFocus(null);
+  });
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -276,7 +287,14 @@ export default function NewsPage() {
         ) : (
           <ul className="reveal-fade divide-y divide-fg/[0.06]">
             {articles.map((article) => (
-              <ArticleRow key={article.id} article={article} markets={markets} onOpenChart={openOnChart} />
+              <ArticleRow
+                key={article.id}
+                article={article}
+                markets={markets}
+                onOpenChart={openOnChart}
+                selected={picked === article.id}
+                onSelect={() => setAiFocus(picked === article.id ? null : articleFocus(article))}
+              />
             ))}
           </ul>
         )}
@@ -299,15 +317,20 @@ function ArticleRow({
   article,
   markets,
   onOpenChart,
+  selected,
+  onSelect,
 }: {
   article: NewsArticle;
   markets: ListedMarket[];
   onOpenChart: (target: ChartTarget) => void;
+  selected: boolean;
+  onSelect: () => void;
 }) {
   const impacts = articleImpacts(article).slice(0, 8);
   const published = new Date(article.publishedAt);
   return (
-    <li className="group flex gap-5 px-5 py-4 transition-colors hover:bg-fg/[0.02]">
+    <li>
+    <div className={`group flex gap-5 px-5 py-4 transition-colors ${selected ? "bg-ex-accent/10 shadow-[inset_3px_0_0_var(--color-ex-accent)]" : "hover:bg-fg/[0.02]"}`}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-micro text-ex-muted">
           <span className="font-medium text-ex-text/85">{article.publisher.name}</span>
@@ -320,15 +343,16 @@ function ArticleRow({
           )}
         </div>
         <h3 className="mt-1 text-control font-semibold text-ex-text">
-          <a
-            href={article.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-sm decoration-fg/30 underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+          <button
+            type="button"
+            aria-pressed={selected}
+            aria-expanded={selected}
+            onClick={onSelect}
+            title={selected ? "Selected. Click again to clear." : "Ask AI about this headline or open the article"}
+            className="rounded-sm text-left decoration-fg/30 underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
           >
             {article.title}
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
+          </button>
         </h3>
         {article.summary && <p className="mt-1 line-clamp-2 text-body text-ex-muted">{article.summary}</p>}
         {impacts.length > 0 && (
@@ -371,6 +395,8 @@ function ArticleRow({
           className="mt-1 size-[76px] shrink-0 rounded-xl border border-fg/[0.06] bg-ex-panel-2 object-cover transition-transform duration-500 ease-[var(--ease-out)] group-hover:scale-[1.04] max-sm:hidden"
         />
       )}
+    </div>
+    {selected && <FocusStrip note="The News assistant now knows this is the article you mean." href={article.url} className="px-5" />}
     </li>
   );
 }

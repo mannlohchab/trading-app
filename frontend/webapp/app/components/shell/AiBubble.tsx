@@ -11,7 +11,7 @@ import { PAGE_LABEL, useAiChat } from "../../lib/ai-chat";
 import { usePresence } from "../../lib/motion";
 import { onOpenChartChat, setChartChatVisible } from "../../lib/tracking";
 import { useTradingStore } from "../../lib/trading-store";
-import { focusIdeas, focusLabel, OPEN_AI_EVENT, useCalendarFocus } from "../../lib/calendar/focus";
+import { focusIdeas, focusLabel, focusName, OPEN_AI_EVENT, useAiFocus } from "../../lib/ai-focus";
 import { useVoice } from "../../lib/voice";
 import { ChatHistory, ChatLog, Composer } from "../ai/chat-parts";
 import { CustomizeAiButton } from "../ai/CustomizeAi";
@@ -152,9 +152,9 @@ export function AiBubble() {
   const { page, busy } = useAiChat();
   const { symbol } = useTradingStore();
   const [open, setOpen] = useState(false);
-  // The Calendar's selected event: the chat's context, and the questions it offers.
-  const focus = useCalendarFocus();
-  const calendarFocus = page === "calendar" ? focus : null;
+  // What the user picked on the Calendar or News page: the chat's context, and the questions it offers.
+  const picked = useAiFocus();
+  const pageFocus = page === "calendar" || page === "news" ? picked : null;
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener(OPEN_AI_EVENT, onOpen);
@@ -175,8 +175,8 @@ export function AiBubble() {
   if (pathname.startsWith("/home") || pathname.startsWith("/chart") || pathname.startsWith("/backtest")) return null;
 
   const ideas =
-    calendarFocus
-      ? focusIdeas(calendarFocus)
+    pageFocus
+      ? focusIdeas(pageFocus)
       : page === "community"
       ? [`What would a solid trade idea on ${symbol} look like?`, "How do I judge a trade idea someone posted?"]
       : (PAGE_IDEAS[page] ?? ["Explain how a pip is calculated", `Show me ${symbol} on the chart`]);
@@ -187,10 +187,10 @@ export function AiBubble() {
         <BubbleChat
           className="fixed bottom-24 right-5 z-(--z-drawer) h-[min(600px,calc(100dvh-8rem))] w-[min(400px,calc(100vw-2.5rem))]"
           closing={panel.closing}
-          contextLabel={calendarFocus ? focusLabel(calendarFocus) : symbol}
+          contextLabel={pageFocus ? focusLabel(pageFocus) : symbol}
           intro={
-            calendarFocus
-              ? `A fresh Calendar chat about ${calendarFocus.kind === "economic" ? `${calendarFocus.currency} ${calendarFocus.event}` : `${calendarFocus.symbol}'s earnings`}, the item you selected. Ask anything about it.`
+            pageFocus
+              ? `A fresh ${PAGE_LABEL[page]} chat about ${focusName(pageFocus)}. Ask anything about it.`
               : `A fresh ${PAGE_LABEL[page]} chat. Ask anything about this page, or tell me what to do on the chart.`
           }
           ideas={ideas}

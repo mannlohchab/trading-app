@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Page, Segmented } from "../components/shell/Page";
 import type { Route } from "./+types/calendar";
 import { humanizeApiError } from "../lib/auth";
-import { earningsFocus, economicFocus, openAiBubble, setCalendarFocus, useCalendarFocus } from "../lib/calendar/focus";
+import { articleFocus, earningsFocus, economicFocus, setAiFocus, useAiFocus, type AiFocus } from "../lib/ai-focus";
+import { FocusStrip } from "../components/ai/FocusStrip";
 import { addDays, dayNews, istDay, istTime, listEarnings, listEvents, weekStart, type DayNews, type EarningsItem, type EconomicEvent, type Impact, type Market } from "../lib/calendar/api";
 
 export function meta({}: Route.MetaArgs) {
@@ -42,6 +43,11 @@ function DayNewsSection({ date }: { date: string }) {
     };
   }, [date]);
   const list = news?.groups[market] ?? [];
+  // A headline picked here goes to the Calendar assistant; it is let go when it leaves the list.
+  const focus = useAiFocus();
+  useEffect(() => {
+    if (focus?.kind === "article" && news && !list.some((a) => a.id === focus.id)) setAiFocus(null);
+  });
   return (
     <section className="mt-8" aria-label="News on this day">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -60,8 +66,17 @@ function DayNewsSection({ date }: { date: string }) {
       {news && !error && (
         <div className="mt-2 overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
           {!list.length && <p className="p-6 text-center text-body text-ex-muted">No {MARKETS.find((m) => m.id === market)?.label.toLowerCase()} news was published on this day.</p>}
-          {list.map((a) => (
-            <a key={a.id} href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" className="flex items-start gap-3 border-t border-ex-border px-4 py-3 first:border-t-0 hover:bg-ex-panel-2/60">
+          {list.map((a) => {
+            const on = focus?.kind === "article" && focus.id === a.id;
+            return (
+            <div key={a.id} className="border-t border-ex-border first:border-t-0">
+            <button
+              type="button"
+              aria-pressed={on}
+              title={on ? "Selected. Click again to clear." : "Ask AI about this headline or open the article"}
+              onClick={() => setAiFocus(on ? null : articleFocus(a))}
+              className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${on ? "bg-ex-accent/10 shadow-[inset_3px_0_0_var(--color-ex-accent)]" : "hover:bg-ex-panel-2/60"}`}
+            >
               <span className="w-12 shrink-0 pt-0.5 text-body tabular-nums text-ex-muted">{istTime(a.publishedAt)}</span>
               <span className="min-w-0 flex-1">
                 <span className="block text-body font-medium text-ex-text">
@@ -76,24 +91,15 @@ function DayNewsSection({ date }: { date: string }) {
                   ))}
                 </span>
               </span>
-            </a>
-          ))}
+            </button>
+            {on && <FocusStrip note="The Calendar assistant now knows this is the article you mean." href={safeUrl(a.url)} />}
+            </div>
+            );
+          })}
           {news.counts[market] > list.length && <p className="border-t border-ex-border px-4 py-2 text-label text-ex-muted">Showing the latest {list.length} of {news.counts[market]}.</p>}
         </div>
       )}
     </section>
-  );
-}
-
-/** Under the selected row: the assistant has it, and a way to ask about it. */
-function AskStrip({ what }: { what: "event" | "report" }) {
-  return (
-    <div className="flex items-center gap-3 bg-ex-accent/10 px-4 pb-2.5 pl-[19px] text-label text-ex-muted shadow-[inset_3px_0_0_var(--color-ex-accent)]">
-      <span className="min-w-0 flex-1">The Calendar assistant now knows this is the {what} you mean.</span>
-      <button type="button" onClick={openAiBubble} className="shrink-0 rounded-full bg-ex-accent px-3 py-1 text-label font-medium text-white hover:bg-ex-accent-hover">
-        Ask AI about it
-      </button>
-    </div>
   );
 }
 
@@ -151,18 +157,19 @@ export default function CalendarPage() {
 
   // The row the user clicked goes to the Calendar assistant as context. It is let go when it is no
   // longer on screen (another day, tab or filter) and when the page closes.
-  const focus = useCalendarFocus();
-  useEffect(() => () => setCalendarFocus(null), []);
+  const focus = useAiFocus();
+  useEffect(() => () => setAiFocus(null), []);
   useEffect(() => {
-    if (!focus) return;
+    // Headlines are looked after by the day's news section.
+    if (!focus || focus.kind === "article") return;
     const shown =
       focus.kind === "economic"
         ? tab === "economic" && dayEvents.some((e) => e.id === focus.id)
         : tab === "earnings" && dayEarnings.some((e) => `${e.symbol}-${e.reportDate}` === focus.id);
     // Wait for the lists to load before deciding.
-    if (!shown && (tab === "economic" ? events : earnings)) setCalendarFocus(null);
+    if (!shown && (tab === "economic" ? events : earnings)) setAiFocus(null);
   });
-  const pick = (next: ReturnType<typeof economicFocus>) => setCalendarFocus(focus?.kind === next.kind && focus.id === next.id ? null : next);
+  const pick = (next: AiFocus) => setAiFocus(focus?.kind === next.kind && focus.id === next.id ? null : next);
   const toggle = (i: Impact) =>
     setImpacts((prev) => {
       const next = new Set(prev);
@@ -299,7 +306,7 @@ export default function CalendarPage() {
                   ))}
                 </span>
               </button>
-              {on && <AskStrip what="event" />}
+              {on && <FocusStrip note="The Calendar assistant now knows this is the event you mean." />}
               </div>
               );
             })}
@@ -324,7 +331,7 @@ export default function CalendarPage() {
                     <span className="min-w-0 flex-1 truncate text-body text-ex-text">{e.name ?? ""}</span>
                     <span className="text-label tabular-nums text-ex-muted">{e.epsEstimate != null ? `EPS est. ${e.epsEstimate}${e.currency ? ` ${e.currency}` : ""}` : "No estimate"}</span>
                   </button>
-                  {on && <AskStrip what="report" />}
+                  {on && <FocusStrip note="The Calendar assistant now knows this is the report you mean." />}
                 </div>
               );
             })}

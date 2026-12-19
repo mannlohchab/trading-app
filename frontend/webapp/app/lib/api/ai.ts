@@ -311,6 +311,8 @@ export type TurnContext = {
   calendarItem?:
     | { kind: "economic"; event: string; currency: string; impact?: "low" | "medium" | "high" | "holiday"; time: string; allDay: boolean; actual?: string; forecast?: string; previous?: string }
     | { kind: "earnings"; symbol: string; name?: string; reportDate: string; fiscalEnd?: string; epsEstimate?: number; currency?: string };
+  /** The news headline the user picked (News page or the Calendar's day news): "this article" means it. */
+  article?: { title: string; summary?: string; publisher: string; publishedAt: string; assets?: string[]; url?: string };
   /** The chart on screen (Chart page): timeframe, style, indicators with periods, drawing counts. */
   timeframe?: string;
   chart?: { style?: string; indicators?: string[]; drawings?: number; aiDrawings?: number };

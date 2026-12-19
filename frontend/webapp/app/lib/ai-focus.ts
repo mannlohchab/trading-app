@@ -1,10 +1,12 @@
-// The calendar item the user clicked: an economic release or an earnings report. The Calendar page
-// sets it, the Calendar chat sends it with each message (so "this event" means it), and the AI
-// bubble shows it as the chat's context and offers questions about it.
+// What the user picked on the page for the assistant: an economic release or an earnings report on
+// the Calendar, or a news headline (Calendar or News page). The page sets it, that page's chat sends
+// it with each message (so "this event" or "this article" means it), and the AI bubble shows it as
+// the chat's context and offers questions about it. One thing at a time: picking another replaces it.
 import { useSyncExternalStore } from "react";
-import type { EarningsItem, EconomicEvent } from "./api";
+import type { NewsArticle } from "./api/news";
+import type { EarningsItem, EconomicEvent } from "./calendar/api";
 
-export type CalendarFocus =
+export type AiFocus =
   | {
       kind: "economic";
       /** The row's id on the page; not sent to the assistant. */
@@ -27,20 +29,30 @@ export type CalendarFocus =
       fiscalEnd: string | null;
       epsEstimate: number | null;
       currency: string | null;
+    }
+  | {
+      kind: "article";
+      id: string;
+      title: string;
+      summary: string | null;
+      url: string;
+      publisher: string;
+      publishedAt: string;
+      assets: string[];
     };
 
-let focus: CalendarFocus | null = null;
+let focus: AiFocus | null = null;
 const listeners = new Set<() => void>();
 
-export function setCalendarFocus(next: CalendarFocus | null) {
+export function setAiFocus(next: AiFocus | null) {
   if (next === focus || (next && focus && next.kind === focus.kind && next.id === focus.id)) return;
   focus = next;
   for (const l of listeners) l();
 }
 
-export const calendarFocus = () => focus;
+export const aiFocus = () => focus;
 
-export function useCalendarFocus(): CalendarFocus | null {
+export function useAiFocus(): AiFocus | null {
   return useSyncExternalStore(
     (onChange) => {
       listeners.add(onChange);
@@ -51,7 +63,7 @@ export function useCalendarFocus(): CalendarFocus | null {
   );
 }
 
-export const economicFocus = (e: EconomicEvent): CalendarFocus => ({
+export const economicFocus = (e: EconomicEvent): AiFocus => ({
   kind: "economic",
   id: e.id,
   event: e.event,
@@ -64,7 +76,7 @@ export const economicFocus = (e: EconomicEvent): CalendarFocus => ({
   previous: e.previous,
 });
 
-export const earningsFocus = (e: EarningsItem): CalendarFocus => ({
+export const earningsFocus = (e: EarningsItem): AiFocus => ({
   kind: "earnings",
   id: `${e.symbol}-${e.reportDate}`,
   symbol: e.symbol,
@@ -75,8 +87,25 @@ export const earningsFocus = (e: EarningsItem): CalendarFocus => ({
   currency: e.currency,
 });
 
+/** A headline from the News page or the Calendar's day news (both carry these fields). */
+export const articleFocus = (a: Pick<NewsArticle, "id" | "title" | "summary" | "url" | "publisher" | "publishedAt" | "assets">): AiFocus => ({
+  kind: "article",
+  id: a.id,
+  title: a.title,
+  summary: a.summary,
+  url: a.url,
+  publisher: a.publisher.name,
+  publishedAt: a.publishedAt,
+  assets: a.assets,
+});
+
 /** Short label for the chat's context chip. */
-export const focusLabel = (f: CalendarFocus) => (f.kind === "economic" ? `${f.currency} · ${f.event}` : `${f.symbol} earnings`);
+export const focusLabel = (f: AiFocus) =>
+  f.kind === "economic" ? `${f.currency} · ${f.event}` : f.kind === "earnings" ? `${f.symbol} earnings` : clip(f.title, 48);
+
+/** How the chat's intro names it. */
+export const focusName = (f: AiFocus) =>
+  f.kind === "economic" ? `${f.currency} ${f.event}, the event you selected` : f.kind === "earnings" ? `${f.symbol}'s earnings, the report you selected` : `the headline you selected: ${clip(f.title, 90)}`;
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const clean = (s: string | null | undefined, max: number) => {
@@ -85,8 +114,25 @@ const clean = (s: string | null | undefined, max: number) => {
   return v ? clip(v, max) : undefined;
 };
 
-/** What the Calendar chat sends: the item without the page's row id, bounded as the server checks it. */
-export function focusContext(f: CalendarFocus) {
+/** What the page's chat sends: the item without the page's row id, bounded as the server checks it. */
+export function focusContext(f: AiFocus) {
+  if (f.kind === "article") {
+    const assets = f.assets.filter((a) => /^[A-Z0-9]{2,12}$/.test(a)).slice(0, 12);
+    return {
+      article: {
+        title: clean(f.title, 300) ?? "Untitled",
+        ...(clean(f.summary, 600) ? { summary: clean(f.summary, 600) } : {}),
+        publisher: clean(f.publisher, 80) ?? "Unknown",
+        publishedAt: f.publishedAt,
+        ...(assets.length ? { assets } : {}),
+        ...(/^https?:\/\/[^\s"`<>]{1,1990}$/.test(f.url) ? { url: f.url } : {}),
+      },
+    };
+  }
+  return { calendarItem: calendarContext(f) };
+}
+
+function calendarContext(f: Exclude<AiFocus, { kind: "article" }>) {
   if (f.kind === "economic") {
     return {
       kind: "economic" as const,
@@ -112,7 +158,11 @@ export function focusContext(f: CalendarFocus) {
 }
 
 /** Questions the bubble offers about the selected item. */
-export function focusIdeas(f: CalendarFocus): string[] {
+export function focusIdeas(f: AiFocus): string[] {
+  if (f.kind === "article") {
+    const market = f.assets[0];
+    return [market ? `What does this news mean for ${market}?` : "What does this news mean for the markets?", "Summarize it and tell me what to watch next"];
+  }
   if (f.kind === "economic") {
     if (f.impact === "holiday") return [`How does the ${f.currency} holiday affect liquidity and spreads?`, "Which pairs should I be careful with that day?"];
     return f.actual

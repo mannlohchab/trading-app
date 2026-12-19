@@ -44,7 +44,7 @@ const pageSize = (raw: string | undefined) => {
 const createBody = z.strictObject({ title: z.string().max(200).optional(), page: z.enum(APP_PAGES).optional() });
 const updateBody = z.strictObject({ title: z.string().min(1).max(200).optional(), status: z.enum(['ACTIVE', 'ARCHIVED']).optional() })
   .refine(v => Object.keys(v).length > 0, 'Provide title or status.');
-/** Text from the calendar feed: one line, no quotes or backticks, so it stays data in the prompt. "<" and ">" stay: figures such as "<1.50%" use them. */
+/** Text from the calendar and news feeds: one line, no quotes or backticks, so it stays data in the prompt. "<" and ">" stay: figures such as "<1.50%" use them. */
 const CALENDAR_TEXT = /^[^\u0000-\u001f\u007f"`]+$/;
 /** Where the user is in the app. Unknown screens are dropped rather than rejected, so older servers and newer apps stay compatible. */
 const turnContext = z.strictObject({
@@ -107,6 +107,15 @@ const turnContext = z.strictObject({
       currency: z.string().regex(/^[A-Z]{3}$/).optional(),
     }),
   ]).optional().catch(undefined),
+  /** The news headline the user picked (News page, or the Calendar's news for the day). */
+  article: z.strictObject({
+    title: z.string().trim().min(1).max(300).regex(CALENDAR_TEXT),
+    summary: z.string().trim().min(1).max(600).regex(CALENDAR_TEXT).optional(),
+    publisher: z.string().trim().min(1).max(80).regex(CALENDAR_TEXT),
+    publishedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/),
+    assets: z.array(z.string().regex(/^[A-Z0-9]{2,12}$/)).max(12).optional(),
+    url: z.string().max(2000).regex(/^https?:\/\/[^\s"`<>]+$/).optional(),
+  }).optional().catch(undefined),
   /** The replay of the backtest on screen: the moment it has reached and the account at that moment. */
   backtestReplay: z.strictObject({
     at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/),
