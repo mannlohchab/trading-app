@@ -363,7 +363,7 @@ export function ChatMessageView({
   return (
     <div className="msg-in-ai group/msg flex gap-3">
       <span className="msg-orb mt-0.5 shrink-0">
-        <AiAvatar className="size-6" />
+        <AiAvatar className="size-[1.95rem]" />
       </span>
       <div className="min-w-0 flex-1 space-y-2.5 break-words text-ex-text [overflow-wrap:anywhere]">
         {!hasMarkdownBlock && m.content && <Markdown text={m.content} />}

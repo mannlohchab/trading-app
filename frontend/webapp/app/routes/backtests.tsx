@@ -58,7 +58,7 @@ export default function BacktestsPage() {
       subtitle="Set up a session, replay the market bar by bar, then review how you traded."
       width="max-w-6xl"
       actions={
-        <Link to="/backtests/new" className="flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
+        <Link to="/backtests/new" className="press relative flex h-10 items-center rounded-full px-4 text-body font-medium text-ex-text lg lg--strong lg-hover lg-rim">
             New session
           </Link>
       }
@@ -104,7 +104,7 @@ export default function BacktestsPage() {
           <div className="rounded-lg border border-dashed border-ex-border-strong p-8 text-center">
             <p className="text-control text-ex-text">No backtesting sessions yet.</p>
             <p className="mt-1 text-body text-ex-muted">Choose symbols, a date range and a balance, then replay the market bar by bar.</p>
-            <Link to="/backtests/new" className="mt-4 inline-flex h-10 items-center rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover">
+            <Link to="/backtests/new" className="press relative mt-4 inline-flex h-10 items-center rounded-full px-4 text-body font-medium text-ex-text lg lg--strong lg-hover lg-rim">
               New session
             </Link>
           </div>
