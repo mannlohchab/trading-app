@@ -22,7 +22,7 @@ const chip = (on: boolean) =>
   `h-8 rounded-full border px-3 text-body ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
 const glassOn = (on: boolean) =>
   on
-    ? "lg lg-rim relative border-transparent text-ex-text"
+    ? "cal-glass lg-rim relative text-ex-text"
     : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2";
 
 const MARKETS: { id: Market; label: string }[] = [
@@ -250,7 +250,7 @@ export default function CalendarPage() {
         {tab === "economic" ? (
           <>
             {IMPACTS.map((i) => (
-              <button key={i.id} type="button" aria-pressed={impacts.has(i.id)} onClick={() => toggle(i.id)} className={`h-8 rounded-full border px-3 text-body ${glassOn(impacts.has(i.id))} flex items-center gap-1.5`}>
+              <button key={i.id} type="button" aria-pressed={impacts.has(i.id)} onClick={() => toggle(i.id)} className={`h-8 rounded-full border px-3 text-body ${impacts.has(i.id) ? glassOn(true) : "cal-glass-off"} flex items-center gap-1.5`}>
                 <span className={`size-2 rounded-full ${i.dot}`} />
                 {i.label}
               </button>

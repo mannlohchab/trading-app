@@ -1,11 +1,11 @@
-// The first page after sign-in: a calm, chat-first home under the northern lights. The assistant
+// The first page after sign-in: a calm, chat-first home over flowing threads. The assistant
 // answers from 68 forex books, live prices and the web, and drives the app: ask for a chart with
 // indicators or marked levels and it opens the chart and applies them (with undo).
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { Route } from "./+types/ai-home";
 import { ChatHistory, ChatLog, Composer } from "../components/ai/chat-parts";
 import { CustomizeAiDialog, SlidersIcon } from "../components/ai/CustomizeAi";
-import { Aurora } from "../components/ui/Aurora";
+import { HomeThreads } from "../components/bg/HomeThreads";
 import { useAiChat } from "../lib/ai-chat";
 import { displayName, useAuth } from "../lib/auth";
 import { usePresence } from "../lib/motion";
@@ -88,7 +88,7 @@ export default function AiHome() {
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
-      <Aurora intensity={started ? "soft" : "strong"} />
+      <HomeThreads soft={started} />
 
       <div className="relative z-10 flex h-12 shrink-0 items-center justify-end gap-1 px-4">
         <button

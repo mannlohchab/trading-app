@@ -36,6 +36,8 @@ export function AppBackground() {
   // A journal page (/journals/:id) keeps the list's field.
   const page = PAGES[path] ?? PAGES[`/${path.split("/")[1]}`] ?? FALLBACK;
   const colors = useMemo<FieldColors>(() => (theme === "light" ? LIGHT_COLORS : readLandingTheme()), [theme]);
+  // /home draws its own Threads background instead of the particle field.
+  if (path === "/home") return null;
 
   return (
     <>
