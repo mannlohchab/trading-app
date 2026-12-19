@@ -15,3 +15,4 @@ export * from './system';
 export * from './terminal';
 export * from './replay';
 export * from './calendar';
+export * from './journal';

@@ -17,6 +17,7 @@ const PAGES: Record<string, { scene: FieldScene; dim: number }> = {
   "/portfolio": { scene: "candles", dim: 0.36 },
   "/news": { scene: "deep", dim: 0.5 },
   "/calendar": { scene: "deep", dim: 0.45 },
+  "/journals": { scene: "deep", dim: 0.3 },
   "/community": { scene: "vortex", dim: 0.5 },
 };
 const FALLBACK = { scene: "deep" as FieldScene, dim: 0.45 };
@@ -31,7 +32,9 @@ function useResolvedTheme() {
 export function AppBackground() {
   const { pathname } = useLocation();
   const theme = useResolvedTheme();
-  const page = PAGES[pathname.replace(/\/+$/, "")] ?? FALLBACK;
+  const path = pathname.replace(/\/+$/, "");
+  // A journal page (/journals/:id) keeps the list's field.
+  const page = PAGES[path] ?? PAGES[`/${path.split("/")[1]}`] ?? FALLBACK;
   const colors = useMemo<FieldColors>(() => (theme === "light" ? LIGHT_COLORS : readLandingTheme()), [theme]);
 
   return (

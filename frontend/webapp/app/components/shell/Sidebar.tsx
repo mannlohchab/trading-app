@@ -75,11 +75,22 @@ export const NAV: { to: string; label: string; icon: ReactNode; hint: string }[]
   {
     to: "/portfolio",
     label: "Portfolio",
-    hint: "Positions, orders and journal",
+    hint: "Positions, orders and fills",
     icon: icon(
       <>
         <rect x="3" y="7" width="18" height="13" rx="2.5" />
         <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12h18" />
+      </>,
+    ),
+  },
+  {
+    to: "/journals",
+    label: "Journal",
+    hint: "Your trades with screenshots and lessons",
+    icon: icon(
+      <>
+        <path d="M6 3.5h11.5a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H6a1.5 1.5 0 0 1-1.5-1.5v-14A1.5 1.5 0 0 1 6 3.5Z" />
+        <path d="M8.5 3.5v17M11.5 8h4M11.5 11.5h4" />
       </>,
     ),
   },

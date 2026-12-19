@@ -17,6 +17,7 @@ import { createReplayModule } from '../../src/modules/replay';
 import { createNewsModule, type NewsSource } from '../../src/modules/news';
 import { createPaperTradingModule } from '../../src/modules/paper-trading';
 import { createPortfolioModule, marketPriceSource } from '../../src/modules/portfolio';
+import { createJournalModule } from '../../src/modules/journal';
 import { createProfilesModule } from '../../src/modules/profiles';
 import { createStrategiesModule } from '../../src/modules/strategies';
 import { FakeChatModel, FAKE_MODELS } from './fake-ai';
@@ -118,11 +119,12 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   });
   const terminal = createTerminalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub }, account: betterAuthAccount(identity.auth), clock });
   const replay = createReplayModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, events: calendar.events });
-  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay });
+  const journal = createJournalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
+  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay });
   const app = Object.assign(nativeApp, {
     request: (path: string, init?: RequestInit) => nativeApp.handle(new Request(new URL(path, TEST_ORIGIN).href, init)),
   });
-  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay, history, model, provider, feed, sms, clock, ...database };
+  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, history, model, provider, feed, sms, clock, ...database };
 }
 
 let clientCount = 0;

@@ -7,6 +7,7 @@ import type { BacktestingModule } from './modules/backtesting';
 import type { CommunityModule } from './modules/community';
 import type { CalendarModule } from './modules/calendar';
 import type { IdentityModule } from './modules/identity';
+import type { JournalModule } from './modules/journal';
 import type { MarketModule } from './modules/market';
 import type { TerminalModule } from './modules/terminal';
 import type { NewsModule } from './modules/news';
@@ -30,6 +31,7 @@ export type AppDeps = {
   news: NewsModule;
   community: CommunityModule;
   portfolio: PortfolioModule;
+  journal: JournalModule;
   calendar: CalendarModule;
   /** API for the vendored terminal. */
   terminal: TerminalModule;
@@ -56,7 +58,7 @@ const securityHeaders = {
 };
 
 /** Native Elysia routes, compiled once and served through Bun's router in production. */
-export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay, metrics, authProviders }: AppDeps) {
+export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, metrics, authProviders }: AppDeps) {
   const app = new Elysia({
     name: 'trading-api',
     websocket: { maxPayloadLength: WS_LIMITS.maxMessageBytes, backpressureLimit: WS_LIMITS.maxBufferedBytes, closeOnBackpressureLimit: true },
@@ -103,6 +105,7 @@ export function createApp({ clientOrigin, pingDatabase, identity, profiles, mark
     .use(news.routes)
     .use(community.routes)
     .use(portfolio.routes)
+    .use(journal.routes)
     .use(calendar.routes)
     // Before the terminal's routes.all('/*') 501 catch-all: the router ranks the static
     // /api/v1/terminal/replay/... paths above the wildcard, and this order keeps it explicit.

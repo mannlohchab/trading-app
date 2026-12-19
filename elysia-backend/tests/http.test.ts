@@ -39,6 +39,7 @@ function fixture(clientOrigin: AppDeps['clientOrigin'] = [origin], metrics?: App
     news: empty(),
     community: empty(),
     portfolio: empty(),
+    journal: empty(),
     terminal: empty(),
     replay: empty(),
     calendar: { routes: new Elysia()

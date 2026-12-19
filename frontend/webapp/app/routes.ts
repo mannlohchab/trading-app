@@ -24,6 +24,9 @@ export default [
     route("portfolio", "routes/portfolio.tsx"),
     route("news", "routes/news.tsx"),
     route("calendar", "routes/calendar.tsx"),
+    // Notion-style trading journals.
+    route("journals", "routes/journals.tsx"),
+    route("journals/:id", "routes/journal.tsx"),
     // Community (routes/community*.tsx) waits for the community service; see the community-service branch.
   ]),
 ] satisfies RouteConfig;

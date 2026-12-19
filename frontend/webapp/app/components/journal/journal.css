@@ -1,0 +1,123 @@
+/* Journal page: Notion's tag colours and the cover gradients. */
+
+.jr {
+  --tag-default-bg: rgb(255 255 255 / 0.094);
+  --tag-default-fg: rgb(255 255 255 / 0.81);
+  --tag-gray-bg: rgb(90 90 90 / 0.55);
+  --tag-gray-fg: rgb(255 255 255 / 0.81);
+  --tag-brown-bg: #603b2c;
+  --tag-brown-fg: #f1dfd6;
+  --tag-orange-bg: #854c1d;
+  --tag-orange-fg: #fbe3cf;
+  --tag-yellow-bg: #89632a;
+  --tag-yellow-fg: #fcefd2;
+  --tag-green-bg: #2b593f;
+  --tag-green-fg: #d6f0df;
+  --tag-blue-bg: #28456c;
+  --tag-blue-fg: #d7e6f7;
+  --tag-purple-bg: #492f64;
+  --tag-purple-fg: #ece0f7;
+  --tag-pink-bg: #69314c;
+  --tag-pink-fg: #f8dcea;
+  --tag-red-bg: #6e3630;
+  --tag-red-fg: #fde0dc;
+  --jr-line: rgb(255 255 255 / 0.075);
+  --jr-row-hover: rgb(255 255 255 / 0.028);
+}
+
+:root[data-theme="light"] .jr {
+  --tag-default-bg: rgb(227 226 224 / 0.5);
+  --tag-default-fg: #32302c;
+  --tag-gray-bg: #e3e2e0;
+  --tag-gray-fg: #32302c;
+  --tag-brown-bg: #eee0da;
+  --tag-brown-fg: #442a1e;
+  --tag-orange-bg: #fadec9;
+  --tag-orange-fg: #49290e;
+  --tag-yellow-bg: #fdecc8;
+  --tag-yellow-fg: #402c1b;
+  --tag-green-bg: #dbeddb;
+  --tag-green-fg: #1c3829;
+  --tag-blue-bg: #d3e5ef;
+  --tag-blue-fg: #183347;
+  --tag-purple-bg: #e8deee;
+  --tag-purple-fg: #412454;
+  --tag-pink-bg: #f5e0e9;
+  --tag-pink-fg: #4c2337;
+  --tag-red-bg: #ffe2dd;
+  --tag-red-fg: #5d1715;
+  --jr-line: rgb(55 53 47 / 0.09);
+  --jr-row-hover: rgb(55 53 47 / 0.025);
+}
+
+.jr-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 120%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jr-tag[data-color="default"] { background: var(--tag-default-bg); color: var(--tag-default-fg); }
+.jr-tag[data-color="gray"] { background: var(--tag-gray-bg); color: var(--tag-gray-fg); }
+.jr-tag[data-color="brown"] { background: var(--tag-brown-bg); color: var(--tag-brown-fg); }
+.jr-tag[data-color="orange"] { background: var(--tag-orange-bg); color: var(--tag-orange-fg); }
+.jr-tag[data-color="yellow"] { background: var(--tag-yellow-bg); color: var(--tag-yellow-fg); }
+.jr-tag[data-color="green"] { background: var(--tag-green-bg); color: var(--tag-green-fg); }
+.jr-tag[data-color="blue"] { background: var(--tag-blue-bg); color: var(--tag-blue-fg); }
+.jr-tag[data-color="purple"] { background: var(--tag-purple-bg); color: var(--tag-purple-fg); }
+.jr-tag[data-color="pink"] { background: var(--tag-pink-bg); color: var(--tag-pink-fg); }
+.jr-tag[data-color="red"] { background: var(--tag-red-bg); color: var(--tag-red-fg); }
+
+.jr-swatch { display: inline-block; width: 18px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.25); }
+
+/* Table grid lines, as thin as Notion's. */
+.jr-table { border-top: 1px solid var(--jr-line); }
+.jr-row { border-bottom: 1px solid var(--jr-line); }
+.jr-row:hover .jr-cell { background: var(--jr-row-hover); }
+.jr-cell { border-right: 1px solid var(--jr-line); }
+.jr-cell:last-child { border-right: 0; }
+.jr-head .jr-cell { border-right: 1px solid var(--jr-line); }
+
+/* Covers. */
+.jr-cover[data-cover="gold"] {
+  background:
+    radial-gradient(120% 140% at 12% 10%, #f6d77a 0%, transparent 55%),
+    radial-gradient(90% 120% at 85% 90%, #8a6a2b 0%, transparent 60%),
+    linear-gradient(120deg, #3b2f17 0%, #a07c32 45%, #e9c46a 70%, #5b4520 100%);
+}
+.jr-cover[data-cover="sunset"] { background: linear-gradient(120deg, #2b1055 0%, #7b2869 35%, #d94f5c 65%, #f6a15b 100%); }
+.jr-cover[data-cover="ocean"] { background: linear-gradient(120deg, #0a1f3c 0%, #0f4c75 40%, #1b9aaa 75%, #7ad3c7 100%); }
+.jr-cover[data-cover="forest"] { background: linear-gradient(120deg, #0d1f17 0%, #1f4d36 45%, #3c8d5d 75%, #a3d9a5 100%); }
+.jr-cover[data-cover="dusk"] { background: linear-gradient(120deg, #141e30 0%, #243b55 50%, #5b5f97 80%, #b8a1d9 100%); }
+.jr-cover[data-cover="graphite"] { background: linear-gradient(120deg, #111113 0%, #2c2c30 50%, #4a4a52 100%); }
+.jr-cover[data-cover="aurora"] {
+  background:
+    radial-gradient(80% 140% at 20% 100%, rgb(48 209 88 / 0.55) 0%, transparent 60%),
+    radial-gradient(70% 120% at 70% 0%, rgb(41 151 255 / 0.6) 0%, transparent 60%),
+    radial-gradient(60% 120% at 100% 80%, rgb(191 90 242 / 0.5) 0%, transparent 60%),
+    #0b0b14;
+}
+/* Candlesticks on graphite. */
+.jr-cover[data-cover="candles"] {
+  background-color: #0e1116;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 240 100%27 width=%27240%27 height=%27100%27%3E%3Cline x1=%2710%27 y1=%2740%27 x2=%2710%27 y2=%2770%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%276%27 y=%2748%27 width=%278%27 height=%2714%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3Cline x1=%2730%27 y1=%2734%27 x2=%2730%27 y2=%2756%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%2726%27 y=%2740%27 width=%278%27 height=%2710%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3Cline x1=%2750%27 y1=%2736%27 x2=%2750%27 y2=%2760%27 stroke=%27%23f6465d%27 stroke-width=%271.2%27/%3E%3Crect x=%2746%27 y=%2742%27 width=%278%27 height=%2710%27 rx=%271%27 fill=%27%23f6465d%27/%3E%3Cline x1=%2770%27 y1=%2730%27 x2=%2770%27 y2=%2758%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%2766%27 y=%2736%27 width=%278%27 height=%2716%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3Cline x1=%2790%27 y1=%2720%27 x2=%2790%27 y2=%2744%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%2786%27 y=%2728%27 width=%278%27 height=%2710%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3Cline x1=%27110%27 y1=%2724%27 x2=%27110%27 y2=%2750%27 stroke=%27%23f6465d%27 stroke-width=%271.2%27/%3E%3Crect x=%27106%27 y=%2730%27 width=%278%27 height=%2714%27 rx=%271%27 fill=%27%23f6465d%27/%3E%3Cline x1=%27130%27 y1=%2734%27 x2=%27130%27 y2=%2752%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%27126%27 y=%2740%27 width=%278%27 height=%274%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3Cline x1=%27150%27 y1=%2718%27 x2=%27150%27 y2=%2746%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%27146%27 y=%2726%27 width=%278%27 height=%2714%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3Cline x1=%27170%27 y1=%2722%27 x2=%27170%27 y2=%2742%27 stroke=%27%23f6465d%27 stroke-width=%271.2%27/%3E%3Crect x=%27166%27 y=%2728%27 width=%278%27 height=%278%27 rx=%271%27 fill=%27%23f6465d%27/%3E%3Cline x1=%27190%27 y1=%2714%27 x2=%27190%27 y2=%2740%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%27186%27 y=%2722%27 width=%278%27 height=%2714%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3Cline x1=%27210%27 y1=%2716%27 x2=%27210%27 y2=%2738%27 stroke=%27%23f6465d%27 stroke-width=%271.2%27/%3E%3Crect x=%27206%27 y=%2724%27 width=%278%27 height=%276%27 rx=%271%27 fill=%27%23f6465d%27/%3E%3Cline x1=%27230%27 y1=%2710%27 x2=%27230%27 y2=%2734%27 stroke=%27%232ebd85%27 stroke-width=%271.2%27/%3E%3Crect x=%27226%27 y=%2718%27 width=%278%27 height=%2712%27 rx=%271%27 fill=%27%232ebd85%27/%3E%3C/svg%3E"),
+    linear-gradient(180deg, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+  background-size: auto 78%, 100% 25%;
+  background-position: 0 50%, 0 0;
+  background-repeat: repeat-x, repeat;
+}
+
+/* A row lights up as a whole, gutter included. */
+.jr-line:hover .jr-cell { background: var(--jr-row-hover); }
+
+/* Page text sits in a centred column; the table starts there and runs to the right edge, scrolling
+   sideways when it is wider, as Notion's do. */
+.jr-content { max-width: 1180px; margin-inline: auto; padding-inline: max(16px, 4vw); }
+.jr-bleed { padding-left: calc(max(0px, (100% - 1180px) / 2) + max(16px, 4vw)); padding-right: max(16px, 2vw); }

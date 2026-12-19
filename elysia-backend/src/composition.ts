@@ -19,6 +19,7 @@ import { createReplayModule } from './modules/replay';
 import { createNewsModule, newsSourcesFromConfig } from './modules/news';
 import { createPaperTradingModule } from './modules/paper-trading';
 import { createPortfolioModule, marketPriceSource } from './modules/portfolio';
+import { createJournalModule } from './modules/journal';
 import { createProfilesModule } from './modules/profiles';
 import { createStrategiesModule } from './modules/strategies';
 import { JobRunner } from './modules/system/jobs';
@@ -70,6 +71,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     instruments: { isActive: (exchange, symbol) => market.service.isActiveInstrument(exchange, symbol) },
   });
   const portfolio = createPortfolioModule({ db, requireActiveUser: identity.requireActiveUser, prices: marketPriceSource(market.service) });
+  const journal = createJournalModule({ db, requireActiveUser: identity.requireActiveUser });
   const backtesting = createBacktestingModule({
     db,
     requireActiveUser: identity.requireActiveUser,
@@ -170,7 +172,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     account: betterAuthAccount(identity.auth),
   });
   const replay = createReplayModule({ db, requireActiveUser: identity.requireActiveUser, events: calendar.events });
-  return { identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, calendar, terminal, replay };
+  return { identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay };
 }
 
 /** Starts the job runner after proving the sandbox isolates. Returns a stop function. */

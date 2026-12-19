@@ -183,6 +183,13 @@
       "when": 1797615855416,
       "tag": "0025_ai_custom_instructions",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797618701455,
+      "tag": "0026_journals",
+      "breakpoints": true
     }
   ]
 }
