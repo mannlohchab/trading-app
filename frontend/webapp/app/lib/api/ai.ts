@@ -2,6 +2,7 @@
 // server-sent events (`user_message`, `status`, `tool_result`, `delta`, `block`,
 // `assistant_message`, then `done` or `error`). Block shapes mirror
 // elysia-backend/src/modules/ai/domain/blocks.ts; cards are built from tool results, not model text.
+import { shrinkImage } from "../image-shrink";
 import { apiFetch, ApiError, humanizeApiError } from "./client";
 
 export type TickerData = {
@@ -182,8 +183,11 @@ type StoredMessage = {
   id: string;
   role: "USER" | "ASSISTANT" | "SYSTEM";
   content: string;
-  metadata?: { blocks?: unknown };
+  metadata?: { blocks?: unknown; attachments?: AttachmentRef[] };
 };
+
+/** A file sent with a question (elysia-backend domain/attachments AttachmentRef). */
+export type AttachmentRef = { id: string; fileName: string; kind: "image" | "document"; contentType: string; pages?: number | null };
 
 export type ChatMessage = {
   id: string;
@@ -197,6 +201,8 @@ export type ChatMessage = {
   error?: string;
   /** What the assistant is doing while it streams. */
   activity?: string;
+  /** Files sent with a user's question. */
+  attachments?: AttachmentRef[];
 };
 
 export const fromStored = (m: StoredMessage): ChatMessage => ({
@@ -205,7 +211,38 @@ export const fromStored = (m: StoredMessage): ChatMessage => ({
   content: m.content,
   blocks: m.role === "ASSISTANT" ? asBlocks(m.metadata?.blocks) : [],
   final: true,
+  ...(m.role === "USER" && m.metadata?.attachments?.length ? { attachments: m.metadata.attachments } : {}),
 });
+
+/** Kinds of file the assistant takes (the server checks the bytes again). */
+export const ATTACHMENT_ACCEPT = "image/png,image/jpeg,image/webp,application/pdf,.pdf,text/plain,.txt,text/csv,.csv,.tsv,text/markdown,.md";
+export const ATTACHMENTS_PER_MESSAGE = 5;
+const PICTURE_MAX_SIDE = 2048;
+const DOCUMENT_MAX_BYTES = 10_000_000;
+
+/** A file's address; the session cookie lets <img> and links load it. */
+export const attachmentUrl = (id: string) => `/api/v1/ai/attachments/${encodeURIComponent(id)}`;
+
+const readAsDataUrl = (file: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("That file couldn't be read."));
+    reader.readAsDataURL(file);
+  });
+
+/**
+ * Stores a file for the assistant and returns it; send its id with the next message. Pictures are
+ * shrunk first (charts stay readable); PDFs and text files go as they are.
+ */
+export async function uploadAttachment(file: File, signal?: AbortSignal): Promise<AttachmentRef> {
+  const picture = /^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type);
+  if (!picture && file.size > DOCUMENT_MAX_BYTES) throw new Error("Files must be under 10 MB.");
+  const data = picture ? await shrinkImage(file, PICTURE_MAX_SIDE) : await readAsDataUrl(file);
+  // A shrunk picture is WebP or JPEG now: its name says so, so it opens right when downloaded.
+  const name = picture ? file.name.replace(/\.[a-z0-9]+$/i, "") + (data.startsWith("data:image/webp") ? ".webp" : ".jpg") : file.name;
+  return apiFetch<AttachmentRef>("/api/v1/ai/attachments", { method: "POST", body: { name, data }, signal });
+}
 
 /** One page's chats, newest first (the AI home's also include chats from before pages had their own). */
 export async function listConversations(page: AppPage): Promise<Conversation[]> {
@@ -314,7 +351,14 @@ export type Rework = "shorter" | "detailed" | "simpler";
  * How a turn relates to the chat so far. `replaceFrom`: one of the user's questions; the turn answers
  * again from there and, once its reply is saved, that question and everything after it are gone.
  */
-export type TurnOptions = { replaceFrom?: string; rework?: Rework; /** A picture of the chart on screen (data: URL). */ chartImage?: string };
+export type TurnOptions = {
+  replaceFrom?: string;
+  rework?: Rework;
+  /** A picture of the chart on screen (data: URL). */
+  chartImage?: string;
+  /** Ids of files uploaded with uploadAttachment. */
+  attachments?: string[];
+};
 
 export async function streamMessage(
   conversationId: string,

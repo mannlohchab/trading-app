@@ -1,7 +1,7 @@
 // Journal use cases: Notion-style trading journals (a page with a table whose columns the user
 // defines), their rows, and the pictures in them.
 import {
-  checkColumns, checkCover, checkValues, cleanView, decodeImage, imagesIn, JOURNAL_LIMITS, migrateValues,
+  cellText, checkColumns, checkCover, checkValues, cleanView, decodeImage, imagesIn, JOURNAL_LIMITS, migrateValues,
   TEMPLATES, type Column, type Cover, type TemplateId, type Values, type View,
 } from '../domain/journal';
 import type { Entry, Journal, JournalFields, JournalRepository } from './ports';
@@ -195,5 +195,34 @@ export class JournalService {
 
   image(userId: string, imageId: string) {
     return this.repo.image(userId, imageId);
+  }
+
+  /**
+   * Rows as text for the assistant: every filled cell by column name, and the row's picture ids.
+   * Newest change first; `query` keeps rows where some cell contains it.
+   */
+  async searchRows(userId: string, options: { query?: string; journalId?: string; limit: number }) {
+    const query = options.query?.trim().toLowerCase();
+    const journals = (await this.repo.list(userId)).filter(j => !options.journalId || j.id === options.journalId);
+    const rows: { journal: { id: string; title: string }; rowId: string; updatedAt: Date; cells: { column: string; value: string }[]; pictures: string[] }[] = [];
+    for (const summary of journals) {
+      const journal = await this.repo.get(userId, summary.id);
+      if (!journal) continue;
+      for (const entry of await this.repo.entries(journal.id)) {
+        const cells: { column: string; value: string }[] = [];
+        const pictures: string[] = [];
+        for (const column of journal.columns) {
+          const value = entry.values[column.id];
+          if (value === undefined || value === null) continue;
+          if (column.type === 'images') { pictures.push(...(value as string[])); continue; }
+          const text = cellText(column, value).trim();
+          if (text) cells.push({ column: column.name, value: text.slice(0, 2000) });
+        }
+        if (query && !cells.some(c => c.value.toLowerCase().includes(query) || c.column.toLowerCase().includes(query))) continue;
+        if (!cells.length && !pictures.length) continue;
+        rows.push({ journal: { id: journal.id, title: journal.title }, rowId: entry.id, updatedAt: entry.updatedAt, cells, pictures });
+      }
+    }
+    return rows.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, options.limit);
   }
 }

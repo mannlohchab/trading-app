@@ -3,7 +3,7 @@ import { assembleBlocks, type ResponseBlock } from '../domain/blocks';
 import { renderHistoryReferences, stripReferenceEcho, toolResultContent } from '../domain/tool-context';
 import { CODE_REMOVED_FALLBACK, createCodeFilter } from '../domain/code-filter';
 import { createToolMarkupFilter, stripToolMarkup } from '../domain/tool-markup';
-import { CONVERSATION_LIMITS, selectHistory, titleFromMessage } from '../domain/conversation';
+import { CONVERSATION_LIMITS, selectHistory, titleFromMessage, type HistoryMessage } from '../domain/conversation';
 import { buildSystemPrompt, groupGuidance } from '../domain/prompt';
 import { groupOfTool, groupsForTurn, missingGroups } from '../domain/tool-routing';
 import { LOAD_TOOLS, loadToolsTool } from './load-tools';
@@ -11,12 +11,16 @@ import { decideQuota, startOfUtcDay, type UsageLimits } from '../domain/usage-po
 import { AiProviderError } from './errors';
 import type {
   ChatMessage, ChatModelProvider, Clock, ConversationRepository, MessageMetadata, ModelProfile,
-  ModelUsage, PersonaSource, StoredMessage, ToolCall, UsageRepository, UserSnapshotSource,
+  ModelUsage, PersonaSource, StoredMessage, ToolCall, TurnAttachments, TurnFile, UsageRepository, UserSnapshotSource,
 } from './ports';
 import { containsSensitive, type Memory } from '../domain/memory';
 import { renderTurnContext, type ClientTurnContext, type UserSnapshot } from '../domain/turn-context';
 import { ToolInputError, type AssistantTool } from './tools';
 import { coerceToSchema } from './tool-arguments';
+import { AttachmentError } from './attachment.service';
+import {
+  ATTACHMENT_LIMITS, attachedNowLine, documentsForModel, historyAttachmentLine, renderRecentUploads, type AttachmentRef,
+} from '../domain/attachments';
 
 export type TurnEvent =
   | { type: 'user_message'; message: StoredMessage }
@@ -48,8 +52,8 @@ type Deps = {
   persona: PersonaSource;
   /** What the user has saved and running, summarised into the system prompt each turn. */
   snapshot?: UserSnapshotSource;
-  /** Tools for one turn, scoped to the user who is asking. */
-  tools: (userId: string) => AssistantTool[];
+  /** Tools for one turn, scoped to the user who is asking; `files` are the ones sent with this question. */
+  tools: (userId: string, turn?: { files: string[] }) => AssistantTool[];
   limits: UsageLimits;
   clock: Clock;
   /** When set, the system prompt may delegate public-source questions to research_web. */
@@ -63,6 +67,8 @@ type Deps = {
     list(userId: string): Promise<Memory[]>;
     observe?(userId: string, content: string): Promise<void>;
   };
+  /** The user's uploaded files. Without it messages cannot carry files. */
+  attachments?: TurnAttachments;
   newId?: () => string;
   log?: (message: string, error?: unknown) => void;
 };
@@ -89,6 +95,11 @@ export function reworkMessage(question: string, rework: Rework, previous: string
 const RECALL_MS = 4_000;
 
 /** Sent with the last model call of a turn, when no tools are offered any more. */
+/** The question when files come without one. */
+export const FILES_ONLY_QUESTION = 'Explain this.';
+const TOOL_PICTURES_NOTE = '[Note from the app, not the user] The pictures you opened with view_pictures, in the order you asked for them:';
+const NO_PICTURES_NOTE = '[Note from the app, not the user] The pictures that came here could not be shown to you. Work from the file names and notes, and say that you could not look at the pictures themselves.';
+
 const FINAL_ROUND_NOTE = '[Note from the app, not the user] All tool steps for this reply are used up. Write your final answer now from the tool results above, in plain words. Do not call tools or write tool calls, code or JSON.';
 const UNFINISHED_FALLBACK = 'I ran out of steps before I could finish this. Ask me to continue and I will pick up from the results above.';
 
@@ -165,9 +176,13 @@ export class AssistantService {
    * takes its place, and it and everything after it are deleted once the new reply is saved (a
    * failed turn leaves the chat as it was). `rework` asks for the earlier answer redone a way.
    */
-  async *sendMessage(input: { userId: string; conversationId: string; content: string; modelId?: string; context?: ClientTurnContext; replaceFrom?: string; rework?: Rework; chartImage?: string; signal?: AbortSignal }): AsyncGenerator<TurnEvent> {
+  async *sendMessage(input: { userId: string; conversationId: string; content: string; modelId?: string; context?: ClientTurnContext; replaceFrom?: string; rework?: Rework; chartImage?: string; attachments?: string[]; signal?: AbortSignal }): AsyncGenerator<TurnEvent> {
     const { conversations, usage, clock } = this.deps;
-    const content = input.content.trim();
+    const typed = input.content.trim();
+    // Files alone are a question too: "what is this?"
+    const content = typed || (input.attachments?.length ? FILES_ONLY_QUESTION : '');
+    if (input.attachments?.length && !this.deps.attachments) throw new AssistantError('VALIDATION_ERROR', 'This server does not take files.');
+    if ((input.attachments?.length ?? 0) > ATTACHMENT_LIMITS.perMessage) throw new AssistantError('VALIDATION_ERROR', `Attach up to ${ATTACHMENT_LIMITS.perMessage} files to one message.`);
     if (!content || content.length > CONVERSATION_LIMITS.messageMaxChars) {
       throw new AssistantError('VALIDATION_ERROR', `Messages must be 1 to ${CONVERSATION_LIMITS.messageMaxChars} characters.`);
     }
@@ -203,9 +218,13 @@ export class AssistantService {
       } else if (input.rework) {
         throw new AssistantError('VALIDATION_ERROR', 'Rework needs the question it redoes (replaceFrom).');
       }
+      // The files of this question: new ones, or, for an edited or redone question, the ones it had.
+      const files = await this.filesForTurn(input.userId, conversation.id, input.attachments, replaced);
+      const refs: AttachmentRef[] = files.map(f => ({ id: f.id, fileName: f.fileName, kind: f.kind, contentType: f.contentType, pages: f.pages }));
       const earlier = await conversations.history(conversation.id, CONVERSATION_LIMITS.historyMaxMessages * 2, replaced ?? undefined);
-      const history = selectHistory(earlier);
-      userMessage = await conversations.addMessage({ conversationId: conversation.id, role: 'USER', content });
+      const history = await this.withAttachmentLines(input.userId, selectHistory(earlier));
+      userMessage = await conversations.addMessage({ conversationId: conversation.id, role: 'USER', content, ...(refs.length && { metadata: { attachments: refs } }) });
+      if (files.length) await this.deps.attachments!.markSent(input.userId, files.map(f => f.id), conversation.id, userMessage.id);
       // An edited first question renames the chat, as a first question names it.
       if (!conversation.title || (replaced && !earlier.length && replaced.content !== content)) await conversations.update(input.userId, conversation.id, { title: titleFromMessage(content) });
       yield { type: 'user_message', message: userMessage };
@@ -220,9 +239,13 @@ export class AssistantService {
       const snapshotPromise: Promise<UserSnapshot> = this.deps.snapshot
         ? this.deps.snapshot.forUser(input.userId).catch((error): UserSnapshot => { this.deps.log?.('User snapshot failed', error); return {}; })
         : Promise.resolve({});
-      const [persona, snapshot] = await Promise.all([
+      const uploadsPromise = this.deps.attachments
+        ? this.deps.attachments.recent(input.userId, ATTACHMENT_LIMITS.recentInPrompt, files.map(f => f.id)).catch(error => { this.deps.log?.('Listing earlier uploads failed', error); return []; })
+        : Promise.resolve([]);
+      const [persona, snapshot, uploads] = await Promise.all([
         this.deps.persona.forUser(input.userId),
         snapshotPromise,
+        uploadsPromise,
       ]);
       if (this.deps.recall) {
         const memories = await this.recallForTurn(input.userId, content);
@@ -235,8 +258,9 @@ export class AssistantService {
         message: content,
         recent: history.slice(-4).map(m => m.content),
         hasRunCards: history.some(m => m.role === 'ASSISTANT' && (m.references?.length ?? 0) > 0),
+        hasFiles: files.length > 0 || history.some(m => (m.attachments?.length ?? 0) > 0),
       });
-      const tools = [...this.deps.tools(input.userId), loadToolsTool(loaded, group => groupGuidance(group, persona, clock.now()))];
+      const tools = [...this.deps.tools(input.userId, { files: files.map(f => f.id) }), loadToolsTool(loaded, group => groupGuidance(group, persona, clock.now()))];
       const offered = () => tools.filter(t => {
         if (t.spec.name === LOAD_TOOLS) return missingGroups(loaded).length > 0;
         const group = groupOfTool(t.spec.name);
@@ -249,17 +273,20 @@ export class AssistantService {
           userContext: [
             ...renderTurnContext(snapshot, input.context),
             ...(input.chartImage ? ['- A picture of their chart exactly as it looks now comes with their message: candles, indicators, drawings (theirs and yours), the price scale and the time axis. Look at it for anything about what is on the chart.'] : []),
+            ...(refs.length ? [attachedNowLine(refs)] : []),
+            ...renderRecentUploads(uploads),
           ],
           historyReferences: renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? [])),
           groups: new Set(loaded),
         }) },
         ...history.filter(m => m.content).map(m => m.role === 'USER' ? { role: 'user' as const, content: m.content } : { role: 'assistant' as const, content: stripToolMarkup(m.content) }),
-        { role: 'user', content: input.rework ? reworkMessage(content, input.rework, previousAnswer) : content, ...(input.chartImage && { images: [input.chartImage] }) },
+        userTurnMessage(input.rework ? reworkMessage(content, input.rework, previousAnswer) : content, input.chartImage, files),
       ];
-      // The picture goes only to a model that takes pictures, and is dropped if the model refuses it.
-      let picture = !!input.chartImage;
+      // Pictures go only to a model that takes pictures, and are dropped if the model refuses them.
+      let picturesOk = true;
+      const hasPictures = (messages: ChatMessage[]) => messages.some(x => x.role === 'user' && x.images?.length);
       const forModel = (messages: ChatMessage[], m: ModelProfile): ChatMessage[] =>
-        picture && m.supportsImages ? messages : messages.map(x => (x.role === 'user' && x.images ? { role: 'user', content: x.content } : x));
+        picturesOk && m.supportsImages ? messages : messages.map(x => (x.role === 'user' && x.images ? { role: 'user', content: `${x.content}\n\n${NO_PICTURES_NOTE}` } : x));
       const turn: ChatMessage[] = [];
       const toolLog: NonNullable<MessageMetadata['toolCalls']> = [];
       let total: ModelUsage = { inputTokens: 0, outputTokens: 0 };
@@ -323,9 +350,9 @@ export class AssistantService {
             const cancelled = input.signal?.aborted;
             await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: cancelled ? 'CANCELLED' : 'FAILED', usage: { inputTokens: 0, outputTokens: 0 }, toolCalls: 0, latencyMs: Date.now() - started, errorCode: error instanceof AiProviderError ? error.code : 'UNEXPECTED' })
               .catch(e => this.deps.log?.('Recording AI usage failed', e));
-            if (!cancelled && picture && model.supportsImages && !round.text && !round.calls.length && !(error instanceof AiProviderError && ['AI_RATE_LIMITED', 'AI_AUTH_ERROR', 'AI_PROVIDER_QUOTA'].includes(error.code))) {
-              this.deps.log?.(`Model ${model.id} failed with the chart picture (${error instanceof AiProviderError ? error.code : 'unexpected'}); retrying without it`);
-              picture = false;
+            if (!cancelled && picturesOk && model.supportsImages && hasPictures([...base, ...turn]) && !round.text && !round.calls.length && !(error instanceof AiProviderError && ['AI_RATE_LIMITED', 'AI_AUTH_ERROR', 'AI_PROVIDER_QUOTA'].includes(error.code))) {
+              this.deps.log?.(`Model ${model.id} failed with the pictures (${error instanceof AiProviderError ? error.code : 'unexpected'}); retrying without them`);
+              picturesOk = false;
               continue;
             }
             const next = chain[chain.indexOf(model) + 1];
@@ -360,6 +387,7 @@ export class AssistantService {
           ...(round.reasoning && { reasoning: round.reasoning }),
           ...(round.reasoningDetails && { reasoningDetails: round.reasoningDetails }),
         });
+        const opened: string[] = [];
         for (const [index, call] of round.calls.entries()) {
           if (index >= CONVERSATION_LIMITS.maxToolCallsPerRound) {
             turn.push({ role: 'tool', toolCallId: call.id, content: JSON.stringify({ error: 'Too many tool calls in one step; call fewer at a time.' }) });
@@ -374,7 +402,10 @@ export class AssistantService {
           yield { type: 'tool_result', callId: call.id, tool: call.name, ok: outcome.ok, durationMs, ...(outcome.error && { error: outcome.error }) };
           for (const block of outcome.blocks) { blocks.push(block); yield { type: 'block', block }; }
           turn.push({ role: 'tool', toolCallId: call.id, content: outcome.content });
+          if (outcome.images?.length) opened.push(...outcome.images);
         }
+        // Tool results are text; pictures a tool opened follow them as one message from the app.
+        if (opened.length) turn.push({ role: 'user', content: TOOL_PICTURES_NOTE, images: opened });
         // Answer written and only UI-only tools called (e.g. next-step buttons): another model round
         // would just repeat the answer, so the turn ends here.
         if (round.text.trim() && round.calls.every(c => tools.find(t => t.spec.name === c.name)?.terminal)) {
@@ -436,7 +467,38 @@ export class AssistantService {
     return this.providers.get(model.provider)!;
   }
 
-  private async runTool(tools: AssistantTool[], call: ToolCall): Promise<{ ok: boolean; args: unknown; content: string; blocks: ResponseBlock[]; error?: string }> {
+  /**
+   * New files are checked and loaded (an error if one is not the user's to send here). An edited or
+   * redone question keeps its files, less any the user deleted since.
+   */
+  private async filesForTurn(userId: string, conversationId: string, ids: string[] | undefined, replaced: StoredMessage | null): Promise<TurnFile[]> {
+    const source = this.deps.attachments;
+    if (!source) return [];
+    if (ids?.length) {
+      try {
+        return await source.forTurn(userId, conversationId, ids);
+      } catch (error) {
+        if (error instanceof AttachmentError) throw new AssistantError(error.code === 'NOT_FOUND' ? 'NOT_FOUND' : 'VALIDATION_ERROR', error.message);
+        throw error;
+      }
+    }
+    const kept = replaced?.metadata.attachments?.map(a => a.id) ?? [];
+    if (!kept.length) return [];
+    const still = [...(await source.summaries(userId, kept)).keys()];
+    return still.length ? source.forTurn(userId, conversationId, still) : [];
+  }
+
+  /** Earlier questions with files say which, with the note on each, so "that chart" still resolves. */
+  private async withAttachmentLines(userId: string, history: HistoryMessage[]): Promise<HistoryMessage[]> {
+    const ids = history.flatMap(m => m.attachments?.map(a => a.id) ?? []);
+    if (!ids.length || !this.deps.attachments) return history;
+    const notes = await this.deps.attachments.summaries(userId, ids).catch(error => { this.deps.log?.('Reading upload notes failed', error); return new Map<string, string | null>(); });
+    return history.map(m => m.attachments?.length
+      ? { ...m, content: `${m.content}\n${historyAttachmentLine(m.attachments.map(a => ({ ...a, summary: notes.get(a.id) ?? null })))}` }
+      : m);
+  }
+
+  private async runTool(tools: AssistantTool[], call: ToolCall): Promise<{ ok: boolean; args: unknown; content: string; blocks: ResponseBlock[]; images?: string[]; error?: string }> {
     let args: unknown = call.arguments;
     try {
       args = call.arguments.trim() ? JSON.parse(call.arguments) : {};
@@ -448,7 +510,7 @@ export class AssistantService {
     if (!tool) return { ok: false, args, content: JSON.stringify({ error: `Unknown tool "${call.name}".` }), blocks: [], error: 'Unknown tool' };
     try {
       const outcome = await tool.run(args);
-      return { ok: true, args, content: toolResultContent(outcome.result), blocks: outcome.blocks ?? [] };
+      return { ok: true, args, content: toolResultContent(outcome.result), blocks: outcome.blocks ?? [], ...(outcome.images?.length && { images: outcome.images }) };
     } catch (error) {
       const expected = error instanceof ToolInputError || (error instanceof Error && error.name === 'MarketError');
       if (!expected) this.deps.log?.(`Tool ${call.name} failed`, error);
@@ -456,4 +518,12 @@ export class AssistantService {
       return { ok: false, args, content: JSON.stringify({ error: message }), blocks: [], error: message.slice(0, 500) };
     }
   }
+}
+
+/** The question as the model gets it: documents' text after it, pictures (the chart's first) with it. */
+function userTurnMessage(text: string, chartImage: string | undefined, files: TurnFile[]): ChatMessage {
+  const documents = files.filter(f => f.kind === 'document');
+  const images = [...(chartImage ? [chartImage] : []), ...files.flatMap(f => (f.image ? [f.image] : []))];
+  const content = documents.length ? `${text}\n\n${documentsForModel(documents)}` : text;
+  return { role: 'user', content, ...(images.length && { images }) };
 }

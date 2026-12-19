@@ -18,6 +18,7 @@ import {
   type VoicePhase,
 } from "../../lib/voice";
 import { AiBlocks, type BlockActions } from "./AiBlocks";
+import { AttachButton, DraftChips, pastedFiles, SentAttachments, useDraftFiles } from "./attachments";
 import { Markdown } from "./Markdown";
 import { AuroraOrb } from "../ui/Aurora";
 import { BorderBeam } from "../ui/border-beam";
@@ -310,6 +311,7 @@ function UserMessage({ m, last, busy }: { m: ChatMessage; last: boolean; busy: b
   if (editing) return <EditQuestion m={m} last={last} onDone={() => setEditing(false)} />;
   return (
     <div className="msg-in-right group/msg flex flex-col items-end gap-0.5">
+      {m.attachments?.length ? <SentAttachments files={m.attachments} /> : null}
       <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-ex-accent bg-gradient-to-b from-white/[0.1] to-transparent px-4 py-2 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_-8px_rgba(0,113,227,0.6)] [overflow-wrap:anywhere]">
         {m.content}
       </div>
@@ -517,11 +519,15 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const hero = variant === "hero";
   const theme = useResolvedTheme();
+  const draft = useDraftFiles();
+  const [dragging, setDragging] = useState(false);
+  const canSend = (!!input.trim() || draft.ready.length > 0) && !draft.uploading;
 
   const submit = () => {
-    if (!input.trim() || busy) return;
-    void send(input);
+    if (!canSend || busy) return;
+    void send(input, draft.ready.length ? { attachments: draft.ready } : undefined);
     setInput("");
+    draft.clear();
     if (ref.current) ref.current.style.height = "auto";
   };
 
@@ -531,10 +537,29 @@ export function Composer({
         e.preventDefault();
         submit();
       }}
+      onDragOver={(e) => {
+        if (talking || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (talking || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDragging(false);
+        draft.add([...e.dataTransfer.files]);
+      }}
       className={`relative flex flex-col overflow-hidden bg-ex-panel-2 shadow-[inset_0_0_0_1px_rgba(44,47,54,0.52),inset_0_0_50px_0_rgba(255,255,255,0.02)] light:bg-ex-panel light:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08),0_10px_30px_-14px_rgba(0,0,0,0.18)] ${
         hero ? "min-h-[132px] rounded-[22px] p-2.5" : "rounded-[18px] p-2"
-      }`}
+      } ${dragging ? "!shadow-[inset_0_0_0_1.5px_var(--color-aurora-teal)]" : ""}`}
     >
+      {dragging && (
+        <span aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[inherit] bg-ex-panel-2/85 text-label font-medium text-ex-text">
+          Drop pictures, PDFs or text files
+        </span>
+      )}
       {hero && contextLabel && (
         <span className={`${CHIP} ml-px w-fit`} title="Questions that name no pair are about this one">
           <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="none">
@@ -558,6 +583,7 @@ export function Composer({
         </p>
       )}
       {talking && <VoiceStrip phase={voice.phase as Exclude<VoicePhase, "off">} transcript={voice.transcript} />}
+      {!talking && <DraftChips files={draft.files} onRemove={draft.remove} />}
       <textarea
         ref={ref}
         hidden={talking}
@@ -579,11 +605,19 @@ export function Composer({
             submit();
           }
         }}
+        onPaste={(e) => {
+          // A screenshot copied to the clipboard is attached; pasted text goes in as usual.
+          const pasted = pastedFiles(e.clipboardData);
+          if (!pasted.length) return;
+          e.preventDefault();
+          draft.add(pasted);
+        }}
         className={`w-full resize-none bg-transparent text-ex-text outline-none placeholder:text-ex-faint focus-visible:outline-none ${
           hero ? "min-h-[48px] px-1.5 pt-3 text-control" : "max-h-[140px] min-h-[22px] px-2 pt-1.5"
         }`}
       />
       <div className="mt-auto flex items-center gap-2 pt-1.5">
+        {!talking && <AttachButton onFiles={draft.add} className={ROUND} />}
         {!hero && contextLabel && <span className={`${CHIP} min-w-0 truncate`}>{contextLabel}</span>}
         <span className="ml-auto" />
         <button
@@ -654,9 +688,9 @@ export function Composer({
         ) : (
           <button
             type="submit"
-            title="Send"
+            title={draft.uploading ? "Wait for the files to upload" : "Send"}
             aria-label="Send"
-            disabled={!input.trim()}
+            disabled={!canSend}
             className="press arrow-nudge grid size-8 shrink-0 place-items-center rounded-full bg-ex-text text-ex-bg shadow-[0_0_0_0_rgba(255,255,255,0)] hover:bg-fg hover:shadow-[0_0_18px_-2px_rgba(255,255,255,0.45)] disabled:bg-fg/[0.06] disabled:text-ex-muted disabled:shadow-none"
           >
             <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

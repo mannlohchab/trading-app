@@ -1,4 +1,5 @@
 // Journals: Notion-style trading journals (elysia-backend modules/journal).
+import { shrinkImage } from "../image-shrink";
 import { apiFetch } from "./client";
 
 export type ColumnType = "title" | "text" | "number" | "date" | "select" | "multi_select" | "checkbox" | "url" | "images";
@@ -61,26 +62,7 @@ const MAX_SIDE = 1800;
 
 /** A picture from a file, a paste or a drop, shrunk and re-encoded in the browser, then stored. */
 export async function uploadImage(journalId: string, file: Blob, entryId: string | null): Promise<string> {
-  const image = await shrink(file);
+  const image = await shrinkImage(file, MAX_SIDE);
   const r = await apiFetch<{ id: string }>(`${BASE}/${journalId}/images`, { method: "POST", body: { image, entryId } });
   return r.id;
-}
-
-async function shrink(file: Blob): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("Only pictures can be added here.");
-  const bitmap = await createImageBitmap(file).catch(() => {
-    throw new Error("That picture couldn't be read.");
-  });
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("That picture couldn't be read.");
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  // WebP keeps chart lines and text sharp at a small size; browsers that can't write it give PNG.
-  const webp = canvas.toDataURL("image/webp", 0.9);
-  if (webp.startsWith("data:image/webp")) return webp;
-  return canvas.toDataURL("image/jpeg", 0.88);
 }

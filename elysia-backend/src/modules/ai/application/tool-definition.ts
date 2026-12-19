@@ -8,7 +8,8 @@ export class ToolInputError extends Error {}
 
 // ---- Tool definitions ---------------------------------------------------------------------------
 
-export type ToolOutcome = { result: unknown; blocks?: ResponseBlock[] };
+/** `images`: pictures for the model to look at (data URLs), sent after the tool results. */
+export type ToolOutcome = { result: unknown; blocks?: ResponseBlock[]; images?: string[] };
 export type AssistantTool = {
   spec: ToolSpec;
   /**

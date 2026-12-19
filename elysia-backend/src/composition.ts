@@ -95,6 +95,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     queue: backtesting.queue,
   });
   const ai = createAiModule({
+    journal: journal.service,
     db,
     requireActiveUser: identity.requireActiveUser,
     // MiMo is the only chat model when its key is set, unless free Nemotron is made first (config.ai.nemotronFirst);

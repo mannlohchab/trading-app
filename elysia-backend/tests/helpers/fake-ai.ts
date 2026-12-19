@@ -1,4 +1,5 @@
 import type { ChatModelProvider, ChatRequest, ChatStreamEvent, ModelProfile } from '../../src/modules/ai';
+import type { AttachmentDescriber } from '../../src/modules/ai/application/ports';
 
 export const FAKE_MODELS: ModelProfile[] = [
   { id: 'fake-main', provider: 'fake', providerModel: 'fake/main', label: 'Fake main', supportsTools: true, supportsImages: true, contextWindow: 100_000, maxOutputTokens: 512 },
@@ -34,3 +35,15 @@ export const text = (delta: string): ChatStreamEvent => ({ type: 'text', delta }
 export const call = (name: string, args: unknown, id = `call_${name}`): ChatStreamEvent => ({ type: 'tool_call', call: { id, name, arguments: JSON.stringify(args) } });
 export const done = (inputTokens = 100, outputTokens = 20, finishReason: 'stop' | 'tool_calls' = 'stop'): ChatStreamEvent =>
   ({ type: 'done', finishReason, usage: { inputTokens, outputTokens, costUnits: 1.5, costUnit: 'neurons' } });
+
+/** Writes upload notes without a model: records what it was given, answers from `notes` or a default. */
+export class FakeDescriber implements AttachmentDescriber {
+  calls: Parameters<AttachmentDescriber['describe']>[0][] = [];
+  notes: string[] = [];
+  fail = false;
+  async describe(input: Parameters<AttachmentDescriber['describe']>[0]) {
+    this.calls.push(input);
+    if (this.fail) throw new Error('describer down');
+    return this.notes.shift() ?? `A note about ${input.fileName}.`;
+  }
+}

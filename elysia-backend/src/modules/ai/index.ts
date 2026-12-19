@@ -18,7 +18,14 @@ import { aiRoutes, type SpeechSynthesizer } from './http/ai.routes';
 import { DrizzleConversationRepository } from './infrastructure/drizzle-conversation.repository';
 import { DrizzleUsageRepository } from './infrastructure/drizzle-usage.repository';
 import { GeminiScriptLlm } from './infrastructure/gemini-script';
-import { marketGateway, personaSource, strategyGateway } from './infrastructure/gateways';
+import { journalGateway, marketGateway, personaSource, strategyGateway } from './infrastructure/gateways';
+import type { JournalService } from '../journal';
+import { AttachmentService } from './application/attachment.service';
+import { createAttachmentTools } from './application/attachment-tools';
+import type { AttachmentDescriber } from './application/ports';
+import { DrizzleAttachmentRepository } from './infrastructure/drizzle-attachment.repository';
+import { modelDescriber } from './infrastructure/model-describer';
+import { pdfText } from './infrastructure/pdf-text';
 import { OpenRouterResearchModel } from './infrastructure/openrouter-research';
 import { OpenRouterScriptLlm } from './infrastructure/openrouter-script';
 import { OpenRouterTts } from './infrastructure/openrouter-tts';
@@ -83,6 +90,10 @@ export function createAiModule(deps: {
   events?: Logger;
   /** When set, memories are stored in Mem0. Otherwise they stay in Postgres. */
   mem0?: { apiKey: string; baseUrl?: string };
+  /** The user's trading journals: the assistant can read their rows and look at their screenshots. */
+  journal?: JournalService;
+  /** Writes the note on each uploaded file. Defaults to the chat models; `false` for none. */
+  attachmentDescriber?: AttachmentDescriber | false;
 }) {
   const conversationsRepo = new DrizzleConversationRepository(deps.db);
   const mem0 = deps.mem0 ? new Mem0MemoryRepository(deps.mem0) : undefined;
@@ -102,6 +113,17 @@ export function createAiModule(deps: {
       }),
     })
     : undefined;
+  const attachments = new AttachmentService({
+    repository: new DrizzleAttachmentRepository(deps.db),
+    describer: deps.attachmentDescriber === false
+      ? undefined
+      : deps.attachmentDescriber ?? modelDescriber({ providers: deps.providers, models: deps.models, order: [deps.defaultModelId, ...(deps.fallbackModelIds ?? [])] }),
+    readPdf: pdfText,
+    ...(mem0 && { observe: (userId: string, content: string) => mem0.observe(userId, content) }),
+    clock,
+    log,
+  });
+  const journal = deps.journal && journalGateway(deps.journal);
   const assistant = new AssistantService({
     providers: deps.providers,
     models: deps.models,
@@ -119,7 +141,7 @@ export function createAiModule(deps: {
       memories: mem0 ? undefined : memories,
       log,
     }),
-    tools: userId => [
+    tools: (userId, turn) => [
       ...createTools(
         market,
         strategies,
@@ -130,7 +152,9 @@ export function createAiModule(deps: {
         webResearch,
       ),
       ...createMemoryTools(memories, userId),
+      ...createAttachmentTools({ attachments, ...(journal && { journal }) }, userId, turn?.files ?? []),
     ],
+    attachments,
     limits: deps.limits,
     clock,
     webResearch: !!webResearch,
@@ -175,12 +199,13 @@ export function createAiModule(deps: {
     assistant,
     conversations,
     memories,
+    attachments,
     morningDecode,
     /** The model that writes briefing text, when one is configured (also used for the community's daily research note). */
     briefScript: script,
     /** @deprecated alias */
     dailyBrief: morningDecode,
-    routes: aiRoutes({ assistant, conversations, morningDecode, memories, requireActiveUser: deps.requireActiveUser, ...(speech && { speech }), now: () => clock.now().getTime() }),
+    routes: aiRoutes({ assistant, conversations, morningDecode, memories, attachments, requireActiveUser: deps.requireActiveUser, ...(speech && { speech }), now: () => clock.now().getTime() }),
     async startScheduling(everyMs = 30 * 60_000) {
       await warmMorningDecode();
       warmTimer = setInterval(() => void warmMorningDecode(), everyMs);

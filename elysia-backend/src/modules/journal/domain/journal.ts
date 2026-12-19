@@ -219,8 +219,8 @@ export function mergeValues(current: Values, patch: Values): Values {
   return next;
 }
 
-/** Plain text of a cell, for converting it to a text column. */
-function cellText(column: Column, value: CellValue): string {
+/** Plain text of a cell, for converting it to a text column (and for the assistant). */
+export function cellText(column: Column, value: CellValue): string {
   if (value === null) return '';
   if (column.type === 'select') return column.options?.find(o => o.id === value)?.label ?? '';
   if (column.type === 'multi_select') return (value as string[]).map(id => column.options?.find(o => o.id === id)?.label).filter(Boolean).join(', ');

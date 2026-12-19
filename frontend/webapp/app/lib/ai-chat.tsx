@@ -19,6 +19,7 @@ import {
   streamMessage,
   type AiBlock,
   type AppPage,
+  type AttachmentRef,
   type ChartCommandData,
   type ChartCommandDrawing,
   type ChatMessage,
@@ -230,7 +231,7 @@ type AiChatActions = {
    * Sends to the current page's chat, or to `page`'s when the caller is about to go there. Resolves
    * when the reply has finished; null when nothing was sent (empty, or a reply is still streaming).
    */
-  send: (text: string, options?: { page?: AppPage }) => Promise<SendResult | null>;
+  send: (text: string, options?: { page?: AppPage; attachments?: AttachmentRef[] }) => Promise<SendResult | null>;
   /**
    * Answers again from one of the user's saved questions in this page's chat: edited (`text` is the
    * new question) or redone (`rework`). That question and everything after it are replaced once
@@ -532,8 +533,10 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
   );
 
   const runTurn = useCallback(
-    async (text: string, options: { page?: AppPage; replaceFrom?: string; rework?: Rework } = {}) => {
-      const content = text.trim();
+    async (text: string, options: { page?: AppPage; replaceFrom?: string; rework?: Rework; attachments?: AttachmentRef[] } = {}) => {
+      const files = options.attachments ?? [];
+      // Files alone are a question too (the server asks the same).
+      const content = text.trim() || (files.length ? "Explain this." : "");
       if (!content) return null;
       const target = options.page ?? chatPageOf(pathRef.current);
       const existing = chatsRef.current[target];
@@ -547,12 +550,14 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       if (!existing) setChat(target, chat);
       busyKeys.current.add(chat);
       const localId = `local-${stamp}`;
+      // An edited or redone question keeps its files.
+      const shown = files.length ? files : replaceFrom && existing ? (threadsRef.current[existing]?.messages[cut]?.attachments ?? []) : [];
       patchThread(chat, (t) => ({
         ...t,
         busy: true,
         messages: [
           ...(replaceFrom ? t.messages.slice(0, cut) : t.messages),
-          { id: localId, role: "user", content, blocks: [], final: true },
+          { id: localId, role: "user", content, blocks: [], final: true, ...(shown.length ? { attachments: shown } : {}) },
           { id: `pending-${stamp}`, role: "assistant", content: "", blocks: [], final: false },
         ],
       }));
@@ -611,7 +616,11 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
             }
           },
           abort.signal,
-          { ...(replaceFrom ? { replaceFrom, ...(rework ? { rework } : {}) } : {}), ...(picture ? { chartImage: picture } : {}) },
+          {
+            ...(replaceFrom ? { replaceFrom, ...(rework ? { rework } : {}) } : {}),
+            ...(picture ? { chartImage: picture } : {}),
+            ...(files.length ? { attachments: files.map((f) => f.id) } : {}),
+          },
         );
         // A stream that ended without a saved reply (e.g. the connection dropped).
         patchLast(chat, (m) => ({ ...m, final: true }));
@@ -644,7 +653,10 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
     [patchThread, patchLast, rekey, runBlock, setChat, toast],
   );
 
-  const send = useCallback((text: string, options?: { page?: AppPage }) => runTurn(text, { page: options?.page }), [runTurn]);
+  const send = useCallback(
+    (text: string, options?: { page?: AppPage; attachments?: AttachmentRef[] }) => runTurn(text, { page: options?.page, attachments: options?.attachments }),
+    [runTurn],
+  );
   const resend = useCallback((questionId: string, text: string, rework?: Rework) => runTurn(text, { replaceFrom: questionId, rework }), [runTurn]);
 
   // Voice chat sends what it heard to the chat of the page on screen.

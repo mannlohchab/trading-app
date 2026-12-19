@@ -71,7 +71,7 @@ export class DrizzleConversationRepository implements ConversationRepository {
       .limit(limit);
     return rows.reverse().map(row => row.role === 'ASSISTANT'
       ? { role: 'ASSISTANT' as const, content: stripReferenceEcho(row.content), references: historyReferences(row.metadata as MessageMetadata) }
-      : { role: 'USER' as const, content: row.content })
+      : { role: 'USER' as const, content: row.content, ...((row.metadata as MessageMetadata).attachments?.length && { attachments: (row.metadata as MessageMetadata).attachments }) })
       // Card-only replies stay for their references; the service sends only messages with text.
       .filter(row => row.content.length > 0 || row.references?.length);
   }

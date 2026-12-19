@@ -2,6 +2,9 @@ import { Elysia } from 'elysia';
 import { z } from 'zod';
 import { eventStream } from '../../../http/event-stream';
 import { parseJson, validationError } from '../../../http/validation';
+import { limitedRequestBody } from '../../../http/limited-body';
+import { AttachmentError, type AttachmentService } from '../application/attachment.service';
+import { ATTACHMENT_LIMITS, decodeDataUrl } from '../domain/attachments';
 import type { UserGuard } from '../../identity';
 import { AssistantError, REWORKS, type AssistantService, type TurnEvent } from '../application/assistant.service';
 import type { ConversationService } from '../application/conversation.service';
@@ -18,7 +21,7 @@ const CHART_INDICATOR_LABEL = /^[A-Za-z][A-Za-z ]{0,19}(\([0-9., ]{1,30}\))?$/;
 
 
 const STATUS: Record<string, 400 | 404 | 409 | 429 | 502 | 503 | 504> = {
-  VALIDATION_ERROR: 400, UNKNOWN_MODEL: 400, NOT_FOUND: 404, CONVERSATION_BUSY: 409,
+  VALIDATION_ERROR: 400, UNKNOWN_MODEL: 400, NOT_FOUND: 404, CONVERSATION_BUSY: 409, LIMIT_REACHED: 409,
   DAILY_TURN_LIMIT: 429, DAILY_TOKEN_LIMIT: 429, AI_RATE_LIMITED: 429,
   AI_NOT_CONFIGURED: 503, AI_PROVIDER_QUOTA: 503, AI_AUTH_ERROR: 503, AI_MODEL_UNAVAILABLE: 503,
   AI_TIMEOUT: 504, AI_PROVIDER_ERROR: 502,
@@ -26,6 +29,7 @@ const STATUS: Record<string, 400 | 404 | 409 | 429 | 502 | 503 | 504> = {
 
 function errorBody(error: unknown) {
   if (error instanceof AssistantError) return { error: error.message, code: error.code, ...error.details };
+  if (error instanceof AttachmentError) return { error: error.message, code: error.code };
   if (error instanceof AiProviderError) return { error: error.message, code: error.code };
   return null;
 }
@@ -122,7 +126,8 @@ const turnContext = z.strictObject({
 /** About 1.1 MB of image: the app sends a ~1280px JPEG of the chart, far smaller. */
 const CHART_IMAGE_MAX_CHARS = 1_500_000;
 const messageBody = z.strictObject({
-  content: z.string().min(1).max(CONVERSATION_LIMITS.messageMaxChars),
+  /** May be empty when files are attached. */
+  content: z.string().max(CONVERSATION_LIMITS.messageMaxChars),
   model: z.string().max(60).optional(),
   stream: z.boolean().default(true),
   context: turnContext.optional(),
@@ -132,7 +137,12 @@ const messageBody = z.strictObject({
   rework: z.enum(REWORKS).optional(),
   /** A picture of the chart on the user's screen (Chart page), as a data: URL. */
   chartImage: z.string().max(CHART_IMAGE_MAX_CHARS).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Send a JPEG, PNG or WebP data URL.').optional(),
-});
+  /** Files uploaded with POST /attachments, sent with this question. */
+  attachments: z.array(id).max(ATTACHMENT_LIMITS.perMessage).optional(),
+}).refine(v => v.content.trim().length > 0 || (v.attachments?.length ?? 0) > 0, { message: 'Write a message or attach a file.', path: ['content'] });
+/** A file as a base64 data URL is about 4/3 of its bytes. */
+const UPLOAD_BODY = Math.ceil(ATTACHMENT_LIMITS.pdfBytes * 1.37) + 8192;
+const uploadBody = z.strictObject({ name: z.string().max(400).optional(), data: z.string().min(1).max(UPLOAD_BODY) });
 const saveDraftBody = z.strictObject({ draftId: z.string().min(1).max(40) });
 /** Text to read aloud: one reply, already stripped of markdown by the app. */
 export const SPEECH_MAX_CHARS = 1500;
@@ -148,6 +158,7 @@ export function aiRoutes(deps: {
   conversations: ConversationService;
   morningDecode: MorningDecodeService;
   memories: MemoryRepository;
+  attachments: AttachmentService;
   requireActiveUser: UserGuard;
   /** Voice chat: speaks a reply. Without it the app uses the browser's own voice. */
   speech?: SpeechSynthesizer;
@@ -224,6 +235,49 @@ export function aiRoutes(deps: {
       : Response.json({ error: 'Memory not found.', code: 'NOT_FOUND' }, { status: 404 });
   });
 
+  /**
+   * A file for the assistant: a picture (PNG, JPEG, WebP), a PDF or a text file (TXT, CSV, MD), as
+   * a base64 data URL. Send its id with a message in `attachments`. Files not sent within a day go.
+   */
+  routes.post('/attachments', async c => {
+    const body = await parseJson(await limitedRequestBody(c.request, UPLOAD_BODY + 1024), uploadBody);
+    if ('response' in body) return body.response;
+    const bytes = decodeDataUrl(body.data.data);
+    if (!bytes) return validationError({ data: 'Send the file as a base64 data URL.' });
+    return Response.json(await deps.attachments.upload(c.user.id, { fileName: body.data.name, bytes }), { status: 201 });
+  }, { parse: 'none' });
+
+  /** Files sent with questions, newest first. */
+  routes.get('/attachments', async c => ({ attachments: await deps.attachments.list(c.user.id, pageSize(c.query.limit)) }));
+
+  /** The note and status of one file (the note is written in the background after upload). */
+  routes.get('/attachments/:id/info', async c => {
+    const fileId = param(c, 'id');
+    const file = fileId && (await deps.attachments.get(c.user.id, fileId));
+    return file ? file : Response.json({ error: 'File not found.', code: 'NOT_FOUND' }, { status: 404 });
+  });
+
+  /** A file's bytes. Only its owner can load it (the session cookie rides along with <img>). */
+  routes.get('/attachments/:id', async c => {
+    const fileId = param(c, 'id');
+    const file = fileId && (await deps.attachments.data(c.user.id, fileId));
+    if (!file) return Response.json({ error: 'File not found.', code: 'NOT_FOUND' }, { status: 404 });
+    return new Response(file.data as Uint8Array<ArrayBuffer>, { headers: {
+      'Content-Type': file.contentType.startsWith('text/') ? `${file.contentType}; charset=utf-8` : file.contentType,
+      // A file never changes (a new upload gets a new id).
+      'Cache-Control': 'private, max-age=86400, immutable',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+    } });
+  });
+
+  routes.delete('/attachments/:id', async c => {
+    const fileId = param(c, 'id');
+    return fileId && (await deps.attachments.remove(c.user.id, fileId))
+      ? new Response(null, { status: 204 })
+      : Response.json({ error: 'File not found.', code: 'NOT_FOUND' }, { status: 404 });
+  });
+
   routes.post('/conversations', async c => {
     const body = await parseJson(c.request, createBody);
     if ('response' in body) return body.response;
@@ -280,7 +334,7 @@ export function aiRoutes(deps: {
 
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, c.request.signal]);
-    const turn = assistant.sendMessage({ userId: c.user.id, conversationId, content: body.data.content, modelId: body.data.model, context: body.data.context, replaceFrom: body.data.replaceFrom, rework: body.data.rework, chartImage: body.data.chartImage, signal })[Symbol.asyncIterator]();
+    const turn = assistant.sendMessage({ userId: c.user.id, conversationId, content: body.data.content, modelId: body.data.model, context: body.data.context, replaceFrom: body.data.replaceFrom, rework: body.data.rework, chartImage: body.data.chartImage, attachments: body.data.attachments, signal })[Symbol.asyncIterator]();
     // Pull the first event before responding so validation/quota/config errors get real status codes.
     const first = await turn.next();
 

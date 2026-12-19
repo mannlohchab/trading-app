@@ -7,7 +7,8 @@ import type { Ticker } from '../../market/domain/types';
 import type { ProfileService } from '../../profiles/application/profile.service';
 import { describeCondition, type StrategyService } from '../../strategies';
 import type { StrategySaver } from '../application/conversation.service';
-import type { PersonaSource } from '../application/ports';
+import type { JournalService } from '../../journal';
+import type { JournalGateway, PersonaSource } from '../application/ports';
 import type { BacktestGateway, MarketGateway, StrategyDraftChecker, TickerView } from '../application/tools';
 
 const view = (t: Ticker): TickerView => ({
@@ -101,5 +102,13 @@ export function backtestGateway(service: BacktestingService): BacktestGateway {
         executionAssumptions: result.executionAssumptions,
       };
     },
+  };
+}
+
+/** The user's trading journals, read-only, for the assistant's files tools. */
+export function journalGateway(journal: JournalService): JournalGateway {
+  return {
+    searchRows: (userId, options) => journal.searchRows(userId, options),
+    picture: (userId, imageId) => journal.image(userId, imageId),
   };
 }

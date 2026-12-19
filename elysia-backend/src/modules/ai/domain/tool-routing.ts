@@ -8,7 +8,7 @@
 // one extra step when the guess was wrong.
 import type { ClientTurnContext } from './turn-context';
 
-export const TOOL_GROUPS = ['terminal', 'strategy', 'research', 'live'] as const;
+export const TOOL_GROUPS = ['terminal', 'strategy', 'research', 'live', 'files'] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
 /** Tools not listed here are always offered (prices, analysis, charts, app guide, memory, web, pages). */
@@ -24,6 +24,8 @@ const GROUP_OF: Record<string, ToolGroup> = {
 
   start_live_test: 'live', control_live_test: 'live', get_live_test: 'live', list_live_tests: 'live',
   list_paper_accounts: 'live', create_paper_account: 'live', get_paper_account: 'live',
+
+  search_uploads: 'files', read_upload: 'files', view_pictures: 'files', search_journal: 'files',
 };
 
 export const groupOfTool = (name: string): ToolGroup | null => GROUP_OF[name] ?? null;
@@ -33,6 +35,7 @@ export const GROUP_LABEL: Record<ToolGroup, string> = {
   strategy: 'strategies and backtests: drafting a strategy, running, reading, analysing and replaying backtests',
   research: 'research runs: parameter sweeps, walk-forward and out-of-sample tests, and imported datasets',
   live: 'live forward tests: running a strategy on a virtual account in real time, and those accounts',
+  files: 'files and pictures: what the user uploaded before (charts, screenshots, PDFs, CSVs) and their trading journals with trade screenshots',
 };
 
 /** Words that call for a group, looked for in the user's message and the last few messages before it. */
@@ -40,6 +43,7 @@ const WORDS: Record<ToolGroup, RegExp> = {
   terminal: /\b(order|orders|buy|sell|sold|bought|position|positions|holding|alert|alerts|notify|watch ?list|star|panel|order ?book|depth|time (and|&) sales|flow radar|journal|layout|grid|side by side|charts? (on|in)|theme|dark mode|light mode|paper (account|trade|trading|order)|ticket|terminal|close (my|the|it|out)|cancel|equity|balance|agent)\b/i,
   strategy: /\b(back ?test\w*|back-test\w*|strateg\w+|test (it|this|that|the|my|a|an)\b|tested|rule|rules|entry|entries|exit|exits|win rate|drawdown|sharpe|sortino|profit factor|expectancy|monte carlo|robust\w*|replay|equity curve|trades? (list|of the run)|crossover|crosses|stop ?loss|take ?profit|trailing)\b/i,
   research: /\b(research run|walk[- ]?forward|out[- ]of[- ]sample|in[- ]sample|parameter\w*|sweep|optimi[sz]\w*|experiment\w*|dataset\w*|import\w*|csv|grid search|overfit\w*)\b/i,
+  files: /\b(upload\w*|attach\w*|screen ?shot\w*|pdf\w*|document\w*|files?|pictures?|images?|photos?|snapshots?|earlier|previous\w*|last (time|week|month)|journal\w*|compare\w*|my (notes|plan|trades|setups?)|trading plan|statement)\b/i,
   live: /\b(live (test|run|trading|forward)|(?<!walk[- ])forward[- ]?test\w*|paper (test|strategy|strategies)|virtual account|run it live|go live|deploy\w*|automat\w+|running strateg\w+|pause|resume)\b/i,
 };
 
@@ -51,6 +55,8 @@ export type RoutingInput = {
   recent?: string[];
   /** Whether earlier replies in this conversation left run or strategy cards. */
   hasRunCards?: boolean;
+  /** Whether this message or an earlier one in the conversation came with files. */
+  hasFiles?: boolean;
 };
 
 /** The groups a turn starts with. Errs on the side of loading: a wrongly loaded group only costs tokens. */
@@ -63,6 +69,7 @@ export function groupsForTurn(input: RoutingInput): Set<ToolGroup> {
   if (c.from === 'research') { groups.add('research'); groups.add('strategy'); }
   if (c.from === 'live_test') { groups.add('live'); groups.add('strategy'); }
   if (input.hasRunCards) groups.add('strategy');
+  if (input.hasFiles) groups.add('files');
   // What they are talking about: this message, and the thread it continues.
   const text = [input.message, ...(input.recent ?? []).slice(-4)].join('\n');
   for (const group of TOOL_GROUPS) if (WORDS[group].test(text)) groups.add(group);

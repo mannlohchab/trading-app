@@ -20,7 +20,7 @@ import { createPortfolioModule, marketPriceSource } from '../../src/modules/port
 import { createJournalModule } from '../../src/modules/journal';
 import { createProfilesModule } from '../../src/modules/profiles';
 import { createStrategiesModule } from '../../src/modules/strategies';
-import { FakeChatModel, FAKE_MODELS } from './fake-ai';
+import { FakeChatModel, FakeDescriber, FAKE_MODELS } from './fake-ai';
 import { FakeFeed, FakeProvider } from './fake-market';
 import { createTestDb } from './test-db';
 
@@ -71,6 +71,8 @@ const authConfig = (overrides: Partial<AuthConfig> = {}): AuthConfig => ({
 
 /** The real app (real Better Auth, real migrations) on an in-memory Postgres. */
 export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingDatabase?: () => Promise<boolean>; aiLimits?: { turnsPerDay: number; tokensPerDay: number }; aiConfigured?: boolean; backtestEngine?: import('../../src/modules/backtesting').BacktestEngine; signalEngine?: import('../../src/modules/backtesting').StrategySignalEngine; newsSources?: NewsSource[]; calendarRequest?: CalendarRequest;
+  /** Writes upload notes; defaults to a fake that names the file. `false`: none. */
+  attachmentDescriber?: import('../../src/modules/ai/application/ports').AttachmentDescriber | false;
   /** A real model instead of the scripted fake (bench/agent-eval.ts). */
   chat?: { providers: import('../../src/modules/ai').ChatModelProvider[]; models: import('../../src/modules/ai').ModelProfile[]; defaultModelId: string };
   /** Voice chat: a text-to-speech provider for POST /api/v1/ai/speech. */
@@ -92,6 +94,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   });
   const portfolio = createPortfolioModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, prices: marketPriceSource(market.service), clock });
   const model = new FakeChatModel();
+  const describer = new FakeDescriber();
   const history = new FakeHistory();
   const backtesting = createBacktestingModule({
     db: database.appDb, requireActiveUser: identity.requireActiveUser, market: market.service, strategies: strategies.service,
@@ -101,7 +104,9 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
     db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub },
     signals: options.signalEngine ?? backtesting.signals, queue: backtesting.queue, clock, log: silentLogger,
   });
+  const journal = createJournalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
   const ai = createAiModule({
+    journal: journal.service, attachmentDescriber: options.attachmentDescriber ?? describer,
     db: database.appDb, requireActiveUser: identity.requireActiveUser,
     ...(options.chat
       ? { providers: options.chat.providers, models: options.chat.models, defaultModelId: options.chat.defaultModelId, fallbackModelIds: [] }
@@ -119,12 +124,11 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   });
   const terminal = createTerminalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub }, account: betterAuthAccount(identity.auth), clock });
   const replay = createReplayModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, events: calendar.events });
-  const journal = createJournalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
   const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay });
   const app = Object.assign(nativeApp, {
     request: (path: string, init?: RequestInit) => nativeApp.handle(new Request(new URL(path, TEST_ORIGIN).href, init)),
   });
-  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, history, model, provider, feed, sms, clock, ...database };
+  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, history, model, describer, provider, feed, sms, clock, ...database };
 }
 
 let clientCount = 0;
