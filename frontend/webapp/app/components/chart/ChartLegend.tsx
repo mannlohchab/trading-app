@@ -2,9 +2,8 @@
 // latest), Sell/Buy at bid/ask with the spread, and the indicator rows. It follows the chart and
 // the quote itself, so live updates re-render only the legend, not the whole chart.
 import { useEffect, useReducer, useState, type ReactNode } from "react";
-import { pairName } from "../../lib/api/market";
+import { pairCaption, pairTicker } from "../../lib/api/market";
 import { formatCompact, formatUsd } from "../../lib/format";
-import { baseAsset } from "../../lib/marketAssets";
 import { useQuote, useTradingStore } from "../../lib/trading-store";
 import type { Candle, Interval, Side } from "../../lib/types";
 import { usePriceFlash } from "../../lib/use-price-flash";
@@ -60,6 +59,7 @@ export function ChartLegend({
   // indicatorsVersion is a prop so a rebuild re-renders this; the values come from the controller.
   void indicatorsVersion;
   const indicators = controller?.indicatorLegend(bar?.time ?? null) ?? [];
+  const caption = pairCaption(symbol);
 
   const up = bar ? bar.close >= bar.open : true;
   const color = up ? "text-ex-up" : "text-ex-down";
@@ -69,11 +69,15 @@ export function ChartLegend({
   return (
     <div className="pointer-events-none absolute left-2 top-2 z-(--z-overlay) flex max-w-[calc(100%-8px)] flex-col items-start gap-1.5 text-label">
       <div className="group pointer-events-auto flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="font-semibold text-ex-text">{pairName(symbol)}</span>
+        <span className="font-semibold text-ex-text">{pairTicker(symbol)}</span>
+        {caption && (
+          <>
+            <Dot />
+            <span className="text-ex-muted">{caption}</span>
+          </>
+        )}
         <Dot />
-        <span className="text-ex-muted">{intervalLabel(interval)}</span>
-        <Dot />
-        <span className="mr-1 text-ex-muted">{baseAsset(symbol)}</span>
+        <span className="mr-1 text-ex-muted">{intervalLabel(interval)}</span>
         <RowIcon label={seriesVisible ? "Hide price" : "Show price"} onClick={onToggleSeries} hover={seriesVisible}>
           {seriesVisible ? <EyeIcon /> : <EyeOffIcon />}
         </RowIcon>
@@ -198,12 +202,10 @@ function TradeBtn({
       type="button"
       onClick={onClick}
       aria-label={`${buy ? "Buy" : "Sell"} at ${price > 0 ? formatUsd(price, precision) : "market"}`}
-      // A glass chip tinted with its side's colour (blue buy, red sell), like a pro terminal's quick
-      // trade box; it deepens on hover and squeezes on click.
       className={`press lg flex min-w-[84px] flex-col items-center justify-center rounded-lg px-2.5 py-1 leading-tight ${flash} ${
         buy
-          ? "text-ex-accent-soft [--lg-tint:color-mix(in_srgb,var(--color-ex-buy)_14%,transparent)] hover:[--lg-tint:color-mix(in_srgb,var(--color-ex-buy)_26%,transparent)]"
-          : "text-ex-down [--lg-tint:color-mix(in_srgb,var(--color-ex-down)_13%,transparent)] hover:[--lg-tint:color-mix(in_srgb,var(--color-ex-down)_24%,transparent)]"
+          ? "text-[var(--color-ex-candle-up)] [--lg-tint:color-mix(in_srgb,var(--color-ex-candle-up)_16%,transparent)] hover:[--lg-tint:color-mix(in_srgb,var(--color-ex-candle-up)_28%,transparent)]"
+          : "text-[var(--color-ex-candle-down)] [--lg-tint:color-mix(in_srgb,var(--color-ex-candle-down)_16%,transparent)] hover:[--lg-tint:color-mix(in_srgb,var(--color-ex-candle-down)_28%,transparent)]"
       }`}
     >
       <span className="font-mono text-body font-semibold">{price > 0 ? formatUsd(price, precision) : "—"}</span>

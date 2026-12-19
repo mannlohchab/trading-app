@@ -142,6 +142,29 @@ export function pairName(symbol: string): string {
   return NAMES[assets[0]] ?? `${assets[0]} / ${assets[1]}`;
 }
 
+const FX_CCY: Record<string, string> = {
+  USD: "US Dollar", EUR: "Euro", GBP: "British Pound", JPY: "Japanese Yen", CHF: "Swiss Franc",
+  AUD: "Australian Dollar", CAD: "Canadian Dollar", NZD: "New Zealand Dollar", INR: "Indian Rupee",
+  CNH: "Chinese Yuan", SGD: "Singapore Dollar", XAU: "Gold", XAG: "Silver",
+};
+
+/** Canonical ticker shown as the primary instrument label: EURUSD, BTCUSDT, RELIANCE. */
+export function pairTicker(symbol: string): string {
+  return symbol;
+}
+
+/** Secondary name under the ticker. Null when it would only repeat the symbol. */
+export function pairCaption(symbol: string): string | null {
+  const exchange = exchangeOf(symbol);
+  let name: string;
+  if (exchange === "NSE") name = NSE_NAMES[symbol] ?? symbol;
+  else if (isForexExchange(exchange)) {
+    name = FX_NAMES[symbol] ?? [symbol.slice(0, 3), symbol.slice(3)].map((c) => FX_CCY[c] ?? c).join(" / ");
+  } else name = pairName(symbol);
+  const compact = name.replace(/[\s/·]/g, "").toUpperCase();
+  return !name || compact === symbol.toUpperCase() ? null : name;
+}
+
 /** Stablecoins and fiat tokens priced near 1 USDT: noise in the market list. */
 const PEGGED = new Set([
   "USDC", "FDUSD", "TUSD", "USDP", "DAI", "USDE", "USD1", "RLUSD", "BFUSD", "XUSD",

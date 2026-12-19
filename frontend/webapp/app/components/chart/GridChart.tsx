@@ -2,7 +2,7 @@
 // user's saved style. Clicking it makes it the active cell, so the toolbar, drawings and keyboard
 // act on it (the full-featured chart moves there).
 import { useEffect, useRef, useState } from "react";
-import { fetchCandles, marketKey, pairName } from "../../lib/api/market";
+import { fetchCandles, marketKey, pairCaption, pairTicker } from "../../lib/api/market";
 import { subscribeCandles, subscribeQuotes } from "../../lib/api/socket";
 import { formatPct, formatUsd } from "../../lib/format";
 import type { Interval, Ticker } from "../../lib/types";
@@ -51,7 +51,7 @@ export function GridChart({
     if (!controller) return;
     const abort = new AbortController();
     controller.setInterval(interval);
-    controller.setWatermark(symbol, `${pairName(symbol)} · ${intervalLabel(interval)}`);
+    controller.setWatermark(symbol, `${pairTicker(symbol)} · ${intervalLabel(interval)}`);
     controller.setBars([]);
     setTicker(null);
     setState("loading");
@@ -103,10 +103,11 @@ export function GridChart({
       <button
         type="button"
         onClick={onActivate}
-        aria-label={`Open ${pairName(symbol)} ${intervalLabel(interval)} as the active chart`}
+        aria-label={`Open ${pairTicker(symbol)} ${intervalLabel(interval)} as the active chart`}
         className="flex h-[26px] shrink-0 items-center gap-2 border-b border-ex-border px-2 text-left hover:bg-ex-panel-2"
       >
-        <span className="truncate text-label font-semibold text-ex-text">{pairName(symbol)}</span>
+        <span className="truncate text-label font-semibold text-ex-text">{pairTicker(symbol)}</span>
+        {pairCaption(symbol) && <span className="truncate text-micro text-ex-muted">{pairCaption(symbol)}</span>}
         <span className="shrink-0 text-micro text-ex-muted">{intervalLabel(interval)}</span>
         {ticker && ticker.last > 0 && (
           <span className={`ml-auto shrink-0 font-mono text-micro ${up ? "text-ex-up" : "text-ex-down"}`}>
@@ -128,7 +129,7 @@ export function GridChart({
         {state === "error" && (
           <div className="absolute inset-0 z-(--z-overlay) flex items-center justify-center">
             <div role="alert" className="text-center">
-              <p className="text-label text-ex-muted">Couldn't load {pairName(symbol)}</p>
+              <p className="text-label text-ex-muted">Couldn't load {pairTicker(symbol)}</p>
               <button
                 type="button"
                 onClick={() => setAttempt((n) => n + 1)}

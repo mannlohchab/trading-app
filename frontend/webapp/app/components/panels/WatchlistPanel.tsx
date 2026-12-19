@@ -1,8 +1,7 @@
 // Watchlist dock panel: starred pairs (plus recent ones) with live prices. Clicking a row opens
 // the pair on the chart; the star adds or removes it, like the symbol search.
 import { useEffect, useMemo, useState } from "react";
-import { fetchTickers, marketKey, pairName } from "../../lib/api/market";
-import { marketAssets } from "../../lib/marketAssets";
+import { fetchTickers, marketKey, pairCaption, pairTicker } from "../../lib/api/market";
 import { subscribeQuotes } from "../../lib/api/socket";
 import { formatPct, formatPrice } from "../../lib/format";
 import { toggleFavoriteSymbol, useFavoriteSymbols, useRecentSymbols } from "../../lib/symbol-prefs";
@@ -36,7 +35,7 @@ function Row({
   const last = ticker?.last ?? 0;
   const flash = usePriceFlash(last, symbol);
   const pct = ticker?.changePct24h ?? 0;
-  const [base, quote] = marketAssets(symbol) ?? [symbol, ""];
+  const caption = pairCaption(symbol);
   return (
     <div
       role="button"
@@ -64,11 +63,8 @@ function Row({
         <Star filled={starred} />
       </button>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-body font-medium text-ex-text">
-          {base}
-          <span className="text-ex-muted">/{quote}</span>
-        </div>
-        <div className="truncate text-micro text-ex-muted">{pairName(symbol)}</div>
+        <div className="truncate text-body font-medium text-ex-text">{pairTicker(symbol)}</div>
+        {caption && <div className="truncate text-micro text-ex-muted">{caption}</div>}
       </div>
       <div className="text-right">
         <div className={`font-mono text-body text-ex-text ${flash}`}>{ticker ? formatPrice(last, ticker.pricePrecision) : "—"}</div>

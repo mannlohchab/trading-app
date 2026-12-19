@@ -8,7 +8,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { Sparkline } from "../components/ui/Sparkline";
 import { useAiActions } from "../lib/ai-chat";
 import { humanizeApiError } from "../lib/api/client";
-import { fetchSparklines, fetchTickerList, pairName, registerExchange } from "../lib/api/market";
+import { fetchSparklines, fetchTickerList, pairCaption, pairTicker, registerExchange } from "../lib/api/market";
 import { formatCompact, formatPrice } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
 import type { Ticker } from "../lib/types";
@@ -19,13 +19,6 @@ export function meta({}: Route.MetaArgs) {
 
 type Row = Ticker & { exchange: string };
 
-const CURRENCY: Record<string, string> = {
-  USD: "US Dollar", EUR: "Euro", GBP: "British Pound", JPY: "Japanese Yen", CHF: "Swiss Franc",
-  AUD: "Australian Dollar", CAD: "Canadian Dollar", NZD: "New Zealand Dollar", INR: "Indian Rupee",
-  CNH: "Chinese Yuan", SGD: "Singapore Dollar", XAU: "Gold", XAG: "Silver",
-};
-/** "Euro · US Dollar" for EURUSD. */
-const fxName = (symbol: string) => [symbol.slice(0, 3), symbol.slice(3)].map((c) => CURRENCY[c] ?? c).join(" · ");
 type CryptoSort = "volume" | "gainers" | "losers";
 type Load<T> = { status: "loading" } | { status: "ready"; data: T } | { status: "error"; message: string };
 
@@ -165,13 +158,13 @@ function MoverCard({ t }: { t: Row }) {
       className="surface spotlight lift rounded-2xl px-4 py-3.5 text-left hover:border-fg/[0.12]"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-body font-semibold text-ex-text">{t.symbol.replace(/USDT$/, "")}</span>
+        <span className="truncate text-body font-semibold text-ex-text">{pairTicker(t.symbol)}</span>
         <span className={`font-mono text-label font-semibold ${t.changePct24h >= 0 ? "text-ex-up" : "text-ex-down"}`}>
           {t.changePct24h >= 0 ? "+" : ""}
           {t.changePct24h.toFixed(2)}%
         </span>
       </div>
-      <div className="mt-0.5 truncate text-micro text-ex-muted">{pairName(t.symbol)}</div>
+      <div className="mt-0.5 truncate text-micro text-ex-muted">{pairCaption(t.symbol)}</div>
       <div className="mt-2 font-mono text-control text-ex-text">{formatPrice(t.last, t.pricePrecision)}</div>
     </button>
   );
@@ -263,16 +256,14 @@ function TickerTable({ state, onRetry, kind, empty }: { state: Load<Row[]>; onRe
           <button type="button" onClick={() => open(t)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
             <PairBadge t={t} kind={kind} />
             <span className="min-w-[112px] flex-1">
-              <span className="block truncate text-body font-semibold text-ex-text">
-                {kind === "forex" ? `${t.symbol.slice(0, 3)}/${t.symbol.slice(3)}` : t.symbol.replace(/USDT$/, "")}
-              </span>
+              <span className="block truncate text-body font-semibold text-ex-text">{pairTicker(t.symbol)}</span>
               <span className="block truncate text-micro text-ex-muted">
-                {kind === "crypto" ? `${pairName(t.symbol)} · Vol ${formatCompact(t.quoteVolume24h)}` : fxName(t.symbol)}
+                {kind === "crypto" ? `${pairCaption(t.symbol) ?? pairTicker(t.symbol)} · Vol ${formatCompact(t.quoteVolume24h)}` : (pairCaption(t.symbol) ?? "")}
               </span>
             </span>
             {/* The 24-hour line: narrower in a narrow list, and left out only when there's no room at all. */}
             <span className="w-[120px] shrink-0 @max-[36rem]:w-[64px] @max-[26rem]:hidden">
-              <RowSparkline t={t} closes={sparklines[t.symbol]} name={kind === "forex" ? `${t.symbol.slice(0, 3)}/${t.symbol.slice(3)}` : t.symbol.replace(/USDT$/, "")} />
+              <RowSparkline t={t} closes={sparklines[t.symbol]} name={pairTicker(t.symbol)} />
             </span>
             <span className="w-[110px] text-right font-mono text-body text-ex-text @max-[36rem]:w-[88px]">{formatPrice(t.last, t.pricePrecision)}</span>
             <ChangePill pct={t.changePct24h} />

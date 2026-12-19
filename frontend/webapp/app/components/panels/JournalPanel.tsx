@@ -1,7 +1,7 @@
 // Trade journal dock panel: every paper fill as a journal entry with a note box, plus totals.
 // Fills come from the account; the notes live in this browser (lib/journal).
 import { useMemo, useState } from "react";
-import { pairName } from "../../lib/api/market";
+import { pairTicker } from "../../lib/api/market";
 import { formatAgo, formatCompact, formatDateTime, formatPrice, formatQty } from "../../lib/format";
 import { setJournalNote, useJournalNotes } from "../../lib/journal";
 import { useTradingStore } from "../../lib/trading-store";
@@ -95,7 +95,7 @@ function JournalRow({ fill, note, open, onToggle }: { fill: Fill; note: string; 
           {buy ? "BUY" : "SELL"}
         </span>
         <span className="min-w-0 flex-1 truncate text-label text-ex-text">
-          {pairName(fill.symbol)}
+          {pairTicker(fill.symbol)}
           <span className="ml-1.5 font-mono text-ex-muted">
             {formatQty(fill.size)} @ {formatPrice(fill.price)}
           </span>
@@ -116,7 +116,7 @@ function JournalRow({ fill, note, open, onToggle }: { fill: Fill; note: string; 
             onChange={(e) => setJournalNote(fill.id, e.target.value)}
             placeholder="Why this trade? Setup, plan, what you'd repeat or avoid…"
             rows={3}
-            aria-label={`Note for ${fill.side} ${pairName(fill.symbol)}`}
+            aria-label={`Note for ${fill.side} ${pairTicker(fill.symbol)}`}
             className="w-full resize-y rounded border border-ex-border-strong bg-ex-panel p-2 text-label text-ex-text placeholder:text-ex-muted focus:border-ex-accent focus:outline-none"
           />
         </div>

@@ -5,6 +5,7 @@ import { humanizeApiError } from "../lib/auth";
 import { articleFocus, earningsFocus, economicFocus, setAiFocus, useAiFocus, type AiFocus } from "../lib/ai-focus";
 import { FocusStrip } from "../components/ai/FocusStrip";
 import { addDays, dayNews, istDay, istTime, listEarnings, listEvents, weekStart, type DayNews, type EarningsItem, type EconomicEvent, type Impact, type Market } from "../lib/calendar/api";
+import { filterEarnings, filterEconomicEvents } from "../lib/calendar/filter";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Calendar — TradingGurukul" }];
@@ -19,6 +20,10 @@ const dot = (impact: Impact | null) => IMPACTS.find((i) => i.id === impact)?.dot
 const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
 const chip = (on: boolean) =>
   `h-8 rounded-full border px-3 text-body ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
+const glassOn = (on: boolean) =>
+  on
+    ? "lg lg-rim relative border-transparent text-ex-text"
+    : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2";
 
 const MARKETS: { id: Market; label: string }[] = [
   { id: "forex", label: "Forex" },
@@ -113,7 +118,9 @@ export default function CalendarPage() {
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [impacts, setImpacts] = useState<Set<Impact>>(new Set(["high", "medium", "low"]));
-  const [currency, setCurrency] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [currencyA, setCurrencyA] = useState("");
+  const [currencyB, setCurrencyB] = useState("");
   const [symbol, setSymbol] = useState("");
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
 
@@ -133,27 +140,25 @@ export default function CalendarPage() {
   useEffect(() => {
     if (tab !== "earnings") return;
     let live = true;
-    const id = setTimeout(() => {
-      setError(null);
-      listEarnings(symbol.trim() || undefined)
-        .then((r) => live && (setEarnings(r.items), setStale(r.stale)))
-        .catch((e) => live && setError(humanizeApiError(e)));
-    }, 300);
+    setError(null);
+    listEarnings()
+      .then((r) => live && (setEarnings(r.items), setStale(r.stale)))
+      .catch((e) => live && setError(humanizeApiError(e)));
     return () => {
       live = false;
-      clearTimeout(id);
     };
-  }, [tab, symbol]);
+  }, [tab]);
 
   const inWeek = useMemo(() => (events ?? []).map((e) => ({ ...e, day: istDay(Date.parse(e.time)) })).filter((e) => days.includes(e.day)), [events, days]);
   const currencies = useMemo(() => [...new Set(inWeek.map((e) => e.currency))].sort(), [inWeek]);
   const visible = useMemo(
-    () => inWeek.filter((e) => (e.impact === "holiday" || (e.impact && impacts.has(e.impact)) || e.impact === null) && (!currency || e.currency === currency)),
-    [inWeek, impacts, currency],
+    () => filterEconomicEvents(inWeek, { impacts, search, currencyA, currencyB }),
+    [inWeek, impacts, search, currencyA, currencyB],
   );
   const byDay = (day: string) => visible.filter((e) => e.day === day);
   const dayEvents = byDay(selected).sort((a, b) => (a.allDay === b.allDay ? a.time.localeCompare(b.time) : a.allDay ? -1 : 1));
-  const dayEarnings = (earnings ?? []).filter((e) => e.reportDate === selected);
+  const matchedEarnings = useMemo(() => filterEarnings(earnings ?? [], symbol), [earnings, symbol]);
+  const dayEarnings = matchedEarnings.filter((e) => e.reportDate === selected);
 
   // The row the user clicked goes to the Calendar assistant as context. It is let go when it is no
   // longer on screen (another day, tab or filter) and when the page closes.
@@ -219,7 +224,7 @@ export default function CalendarPage() {
 
       <div className="mt-3 grid grid-cols-7 gap-2">
         {days.map((d) => {
-          const list = tab === "economic" ? byDay(d) : (earnings ?? []).filter((e) => e.reportDate === d);
+          const list = tab === "economic" ? byDay(d) : matchedEarnings.filter((e) => e.reportDate === d);
           const high = tab === "economic" && list.some((e) => (e as EconomicEvent).impact === "high");
           const on = d === selected;
           return (
@@ -228,11 +233,11 @@ export default function CalendarPage() {
               type="button"
               onClick={() => setSelected(d)}
               aria-pressed={on}
-              className={`flex flex-col items-center rounded-2xl border px-1 py-2.5 ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"} ${d === today && !on ? "ring-1 ring-ex-accent" : ""}`}
+              className={`flex flex-col items-center rounded-2xl border px-1 py-2.5 ${glassOn(on)} ${d === today && !on ? "ring-1 ring-ex-accent" : ""}`}
             >
-              <span className={`text-micro uppercase tracking-wide ${on ? "text-white/80" : "text-ex-muted"}`}>{fmt(d, { weekday: "short" })}</span>
+              <span className={`text-micro uppercase tracking-wide ${on ? "text-ex-text-2" : "text-ex-muted"}`}>{fmt(d, { weekday: "short" })}</span>
               <span className="text-[20px] font-semibold leading-tight">{fmt(d, { day: "numeric" })}</span>
-              <span className={`mt-0.5 flex items-center gap-1 text-micro ${on ? "text-white/80" : "text-ex-muted"}`}>
+              <span className={`mt-0.5 flex items-center gap-1 text-micro ${on ? "text-ex-text-2" : "text-ex-muted"}`}>
                 {high && <span className="size-1.5 rounded-full bg-ex-down" />}
                 {list.length ? `${list.length} event${list.length === 1 ? "" : "s"}` : "—"}
               </span>
@@ -245,22 +250,37 @@ export default function CalendarPage() {
         {tab === "economic" ? (
           <>
             {IMPACTS.map((i) => (
-              <button key={i.id} type="button" aria-pressed={impacts.has(i.id)} onClick={() => toggle(i.id)} className={`${chip(impacts.has(i.id))} flex items-center gap-1.5`}>
+              <button key={i.id} type="button" aria-pressed={impacts.has(i.id)} onClick={() => toggle(i.id)} className={`h-8 rounded-full border px-3 text-body ${glassOn(impacts.has(i.id))} flex items-center gap-1.5`}>
                 <span className={`size-2 rounded-full ${i.dot}`} />
                 {i.label}
               </button>
             ))}
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency" className="h-8 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none focus:border-ex-accent">
-              <option value="">All currencies</option>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search events, currency, or pair"
+              aria-label="Search events, currency, or pair"
+              className="h-8 w-64 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent"
+            />
+            <select value={currencyA} onChange={(e) => setCurrencyA(e.target.value)} aria-label="First currency" className="h-8 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none focus:border-ex-accent">
+              <option value="">Currency</option>
               {currencies.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
             </select>
+            <select value={currencyB} onChange={(e) => setCurrencyB(e.target.value)} aria-label="Second currency" className="h-8 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none focus:border-ex-accent">
+              <option value="">Currency</option>
+              {currencies.map((c) => (
+                <option key={`b-${c}`} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </>
         ) : (
-          <input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Filter by symbol, e.g. AAPL" aria-label="Symbol" maxLength={20} className="h-8 w-64 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent" />
+          <input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Filter by symbol or company, e.g. AAPL" aria-label="Symbol or company" maxLength={40} className="h-8 w-64 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text outline-none placeholder:text-ex-muted focus:border-ex-accent" />
         )}
       </div>
 
@@ -315,7 +335,7 @@ export default function CalendarPage() {
 
         {tab === "earnings" && earnings && !error && (
           <div className="overflow-hidden rounded-2xl border border-ex-border bg-ex-panel shadow-card">
-            {!dayEarnings.length && <p className="p-6 text-center text-body text-ex-muted">No earnings reports on this day{symbol ? " for that symbol" : ""}.</p>}
+            {!dayEarnings.length && <p className="p-6 text-center text-body text-ex-muted">No earnings reports on this day{symbol ? " for that symbol or company" : ""}.</p>}
             {dayEarnings.map((e) => {
               const on = focus?.kind === "earnings" && focus.id === `${e.symbol}-${e.reportDate}`;
               return (

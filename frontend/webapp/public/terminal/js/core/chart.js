@@ -905,7 +905,7 @@ export class Chart extends Emitter {
     const dec = this.priceDec;
     if (ins) {
       html += `<div class="lg-row lg-main">`;
-      if (S.lgTitle) html += `<span class="lg-sym" data-act="symbol">${esc(ins.type === 'EQ' && ins.name && ins.name !== ins.display ? ins.name : ins.display)} · ${esc(this.meta.tf)} · ${esc(ins.exch)}</span>`;
+      if (S.lgTitle) html += `<span class="lg-sym" data-act="symbol">${esc(ins.display || ins.symbol)} · ${esc(this.meta.tf)} · ${esc(ins.exch)}</span>`;
       if (this.meta.mstatus) html += `<span class="lg-status ${this.meta.mstatus === 'open' ? 'open' : ''}">${this.meta.mstatus === 'open' ? 'Market open' : 'Closed'}</span>`;
       if (this.disp?.synthetic) html += `<span class="lg-badge">${esc(this.disp.label)} (synthetic prices)</span>`;
       if (this.meta.source) html += `<span class="lg-badge lg-src">${esc(this.meta.source)}</span>`;
@@ -921,7 +921,7 @@ export class Chart extends Emitter {
       html += `</div>`;
       if (S.buySell && (this.replayCut == null || this.replayTrading) && n) {
         const rp = this.replayCut != null, bid = rp ? null : this.live?.bid, ask = rp ? null : this.live?.ask, last = d.close[n - 1];
-        html += `<div class="lg-row lg-bs"><button class="lg-sell" data-act="sell"><span>${fmtPrice(bid || last, dec)}</span><small>SELL</small></button><span class="lg-spread">${bid && ask ? fmtPrice(ask - bid, dec) : ''}</span><button class="lg-buy" data-act="buy"><span>${fmtPrice(ask || last, dec)}</span><small>BUY</small></button></div>`;
+        html += `<div class="lg-row lg-bs" style="--candle-up:${th.up};--candle-down:${th.down}"><button class="lg-sell" data-act="sell"><span>${fmtPrice(bid || last, dec)}</span><small>SELL</small></button><span class="lg-spread">${bid && ask ? fmtPrice(ask - bid, dec) : ''}</span><button class="lg-buy" data-act="buy"><span>${fmtPrice(ask || last, dec)}</span><small>BUY</small></button></div>`;
       }
       if (S.lgVolume && !d?.synthetic && n && d.volume[i]) html += `<div class="lg-row lg-ind"><span class="lg-name">Volume</span><b style="color:${d.close[i] >= d.open[i] ? th.up : th.down}">${fmtVol(d.volume[i])}</b></div>`;
     }
@@ -1018,7 +1018,7 @@ export class Chart extends Emitter {
       nl();
     };
     if (ins) {
-      if (S.lgTitle) put(`${ins.type === 'EQ' && ins.name && ins.name !== ins.display ? ins.name : ins.display} · ${this.meta.tf} · ${ins.exch}`, th.textStrong, `600 14px ${FONT}`, 12);
+      if (S.lgTitle) put(`${ins.display || ins.symbol} · ${this.meta.tf} · ${ins.exch}`, th.textStrong, `600 14px ${FONT}`, 12);
       if (n && i >= 0 && (S.lgOHLC || S.lgChange)) {
         const o = d.open[i], h = d.high[i], l = d.low[i], c = d.close[i], pc = i > 0 ? d.close[i - 1] : o, col = c >= o ? th.up : th.down, ch = c - pc, chp = pc ? ch / pc * 100 : 0;
         if (S.lgOHLC) for (const [k, v] of [['O', o], ['H', h], ['L', l], ['C', c]]) { put(k, th.text, `13px ${FONT}`, 2); put(fmtPrice(v, dec), col, `13px ${FONT}`, 8); }

@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { EXCHANGE, exchangeOf, pairAssets, pairName } from "../lib/api/market";
+import { EXCHANGE, exchangeOf, pairAssets, pairCaption } from "../lib/api/market";
 import { COMMISSION_RATE, MARKET_BUFFER, orderIssue, requiredCash, sellableQuantity, type OrderField } from "../lib/api/paper";
 import { formatQty, formatUsd } from "../lib/format";
 import { baseAsset, quoteAsset } from "../lib/marketAssets";
 import { setOrderDraft, useOrderDraft } from "../lib/order-draft";
 import { floorToStep, stepFor } from "../lib/pricePrecision";
+import { useTerminal } from "../lib/terminal-bridge/bridge";
 import { useQuote, useTradingStore } from "../lib/trading-store";
 import type { OrderType, Side } from "../lib/types";
 import { usePriceFlash } from "../lib/use-price-flash";
@@ -17,6 +18,29 @@ import { useToast } from "./ui/Toast";
 type SizeUnit = "quote" | "base";
 
 const TYPE_LABEL: Record<OrderType, string> = { market: "Market", limit: "Limit", stop: "Stop" };
+
+const FALLBACK_CANDLES = { up: "var(--color-ex-candle-up)", down: "var(--color-ex-candle-down)" };
+
+/** Candle body colours from the active chart, including any the user picked in settings. */
+function useCandleColors() {
+  const terminal = useTerminal();
+  const chart = terminal?.activeCell?.chart;
+  const [colors, setColors] = useState(FALLBACK_CANDLES);
+  useEffect(() => {
+    if (!chart?.theme) {
+      setColors(FALLBACK_CANDLES);
+      return;
+    }
+    const read = () => {
+      const up = chart.theme.up || FALLBACK_CANDLES.up;
+      const down = chart.theme.down || FALLBACK_CANDLES.down;
+      setColors((prev) => (prev.up === up && prev.down === down ? prev : { up, down }));
+    };
+    read();
+    return chart.on("render", read);
+  }, [chart]);
+  return colors;
+}
 
 /** Rounds a typed price to the pair's tick size, e.g. "64123.456" → "64123.46". */
 function roundToTick(value: string, tickSize: string | null | undefined, precision: number): string {
@@ -32,6 +56,7 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
     useTradingStore();
   const { ticker } = useQuote();
   const { toast } = useToast();
+  const candles = useCandleColors();
 
   const base = baseAsset(symbol);
   const quote = quoteAsset(symbol);
@@ -188,7 +213,7 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
             {fxBase.slice(0, 3)}
           </span>
           <span className="text-control font-semibold tracking-tight text-ex-text">{symbol}</span>
-          <span className="truncate text-body text-ex-muted">{pairName(symbol)}</span>
+          <span className="truncate text-body text-ex-muted">{pairCaption(symbol)}</span>
           {onClose && (
             <IconButton label="Close trade panel" className="ml-auto" onClick={onClose}>
               <CloseIcon />
@@ -215,7 +240,7 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
           {base.slice(0, 3)}
         </span>
         <span className="text-control font-semibold tracking-tight text-ex-text">{symbol}</span>
-        <span className="truncate text-body text-ex-muted">{pairName(symbol)}</span>
+        <span className="truncate text-body text-ex-muted">{pairCaption(symbol)}</span>
         <span className="ml-auto rounded bg-ex-panel-2 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-ex-text">Paper</span>
         {onClose && (
           <IconButton label="Close trade panel" shortcut="Shift+T" onClick={onClose}>
@@ -226,9 +251,9 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
 
       {/* Children don't shrink: when the panel is short this area scrolls instead of squashing them. */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 [&>*]:shrink-0">
-        <div className="grid grid-cols-2 overflow-hidden rounded-md" role="group" aria-label="Side">
-          <SideTile side="sell" active={sellActive} price={bid} precision={pricePrecision} symbol={symbol} onClick={() => selectSide("sell")} />
-          <SideTile side="buy" active={!sellActive} price={ask} precision={pricePrecision} symbol={symbol} onClick={() => selectSide("buy")} />
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Side">
+          <SideTile side="sell" active={sellActive} price={bid} precision={pricePrecision} symbol={symbol} color={candles.down} onClick={() => selectSide("sell")} />
+          <SideTile side="buy" active={!sellActive} price={ask} precision={pricePrecision} symbol={symbol} color={candles.up} onClick={() => selectSide("buy")} />
         </div>
 
         <Tabs
@@ -344,11 +369,11 @@ export function OrderForm({ onClose }: { onClose?: () => void }) {
         <button
           type="submit"
           disabled={submitting}
-          className={`press press--soft sheen flex w-full flex-col items-center rounded-lg bg-gradient-to-b from-white/[0.1] to-transparent py-2.5 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_color-mix(in_srgb,var(--color-ex-shade)_40%,transparent)] disabled:opacity-60 ${
-            sellActive
-              ? "bg-ex-down-strong hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_-10px_rgba(255,69,58,0.75)]"
-              : "bg-ex-up-strong hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_-10px_rgba(48,209,88,0.7)]"
-          }`}
+          className="lg press press--soft flex w-full flex-col items-center rounded-lg py-2.5 disabled:opacity-60"
+          style={{
+            color: sellActive ? candles.down : candles.up,
+            ["--lg-tint" as string]: `color-mix(in srgb, ${sellActive ? candles.down : candles.up} 22%, transparent)`,
+          }}
         >
           <span className="text-price font-bold leading-tight">{submitting ? "Submitting…" : sellActive ? `Sell ${base}` : `Buy ${base}`}</span>
           {!submitting && (
@@ -368,6 +393,7 @@ function SideTile({
   price,
   precision,
   symbol,
+  color,
   onClick,
 }: {
   side: Side;
@@ -375,6 +401,7 @@ function SideTile({
   price: number;
   precision: number;
   symbol: string;
+  color: string;
   onClick: () => void;
 }) {
   const buy = side === "buy";
@@ -384,9 +411,8 @@ function SideTile({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`press press--soft flex flex-col px-3 py-2.5 ${buy ? "items-end text-right" : "items-start text-left"} ${
-        active ? (buy ? "bg-ex-up-dim text-ex-up" : "bg-ex-down-dim text-ex-down") : "bg-ex-bg text-ex-text hover:bg-ex-panel-2"
-      }`}
+      className={`press press--soft flex flex-col rounded-lg px-3 py-2.5 ${buy ? "items-end text-right" : "items-start text-left"} ${active ? "lg" : "border border-ex-border bg-ex-bg text-ex-text hover:bg-ex-panel-2"}`}
+      style={active ? { color, ["--lg-tint" as string]: `color-mix(in srgb, ${color} 20%, transparent)` } : undefined}
     >
       <span className="text-control font-semibold">{buy ? "Buy" : "Sell"}</span>
       <span className={`rounded-sm font-mono text-body font-medium ${flash}`}>{price > 0 ? formatUsd(price, precision) : "—"}</span>

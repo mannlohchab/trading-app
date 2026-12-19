@@ -6,7 +6,7 @@
 // in small child components that read the quote themselves, so this component doesn't re-render
 // with the price.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fetchCandles, marketKey, pairName } from "../../lib/api/market";
+import { fetchCandles, marketKey, pairTicker } from "../../lib/api/market";
 import { subscribeCandles, subscribeTrades } from "../../lib/api/socket";
 import { GRID_CELLS, GRID_CLASS, setActiveCell, updateActiveCell, useChartGrid, getChartGrid } from "../../lib/chart-grid";
 import { formatCompact, formatPrice, formatQty, formatUsd } from "../../lib/format";
@@ -224,7 +224,7 @@ export function TradingChart({
     setReplay(null);
 
     controller.setInterval(interval);
-    controller.setWatermark(symbol, `${pairName(symbol)} · ${intervalLabel(interval)}`);
+    controller.setWatermark(symbol, `${pairTicker(symbol)} · ${intervalLabel(interval)}`);
     controller.setBars([]);
     setHistory("loading");
     setOlderLoading(false);
@@ -621,7 +621,7 @@ export function TradingChart({
     const now = new Date();
     const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     const link = document.createElement("a");
-    link.href = controller.screenshot({ title: `${pairName(symbol)} · ${intervalLabel(interval)} · ${stamp}`, detail });
+    link.href = controller.screenshot({ title: `${pairTicker(symbol)} · ${intervalLabel(interval)} · ${stamp}`, detail });
     link.download = `${symbol}-${interval}-${stamp.replace(/[- :]/g, "")}.png`;
     link.click();
     toast({ tone: "success", title: "Snapshot saved", description: link.download });

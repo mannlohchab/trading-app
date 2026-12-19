@@ -1,7 +1,7 @@
 // Price alerts, kept in this browser. The engine (one per terminal) watches live quotes for the
 // symbols that have active alerts and fires each alert once when its level is reached.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { marketKey, pairName } from "./api/market";
+import { marketKey, pairTicker } from "./api/market";
 import { subscribeQuotes } from "./api/socket";
 import { formatPrice } from "./format";
 import { pushNotification } from "./notifications";
@@ -149,7 +149,7 @@ export function useAlertEngine() {
           continue;
         }
         if (alert.armed === false || !trigger(alert.id)) continue;
-        const title = `${pairName(alert.symbol)} ${alert.condition} ${formatPrice(alert.price)}`;
+        const title = `${pairTicker(alert.symbol)} ${alert.condition} ${formatPrice(alert.price)}`;
         const body = `${alert.symbol} traded at ${formatPrice(last, quote.ticker.pricePrecision)}`;
         pushNotification({ kind: "alert", title, body });
         toast({ tone: "info", title: `Alert: ${title}`, description: body, duration: 8000 });

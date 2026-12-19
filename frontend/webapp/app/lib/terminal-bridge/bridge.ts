@@ -45,7 +45,9 @@ export type TerminalChart = {
   /** The latest tick. */
   live: { ltp?: number } | null;
   replayCut: number | null;
-  settings: { type: string; typeParams?: unknown; [key: string]: unknown };
+  settings: { type: string; typeParams?: unknown; colors?: { up?: string; down?: string }; [key: string]: unknown };
+  /** Live palette, including any candle body colours the user picked in Chart settings. */
+  theme: { up: string; down: string; [key: string]: string };
   meta: { tf?: string; intraday?: boolean; instrument?: { key: string } };
   indicators: Map<string, TerminalIndicator>;
   addIndicator(def: unknown, inputs?: Record<string, unknown>, style?: Record<string, unknown>, opts?: Record<string, unknown>): string;

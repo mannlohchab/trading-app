@@ -2,7 +2,7 @@
 // A trade shows when its notional clears the chosen threshold; buys and sells are totalled into a
 // pressure bar. History starts when the panel opens — the stream carries no past trades.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EXCHANGE, pairName } from "../../lib/api/market";
+import { EXCHANGE, pairTicker } from "../../lib/api/market";
 import { subscribeTrades, type TradeEvent } from "../../lib/api/socket";
 import { formatCompact, formatPrice, formatTime } from "../../lib/format";
 import { useTradingStore } from "../../lib/trading-store";
@@ -136,10 +136,10 @@ export function FlowRadarPanel({ onClose }: { onClose: () => void }) {
                   key={p.key}
                   onClick={() => setSymbol(p.symbol)}
                   className="cursor-pointer hover:bg-ex-panel-2"
-                  title={`Open ${pairName(p.symbol)}`}
+                  title={`Open ${pairTicker(p.symbol)}`}
                 >
                   <td className="px-3 py-1 text-ex-muted">{formatTime(p.time)}</td>
-                  <td className="py-1 font-sans font-medium text-ex-text">{pairName(p.symbol)}</td>
+                  <td className="py-1 font-sans font-medium text-ex-text">{pairTicker(p.symbol)}</td>
                   <td className={`py-1 text-right ${p.sell ? "text-ex-down" : "text-ex-up"}`}>{p.sell ? "SELL" : "BUY"}</td>
                   <td className={`px-3 py-1 text-right font-semibold ${p.sell ? "text-ex-down" : "text-ex-up"}`}>
                     ${formatCompact(p.notional)}

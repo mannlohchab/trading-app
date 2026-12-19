@@ -6,7 +6,7 @@
 // everything animates with transform, opacity or stroke offsets only (see "Chat charts" in app.css).
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ChartCommandData, ChartData } from "../../lib/api/ai";
-import { fetchCandles, pairName, registerExchange } from "../../lib/api/market";
+import { fetchCandles, pairCaption, pairTicker, registerExchange } from "../../lib/api/market";
 import { formatDateTime, formatPct, formatPrice } from "../../lib/format";
 import type { Candle, Interval } from "../../lib/types";
 import { useTradingStore } from "../../lib/trading-store";
@@ -458,17 +458,18 @@ function ChartCard({
 }) {
   const [hover, setHover] = useState<Candle | null>(null);
   const last = model?.bars.at(-1);
-  const name = pairName(symbol);
-  const label = `${name} ${timeframe} chart${model?.overlays.length ? ` with ${model.overlays.map((o) => o.label).filter(Boolean).join(", ")}` : ""}`;
+  const ticker = pairTicker(symbol);
+  const name = pairCaption(symbol);
+  const label = `${ticker} ${timeframe} chart${model?.overlays.length ? ` with ${model.overlays.map((o) => o.label).filter(Boolean).join(", ")}` : ""}`;
 
   return (
     <div className="chat-chart relative overflow-hidden rounded-2xl border border-fg/[0.07] bg-ex-panel shadow-[inset_0_1px_0_color-mix(in_srgb,var(--color-fg)_5%,transparent),0_18px_40px_-24px_color-mix(in_srgb,var(--color-ex-shade)_90%,transparent)]">
       <div className="flex items-center gap-2 px-3.5 pb-1.5 pt-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="truncate font-semibold text-ex-text">{name}</span>
+            <span className="truncate font-semibold text-ex-text">{ticker}</span>
+            {name && <span className="truncate text-label text-ex-muted">{name}</span>}
             <span className="shrink-0 rounded-md bg-fg/[0.06] px-1.5 py-px font-mono text-micro text-ex-muted">
-              {symbol !== name.replace(/\s/g, "").replace("/", "") ? `${symbol} · ` : ""}
               {timeframe}
             </span>
           </div>

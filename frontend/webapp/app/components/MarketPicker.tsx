@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { EXCHANGE, searchMarkets, type ListedMarket } from "../lib/api/market";
+import { EXCHANGE, pairCaption, pairTicker, searchMarkets, type ListedMarket } from "../lib/api/market";
 import { formatCompact, formatPct, formatPrice } from "../lib/format";
-import { marketAssets } from "../lib/marketAssets";
 import { toggleFavoriteSymbol, useFavoriteSymbols, useRecentSymbols } from "../lib/symbol-prefs";
 import { useTradingStore } from "../lib/trading-store";
 import { Kbd } from "./ui/Icon";
@@ -263,7 +262,7 @@ function PickerRow({
 }) {
   const s = rowSymbol(row);
   const m = row.kind === "market" ? row.market : null;
-  const [base, quote] = m ? [m.base, m.quote] : (marketAssets(s) ?? [s, ""]);
+  const caption = m?.name ?? pairCaption(s);
   return (
     <li
       id={id}
@@ -292,9 +291,8 @@ function PickerRow({
         </svg>
       </button>
       <span className="min-w-0 truncate">
-        {base}
-        <span className="text-ex-muted">/{quote}</span>
-        {m && <span className="ml-2 font-sans text-label text-ex-muted">{m.name}</span>}
+        {pairTicker(s)}
+        {caption && caption !== pairTicker(s) && <span className="ml-2 font-sans text-label text-ex-muted">{caption}</span>}
       </span>
       <span className="text-right">{m ? formatPrice(m.last, m.pricePrecision) : ""}</span>
       <span className={`text-right ${m ? (m.changePct24h >= 0 ? "text-ex-up" : "text-ex-down") : ""}`}>{m ? formatPct(m.changePct24h) : ""}</span>

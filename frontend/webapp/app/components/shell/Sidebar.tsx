@@ -1,12 +1,11 @@
 // The app's left sidebar: a translucent macOS-style column with the pages, the paper balance,
-// every AI chat, and the account menu. Collapses to an icon rail (remembered in this browser).
+// and the account menu. Collapses to an icon rail (remembered in this browser).
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { displayName, useAuth } from "../../lib/auth";
 import { formatUsd } from "../../lib/format";
 import { useTradingStore } from "../../lib/trading-store";
 import { Logo } from "../Logo";
-import { SidebarChats } from "./SidebarChats";
 import { useDismiss } from "../ui/dismiss";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { Skeleton } from "../ui/Skeleton";
@@ -206,8 +205,6 @@ export function Sidebar() {
           </li>
         ))}
       </ul>
-
-      {!collapsed && <SidebarChats />}
 
       <div className="mt-auto border-t border-fg/[0.05] p-3">
         <Account collapsed={collapsed} />
