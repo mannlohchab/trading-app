@@ -62,15 +62,25 @@ type Options = {
   info?: (message: string) => void;
 };
 
-/** Spot forex trades from Sunday about 21:00 UTC to Friday about 22:00 UTC. */
+const NEW_YORK = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
+const WEEKDAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+/** The answer for the last minute asked about: prices arrive several a millisecond, all in the same minute. */
+let lastOpen = { minute: Number.NaN, open: false };
+
+/**
+ * Spot forex trades from Sunday 17:00 to Friday 17:00 New York time: 22:00 UTC in winter and 21:00
+ * UTC in summer, which New York time follows by itself. Outside those hours EODHD still sends the odd
+ * quote, often with a wide spread; recorded, those became flat weekend candles with spikes.
+ */
 export function forexOpen(ms: number) {
-  const d = new Date(ms);
-  const day = d.getUTCDay();
-  const hour = d.getUTCHours();
-  if (day === 6) return false;
-  if (day === 0) return hour >= 21;
-  if (day === 5) return hour < 22;
-  return true;
+  const minute = Math.floor(ms / MINUTE);
+  if (minute === lastOpen.minute) return lastOpen.open;
+  const parts = NEW_YORK.formatToParts(new Date(ms));
+  const day = WEEKDAYS[parts.find(p => p.type === 'weekday')?.value ?? ''] ?? 0;
+  const hour = Number(parts.find(p => p.type === 'hour')?.value ?? 0);
+  const open = day === 6 ? false : day === 0 ? hour >= 17 : day === 5 ? hour < 17 : true;
+  lastOpen = { minute, open };
+  return open;
 }
 
 export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
@@ -134,7 +144,8 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   }
 
   minuteBars(symbol: string, from: number, to: number): EodhdBar[] {
-    return (this.minutes.get(symbol) ?? []).filter(b => b.time >= from && b.time <= to).map(b => ({ ...b }));
+    // Weekend minutes recorded before prices were checked against the market's hours stay hidden.
+    return (this.minutes.get(symbol) ?? []).filter(b => b.time >= from && b.time <= to && forexOpen(b.time)).map(b => ({ ...b }));
   }
 
   /**
@@ -235,6 +246,8 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   }
 
   private onPrice(symbol: string, q: ForexQuote) {
+    // The market is shut: a stray quote is not a price, so it moves no candle, minute or ticker.
+    if (!forexOpen(q.time)) return;
     this.quoteBook.set(symbol, q);
     this.record(symbol, q.bid, q.time);
     const listing = this.bySymbol.get(symbol)!;
@@ -330,7 +343,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   private mergeStored(symbol: string, stored: EodhdBar[]) {
     const now = this.now();
     const incoming = stored.filter(b =>
-      b.time > 0 && b.time <= now && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
+      b.time > 0 && b.time <= now && forexOpen(b.time) && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
     if (!incoming.length) return;
     const byTime = new Map<number, EodhdBar>();
     for (const bar of incoming) byTime.set(bar.time, { ...bar });

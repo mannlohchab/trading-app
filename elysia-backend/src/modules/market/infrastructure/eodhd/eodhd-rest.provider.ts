@@ -11,6 +11,7 @@ import type { Candle, Instrument, Ticker } from '../../domain/types';
 import { makeTicker, price, type DailyStats, type ForexQuote } from '../forex-ticker';
 import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type EodhdListing } from './eodhd-catalog';
+import { forexOpen } from './eodhd-live-feed';
 import { INTERVAL_MS, MAX_RANGE_MS, type EodhdBar, type EodhdHttp, type EodhdInterval, type EodhdQuote } from './eodhd-http';
 
 const DAY = 86_400_000;
@@ -136,7 +137,8 @@ export class EodhdRestProvider implements MarketDataProvider {
     for (let requests = 0; requests < MAX_REQUESTS && bars.length < needed; requests++) {
       const window = Math.min(MAX_RANGE_MS[interval], Math.ceil((needed - bars.length) * step * SPREAD) + LAG_MS);
       const from = cursor - window;
-      const page = (await this.options.http.intraday(symbol, interval, from, cursor)).filter(b => b.time <= cursor);
+      // Bars from while the market was shut are stray weekend quotes, not trading.
+      const page = (await this.options.http.intraday(symbol, interval, from, cursor)).filter(b => b.time <= cursor && forexOpen(b.time));
       if (!page.length) break; // no older history
       bars = [...page, ...bars];
       cursor = from - 1;

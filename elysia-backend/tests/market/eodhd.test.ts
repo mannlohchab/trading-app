@@ -29,6 +29,19 @@ describe('catalog', () => {
     expect(forexOpen(utc(22, 0, 0, 13))).toBe(true); // Sunday evening
     expect(forexOpen(utc(23, 0, 0, 11))).toBe(false); // Friday night
   });
+
+  test('opens and closes at 17:00 New York time, through daylight saving', () => {
+    // Winter (EST, UTC-5): the week runs Sunday 22:00 to Friday 22:00 UTC.
+    expect(forexOpen(Date.UTC(2026, 11, 18, 21, 30))).toBe(true); // Friday 16:30 New York
+    expect(forexOpen(Date.UTC(2026, 11, 18, 22, 0))).toBe(false); // Friday 17:00 New York: closed
+    expect(forexOpen(Date.UTC(2026, 11, 20, 21, 30))).toBe(false); // Sunday 16:30 New York
+    expect(forexOpen(Date.UTC(2026, 11, 20, 22, 0))).toBe(true); // Sunday 17:00 New York: open
+    // Summer (EDT, UTC-4): an hour earlier in UTC.
+    expect(forexOpen(Date.UTC(2026, 6, 10, 21, 0))).toBe(false); // Friday 17:00 New York
+    expect(forexOpen(Date.UTC(2026, 6, 10, 20, 59))).toBe(true);
+    expect(forexOpen(Date.UTC(2026, 6, 12, 21, 0))).toBe(true); // Sunday 17:00 New York
+    expect(forexOpen(Date.UTC(2026, 6, 12, 20, 59))).toBe(false);
+  });
 });
 
 function fakeFetch(handler: (url: URL) => Response) {
@@ -131,6 +144,17 @@ function fakeHttp(options: { lagMs?: number; quote?: EodhdQuote; dailyUntil?: nu
 }
 
 describe('REST provider', () => {
+  test('drops history bars from while the market was shut', async () => {
+    const saturday = Date.UTC(2026, 11, 19, 12, 0);
+    const bars: EodhdBar[] = [];
+    for (let t = Date.UTC(2026, 11, 18, 18, 0); t <= saturday; t += HOUR) bars.push({ time: t, open: 1.17, high: 1.18, low: 1.16, close: 1.17 });
+    const http = { intraday: async () => bars, daily: async () => [], quotes: async () => new Map() } as unknown as EodhdHttp;
+    const provider = new EodhdRestProvider({ http, now: () => saturday });
+    const h1 = await provider.fetchCandles('EURUSD', '1h', { limit: 50 });
+    // Friday 18:00 to 21:00 UTC (until 17:00 New York); nothing from the weekend.
+    expect(h1.map(c => new Date(c.openTime).toISOString().slice(0, 13))).toEqual(['2026-12-18T18', '2026-12-18T19', '2026-12-18T20', '2026-12-18T21']);
+  });
+
   test('fills the hours EODHD lags behind from the recorded minute bars', async () => {
     const { http } = fakeHttp({ lagMs: 3 * HOUR });
     const provider = new EodhdRestProvider({ http, now: () => NOW });
@@ -320,6 +344,40 @@ describe('live feed', () => {
     h.advance(4 * MIN);
     expect(h.sockets.length).toBeGreaterThanOrEqual(3);
     expect(h.logs.some(l => l.includes('reconnecting'))).toBe(true);
+  });
+
+  test('ignores quotes that arrive while the market is shut: no candle, minute, saved bar or ticker', () => {
+    const saved: number[] = [];
+    const h = feedHarness({ minuteLog: { load: async () => [], save: async (_s, bar) => { saved.push(bar.time); } } });
+    // Friday, the last minutes of the week.
+    h.setNow(Date.UTC(2026, 11, 18, 21, 58));
+    h.feed.setTopics([ticker('EURUSD'), candles('EURUSD')]);
+    h.sockets[0]!.receive({ status_code: 200 });
+    h.tick('EURUSD', 1.17, Date.UTC(2026, 11, 18, 21, 58, 10));
+    h.tick('EURUSD', 1.171, Date.UTC(2026, 11, 18, 21, 59, 30));
+    h.advance(250);
+    const before = h.events.length;
+    // Saturday: EODHD's stray quotes, one of them far off.
+    for (const [hour, bid] of [[3, 1.1702], [4, 1.19], [5, 1.1703]] as const) {
+      h.setNow(Date.UTC(2026, 11, 19, hour, 0, 5));
+      h.tick('EURUSD', bid, Date.UTC(2026, 11, 19, hour, 0, 5));
+      h.tick('EURUSD', bid, Date.UTC(2026, 11, 19, hour, 1, 5));
+      h.advance(250);
+    }
+    expect(h.events.length).toBe(before);
+    expect(h.feed.minuteBars('EURUSD', 0, Infinity).map(b => b.time)).toEqual([Date.UTC(2026, 11, 18, 21, 58), Date.UTC(2026, 11, 18, 21, 59)]);
+    expect(saved).toEqual([Date.UTC(2026, 11, 18, 21, 58)]);
+    expect(h.feed.prices(['EURUSD']).get('EURUSD')?.bid).toBe(1.171); // Friday's last price stands
+  });
+
+  test('weekend minutes stored before the check are not loaded back', async () => {
+    const friday = { time: Date.UTC(2026, 11, 18, 21, 0), open: 1.17, high: 1.17, low: 1.17, close: 1.17 };
+    const saturday = { time: Date.UTC(2026, 11, 19, 4, 0), open: 1.17, high: 1.19, low: 1.17, close: 1.17 };
+    const h = feedHarness({ minuteLog: { load: async s => (s === 'EURUSD' ? [friday, saturday] : []), save: async () => {} } });
+    h.setNow(Date.UTC(2026, 11, 19, 6, 0));
+    h.feed.prices(['EURUSD']);
+    await h.feed.whenRestored();
+    expect(h.feed.minuteBars('EURUSD', 0, Infinity)).toEqual([friday]);
   });
 
   test('stays connected through a quiet weekend', () => {
