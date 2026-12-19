@@ -4,6 +4,7 @@
 // live preview) for 3+ point tools, double-click / Enter to finish a polyline, Esc to cancel; Shift constrains lines
 // to 0/45/90 degrees; Ctrl/Cmd held flips the magnet; Shift+click with the cursor is a throw-away measure.
 import { TOOLS } from './tools.js';
+import { DrawingAnimator } from './ai-cursors.js';
 import { visibleOnTf, Emitter, uid, hexA, fmtPrice, fmtDate, fmtTime, clamp } from '../core/util.js';
 
 export const DEFAULT_STYLE = { color: '#2962ff', width: 2, dash: 'solid', fill: '#2962ff', fillOpacity: 0.12, extendL: false, extendR: false, fontSize: 14, text: '' };
@@ -33,12 +34,15 @@ export class DrawingManager extends Emitter {
     this.mods = { shift: false, ctrl: false };
     this.styleDefaults = {};
     chart.drawings = this;
+    this.anim = new DrawingAnimator(this);   // cursors that draw the assistant's marks
     this._off = store.on('change', () => { if (this.sel && !this.store.list.some(d => d.id === this.sel)) this.sel = null; chart.invalidate(); });
   }
-  destroy() { this._off?.(); }
+  destroy() { this._off?.(); this.anim.clear(); }
+  /** Draws these marks ({ id, label }) with cursors, as the assistant puts them on the chart. */
+  animate(marks) { this.anim.play(marks); }
   get key() { return this.ch.meta.instrument?.key; }
   get items() { return this.store.forSymbol(this.key); }
-  get visibleItems() { return this.items.filter(d => !d.hidden && visibleOnTf(d.vis, this.ch.meta.tf)); }
+  get visibleItems() { return this.items.filter(d => !d.hidden && visibleOnTf(d.vis, this.ch.meta.tf) && !(this.anim.active && this.anim.hides(d.id))); }
 
   setTool(t) { this.tool = t; this.creating = null; this.measure = null; this.emit('tool', t); this.ch.invalidate(); }
 
@@ -82,6 +86,7 @@ export class DrawingManager extends Emitter {
     let P = d.pts.map(p => this.toPx(p));
     // preview of a drawing still being placed: pad the missing points with the last one so every tool renders
     if (T.n > 0 && P.length < T.n && !T.partial && P.length) while (P.length < T.n) P.push(P[P.length - 1]);
+    if (this.anim.active) P = this.anim.shape(d, P);
     try { return T.geom(P, d, this.ch) || []; } catch (e) { return []; }
   }
   /** pixel positions of a drawing's handles; handle k edits d.pts[k] unless the tool says otherwise */
@@ -93,6 +98,7 @@ export class DrawingManager extends Emitter {
 
   // ---------- rendering
   render(c) {
+    this.anim.frame();
     for (const d of this.visibleItems) this._draw(c, d);
     if (this.creating) this._draw(c, this.creating);
     if (this.measure) this._draw(c, this.measure);
@@ -109,11 +115,12 @@ export class DrawingManager extends Emitter {
     show(sel, true);
     if (this.hoverId && this.hoverId !== this.sel && CURSOR_TOOLS.has(this.tool)) show(this.items.find(x => x.id === this.hoverId), false);
     if (this.creating) show(this.creating, true);
+    this.anim.renderTop(c);
   }
   renderAxisLabels(c, p, ax) {
     const d = this.selected() || this.creating;
     const lab = (price, col) => { const y = this.ch.yOf(p, price); if (!isFinite(y) || y < p.top || y > p.top + p.height) return; c.fillStyle = col; c.fillRect(ax + 1, y - 8.5, 69, 17); c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '12px ' + FONT; c.fillText(fmtPrice(price, this.ch.priceDec), ax + 6, y); };
-    for (const x of this.visibleItems) if (TOOLS[x.tool]?.axisPrice && x !== d) lab(x.pts[0].p, x.style.color);
+    for (const x of this.visibleItems) if (TOOLS[x.tool]?.axisPrice && x !== d && this.anim.labelAlpha(x.id) >= 1) lab(x.pts[0].p, x.style.color);
     if (d && !d.hidden) for (const pt of this._axisPts(d)) if (pt.p != null) lab(pt.p, this.ch.theme.accent);
   }
   /** labels on the time axis: vertical / cross lines always, every anchor of the selected drawing */
@@ -124,7 +131,7 @@ export class DrawingManager extends Emitter {
       c.font = '12px ' + FONT; const txt = ch.meta.intraday ? `${fmtDate(t)}  ${fmtTime(t)}` : fmtDate(t), tw = c.measureText(txt).width + 12;
       c.fillStyle = col; c.fillRect(clamp(x - tw / 2, 0, ch.W - tw), y0 + 3, tw, h - 6); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, clamp(x, tw / 2, ch.W - tw / 2), y0 + h / 2);
     };
-    for (const x of this.visibleItems) if (TOOLS[x.tool]?.axisTime && x !== d) lab(x.pts[0].t, x.style.color);
+    for (const x of this.visibleItems) if (TOOLS[x.tool]?.axisTime && x !== d && this.anim.labelAlpha(x.id) >= 1) lab(x.pts[0].t, x.style.color);
     if (d && !d.hidden) for (const pt of this._axisPts(d)) if (pt.t != null) lab(pt.t, ch.theme.accent);
   }
   _axisPts(d) {
@@ -141,6 +148,10 @@ export class DrawingManager extends Emitter {
     const X0 = ch.plotX0, X1 = ch.plotX0 + ch.plotW, Y0 = 0, Y1 = ch.mainPane.top + ch.mainPane.height;
     c.save();
     c.beginPath(); c.rect(X0, 0, X1 - X0, Y1); c.clip();
+    // Being drawn by an assistant cursor: revealed up to the cursor, its labels fading in after.
+    const cut = this.anim.active ? this.anim.clip(d) : null;
+    if (cut) { c.beginPath(); c.rect(cut.x0, cut.y0, cut.x1 - cut.x0, cut.y1 - cut.y0); c.clip(); }
+    const textAlpha = this.anim.active ? this.anim.labelAlpha(d.id) : 1;
     c.globalAlpha = st.opacity ?? 1;
     const hov = this.hoverId === d.id || this.sel === d.id;
     for (const pr of g) {
@@ -164,12 +175,15 @@ export class DrawingManager extends Emitter {
         if (pr.fill && !pr.noFill) { c.fillStyle = hexA(st.fill || st.color, st.fillOpacity); c.fill(); }
         c.stroke();
       } else if (pr.k === 'text') {
+        if (textAlpha <= 0) continue;
+        c.globalAlpha = (st.opacity ?? 1) * textAlpha;
         const b = textBox(pr, st), size = pr.size || st.fontSize, lh = size * 1.25;
         c.font = `${pr.bold ? '600 ' : ''}${size}px ${FONT}`;
         if (pr.bg) { c.fillStyle = typeof pr.bg === 'string' ? pr.bg : hexA(ch.theme.bg, 0.85); c.fillRect(b[0], b[1], b[2], b[3]); }
         c.fillStyle = pr.color || (typeof pr.bg === 'string' ? '#fff' : st.color); c.textBaseline = 'top'; c.textAlign = pr.align || 'left';
         const pad = pr.bg ? 5 : 0, tx = pr.align === 'center' ? b[0] + b[2] / 2 : pr.align === 'right' ? b[0] + b[2] - pad : b[0] + pad;
         String(pr.text).split('\n').forEach((l, k) => c.fillText(l, tx, b[1] + (pr.bg ? 3 : 0) + k * lh + size * 0.1));
+        c.globalAlpha = st.opacity ?? 1;
       }
     }
     c.restore();

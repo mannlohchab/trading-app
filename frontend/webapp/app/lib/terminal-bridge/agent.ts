@@ -8,6 +8,7 @@ import { resolveParams } from "../../components/chart/indicators";
 import { exchangeOf } from "../api/market";
 import type { Interval } from "../types";
 import type { TerminalApp, TerminalCell, TerminalDrawing, TerminalIndicatorState } from "./bridge";
+import { markLabel } from "./drawings";
 import { fromTerminalDrawing, fromTerminalIndicator, fromTerminalTf, sameInputs, toTerminalDrawing, toTerminalIndicator, toTerminalKey, toTerminalTf } from "./convert";
 
 const keyOf = (symbol: string) => toTerminalKey(symbol, exchangeOf(symbol));
@@ -67,6 +68,25 @@ function reveal(t: TerminalApp, key: string, until: number) {
   };
   show();
   const off = t.on("symbol", show);
+  setTimeout(off, 5000);
+}
+
+/**
+ * Cursors fly in and draw the assistant's new marks (drawings/ai-cursors.js), once the chart shows
+ * the pair they were drawn for. Only marks just drawn: ones already on the chart show as they are.
+ */
+function animate(t: TerminalApp, key: string, drawings: Drawing[]) {
+  const marks = drawings.map((d) => ({ id: d.id, label: markLabel(d) }));
+  const play = () => {
+    const cell = t.activeCell;
+    if (!cell || cell.ins?.key !== key || !cell.chart.n) return false;
+    cell.drawings.animate?.(marks);
+    return true;
+  };
+  if (play()) return;
+  const off = t.on("symbol", () => {
+    if (play()) off();
+  });
   setTimeout(off, 5000);
 }
 
@@ -148,6 +168,7 @@ export function terminalChart(t: TerminalApp): ChartBackend {
         for (const d of drawings) store.add(toTerminalDrawing(d, key));
         saved();
         reveal(t, key, Math.max(0, ...drawings.flatMap((d) => d.points.map((p) => p.time / 1000))));
+        animate(t, key, drawings);
       },
       remove(symbol, ids) {
         const all = store.forSymbol(keyOf(symbol));

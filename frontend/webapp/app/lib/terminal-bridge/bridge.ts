@@ -66,7 +66,12 @@ export type TerminalCell = {
   ins: { key: string; exch: string; symbol: string; display: string; tick?: number } | null;
   tf: string;
   chart: TerminalChart;
-  drawings: { items: TerminalDrawing[]; store: TerminalDrawingStore };
+  drawings: {
+    items: TerminalDrawing[];
+    store: TerminalDrawingStore;
+    /** Cursors draw these marks on the chart (drawings/ai-cursors.js); the label is shown on each cursor. */
+    animate?(marks: { id: string; label: string }[]): void;
+  };
   /** Saved indicators that go on the chart once its first candles are there. */
   _pendingIndicators?: unknown[] | null;
   setSymbol(key: string, tf?: string): Promise<void>;
