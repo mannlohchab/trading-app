@@ -10,10 +10,8 @@ import { Menu } from "./ui/Menu";
 import { Separator } from "./ui/Separator";
 import { ThemeSwitcher } from "./ui/ThemeSwitcher";
 
-/** Tools of our charting terminal, opened inside it (right panel or bottom tab), not in the page's dock. */
+/** Tools of our charting terminal, opened in its right panel, not in the page's dock. */
 export type TerminalTool = "details" | "calendar" | "news" | "screener" | "script";
-const BOTTOM_TOOLS: ReadonlySet<TerminalTool> = new Set(["screener", "script"]);
-export const isTerminalBottomTool = (tool: TerminalTool) => BOTTOM_TOOLS.has(tool);
 
 interface RightDockProps {
   orderOpen: boolean;
@@ -141,7 +139,7 @@ export function RightDock({
   terminalPanels,
   onTerminalTool,
 }: RightDockProps) {
-  const termOn = (tool: TerminalTool) => (isTerminalBottomTool(tool) ? terminalPanels.bottom : terminalPanels.right) === tool;
+  const termOn = (tool: TerminalTool) => terminalPanels.right === tool;
   return (
     <nav
       aria-label="Panels"

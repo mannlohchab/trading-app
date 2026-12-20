@@ -211,7 +211,11 @@ export function dockControls() {
     syncMaxBtns();
   });
   maxBtns.add(max);
-  const col = iconBtn(TI.collapse, 'Collapse panel', () => document.querySelector('#bottom-tabs [data-x="toggle"]')?.click());
+  const col = iconBtn(TI.collapse, 'Collapse panel', () => {
+    const bottom = document.getElementById('bottom');
+    if (bottom && !bottom.classList.contains('hidden') && getComputedStyle(bottom).display !== 'none') document.querySelector('#bottom-tabs [data-x="toggle"]')?.click();
+    else document.getElementById('rh-x')?.click();
+  });
   return [max, col];
 }
 

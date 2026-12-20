@@ -108,6 +108,7 @@ kbd { font: 11px ui-monospace, Menlo, monospace; background: var(--bg3); border:
 .lg-ind { color: var(--muted); } .lg-ind b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .lg-name { cursor: pointer; } .lg-off { opacity: .5; }
 .lg-tools { display: none; gap: 2px; } .lg-row:hover .lg-tools { display: inline-flex; }
+.lg-close { display: inline-flex; align-items: center; justify-content: center; }
 .lg-btn { border: 0; background: var(--bg3); border-radius: 4px; width: 20px; height: 18px; cursor: pointer; font-size: 11px; color: var(--text); padding: 0; }
 .lg-err { color: var(--down); cursor: help; } .lg-warn { color: var(--warn); cursor: help; }
 .chart-badges { position: absolute; left: 0; top: 0; right: 0; pointer-events: none; }

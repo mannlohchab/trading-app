@@ -69,6 +69,18 @@ function localToUtc(tz, day, min) {
   return t;
 }
 
+/** Open and close (UTC seconds) of the session day that `at` falls in, or of that local day when `at` is outside it. */
+export function sessionWindow(tz, time, at) {
+  const r = parseSessionRange(time);
+  if (!r) return null;
+  const [start, end] = r;
+  const local = at + tzOffsetSec(tz, at);
+  let day = Math.floor(local / 86400);
+  const min = Math.floor((local - day * 86400) / 60);
+  if (start > end && min < end) day -= 1;
+  return { openAt: localToUtc(tz, day, start), closeAt: localToUtc(tz, day + (start < end ? 0 : 1), end) };
+}
+
 /**
  * Boxes for every enabled session: { key, name, color, i0, i1, hi, lo, open,
  * close, avg, live, endIndex }. `endIndex` is where the session is scheduled
@@ -106,6 +118,8 @@ export function tradingSessions(bars, sessions, tfSec) {
   for (const b of out) {
     const s = sessions.find(x => x.key === b.key), [start, end] = parseSessionRange(s.time);
     const endT = localToUtc(s.tz, b.day + (start < end ? 0 : 1), end);
+    b.openAt = localToUtc(s.tz, b.day, start);
+    b.closeAt = endT;
     b.live = b.i1 === n - 1 && last + tfSec < endT;
     b.endIndex = b.live ? n - 1 + Math.max(0, Math.ceil((endT - last) / tfSec) - 1) : b.i1;
     delete b.day;

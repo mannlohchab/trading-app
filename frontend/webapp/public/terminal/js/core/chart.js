@@ -685,9 +685,10 @@ export class Chart extends Emitter {
       const hline = (v, dash) => { const y = Math.round(this.yOf(p, v)) + 0.5; c.strokeStyle = bx.color; c.lineWidth = 1; c.setLineDash(dash); c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); c.setLineDash([]); };
       if (I.avg) hline(bx.avg, [1, 3]);
       if (I.openClose) { hline(bx.open, [5, 3]); hline(bx.close, [5, 3]); }
-      if (I.names || I.range) {
-        const txt = [I.names ? bx.name : '', I.range ? (bx.hi - bx.lo).toFixed(dec) : ''].filter(Boolean).join('  ');
-        if (w >= 24) labels.push([txt, bx.color, x0 + 3, bg ? bottom - 4 : Math.max(top + 12, y0 - 2)]);
+      if (I.names || I.hours || I.range) {
+        const hours = I.hours && bx.openAt != null && bx.closeAt != null ? `${fmtTime(bx.openAt)}–${fmtTime(bx.closeAt)}` : '';
+        const txt = [I.names ? bx.name : '', hours, I.range ? (bx.hi - bx.lo).toFixed(dec) : ''].filter(Boolean).join('  ');
+        if (w >= (hours ? 88 : 24)) labels.push([txt, bx.color, x0 + 3, bg ? bottom - 4 : Math.max(top + 12, y0 - 2)]);
       }
     }
     c.restore();
@@ -949,9 +950,13 @@ export class Chart extends Emitter {
       vals.push(`<b style="color:${col}">${isFinite(v) ? (Math.abs(v) >= 1e5 ? fmtVol(v) : (+v).toFixed(2)) : '∅'}</b>`);
     }
     const ins = S.lgIndInputs ? (inst.def.inputs || []).filter(x => x.type !== 'color' && x.type !== 'bool' && x.legend !== false).map(x => inst.inputs[x.key]).join(' ') : '';
+    if (inst.def.id === 'sessions' && inst.inputs.hours !== false && inst.result?.hours) {
+      for (const h of inst.result.hours) vals.push(`<b style="color:${h.color}">${esc(h.name)} ${esc(h.text)}</b>`);
+    }
     return `<div class="lg-row lg-ind${inst.visible ? '' : ' lg-off'}">${S.lgIndTitles ? `<span class="lg-name" data-act="settings" data-id="${inst.id}">${esc(inst.def.short || inst.def.name)}${ins ? ` <span class="lg-dim">${esc(ins)}</span>` : ''}</span>` : ''}${vals.join(' ')}`
       + `${inst.error ? `<span class="lg-err" title="${esc(inst.error)}">⚠</span>` : ''}${inst.def.repaint ? `<span class="lg-warn" title="${esc(inst.def.repaint)}">ⓘ</span>` : ''}`
-      + `<span class="lg-tools"><button class="lg-btn" data-act="toggle" data-id="${inst.id}" title="${inst.visible ? 'Hide' : 'Show'}">${inst.visible ? EYE_SVG : EYEOFF_SVG}</button><button class="lg-btn" data-act="settings" data-id="${inst.id}" title="Settings">${GEAR_SVG}</button><button class="lg-btn" data-act="remove" data-id="${inst.id}" title="Remove">${X_SVG}</button><button class="lg-btn" data-act="more" data-id="${inst.id}" title="More">${MORE_SVG}</button></span></div>`;
+      + `<span class="lg-tools"><button class="lg-btn" data-act="toggle" data-id="${inst.id}" title="${inst.visible ? 'Hide' : 'Show'}">${inst.visible ? EYE_SVG : EYEOFF_SVG}</button><button class="lg-btn" data-act="settings" data-id="${inst.id}" title="Settings">${GEAR_SVG}</button><button class="lg-btn" data-act="more" data-id="${inst.id}" title="More">${MORE_SVG}</button></span>`
+      + `<button class="lg-btn lg-close" data-act="remove" data-id="${inst.id}" title="Remove" aria-label="Remove ${esc(inst.def.short || inst.def.name)}">${X_SVG}</button></div>`;
   }
 
   // ------------------------------------------------------------------ state

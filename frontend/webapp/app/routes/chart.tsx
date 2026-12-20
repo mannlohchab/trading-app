@@ -16,7 +16,7 @@ import { JournalPanel } from "../components/panels/JournalPanel";
 import { ObjectsPanel } from "../components/panels/ObjectsPanel";
 import { OrderBookPanel } from "../components/panels/OrderBookPanel";
 import { WatchlistPanel } from "../components/panels/WatchlistPanel";
-import { RightDock, isTerminalBottomTool, type TerminalTool } from "../components/RightDock";
+import { RightDock, type TerminalTool } from "../components/RightDock";
 import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { Splitter } from "../components/ui/Splitter";
 import { useToast } from "../components/ui/Toast";
@@ -106,10 +106,6 @@ function Terminal() {
   };
   const onTerminalTool = (tool: TerminalTool) =>
     withTerminal((t) => {
-      if (isTerminalBottomTool(tool)) {
-        void t.openBottom(termPanels.bottom === tool ? null : tool);
-        return;
-      }
       const open = t.rightOpen !== tool;
       void t.openRight(open ? tool : null);
       if (open) setLayout({ dockTool: null });

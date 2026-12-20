@@ -136,12 +136,12 @@ export function ChartLegend({
                       <circle cx="18" cy="18" r="2" />
                     </Icon>
                   </RowIcon>
-                  <RowIcon label={`Remove ${def.label}`} onClick={() => onRemoveIndicator(def.id)} danger>
-                    <Icon size={12} strokeWidth={2}>
-                      <path d="M6 6l12 12M18 6 6 18" />
-                    </Icon>
-                  </RowIcon>
                 </span>
+                <RowIcon label={`Remove ${def.label}`} onClick={() => onRemoveIndicator(def.id)} danger>
+                  <Icon size={12} strokeWidth={2}>
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </Icon>
+                </RowIcon>
               </div>
             ))}
         </>

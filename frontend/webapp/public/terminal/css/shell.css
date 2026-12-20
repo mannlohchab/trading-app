@@ -85,6 +85,7 @@
   .tk-seg button { padding: 3px 6px; }
 }
 
-/* Inside the web app's Chart page (app/embed.js): the page's right rail replaces the strip. */
+/* Inside the web app's Chart page (app/embed.js): the page's right rail replaces the strip, and the bottom bar is gone. */
 html.embedded { --strip: 0px; }
 html.embedded #strip { display: none; }
+html.embedded #bottom { display: none; }

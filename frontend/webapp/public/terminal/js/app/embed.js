@@ -12,8 +12,10 @@ export const EMBEDDED = (() => {
 
 /** Terminal panels the page shows instead (terminal id -> what the page opens). */
 export const HOST_PANELS = new Set(['trade', 'ai', 'watchlist', 'alerts', 'objects', 'depth', 'paper']);
-/** Bottom tabs the page replaces (paper: its blotter) or that do not apply inside the app (broker). */
-export const HIDDEN_BOTTOM = new Set(['paper', 'broker']);
+/** The Chart page has no bottom bar. Screener and Script editor open in the terminal's right panel. */
+export const HIDDEN_BOTTOM = new Set(['paper', 'broker', 'screener', 'builder', 'tester', 'options', 'heatmap', 'script', 'journal', 'portfolio', 'console']);
+/** Bottom tools the Chart page opens from its right rail, inside the terminal's right panel. */
+export const RIGHT_DOCK_TOOLS = new Set(['screener', 'script']);
 
 /** Shift+letter panel shortcuts of the page (and ? for its shortcut list). */
 const HOST_KEYS = new Set(['T', 'B', 'S', 'A', 'W', 'D', 'L', 'R', 'O', 'J', 'P']);

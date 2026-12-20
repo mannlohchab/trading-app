@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { parseSessionRange, sessionDay, tzOffsetSec, tradingSessions, SESSION_PRESETS } from '../../public/terminal/js/indicators/sessions.js';
+import { parseSessionRange, sessionDay, sessionWindow, tzOffsetSec, tradingSessions, SESSION_PRESETS } from '../../public/terminal/js/indicators/sessions.js';
 import { computeIndicator, resolveInputs, INDICATORS } from '../../public/terminal/js/indicators/registry.js';
 
 const utc = (s) => Date.parse(s + 'Z') / 1000;
@@ -55,6 +55,15 @@ test('a box carries the high, low, open, close and average close of its bars', (
   expect(x.avg).toBeCloseTo((b.close[x.i0] + b.close[x.i1]) / 2, 9);
   expect(x.live).toBe(false);
   expect(x.endIndex).toBe(x.i1);
+  expect(x.openAt).toBe(utc('2026-01-15T08:00:00'));
+  expect(x.closeAt).toBe(utc('2026-01-15T17:00:00'));
+});
+
+test('session hours follow the chart timezone', () => {
+  const w = sessionWindow('Europe/London', '08:00-17:00', utc('2026-01-15T12:00:00'));
+  expect(w).toEqual({ openAt: utc('2026-01-15T08:00:00'), closeAt: utc('2026-01-15T17:00:00') });
+  const summer = sessionWindow('Europe/London', '08:00-17:00', utc('2026-07-15T12:00:00'));
+  expect(summer).toEqual({ openAt: utc('2026-07-15T07:00:00'), closeAt: utc('2026-07-15T16:00:00') });
 });
 
 test('a range past midnight is one box per night', () => {
@@ -87,6 +96,8 @@ test('the indicator draws Tokyo, London and New York by default, each in its col
   const r = computeIndicator('sessions', b, {}, { tfSec: 900 });
   expect([...new Set(r.boxes.map((x) => x.name))]).toEqual(['Tokyo', 'London', 'New York']);
   expect(r.boxes.find((x) => x.name === 'London').color).toBe('#3b82f6');
+  expect(r.hours.map((x) => x.name)).toEqual(['Tokyo', 'London', 'New York']);
+  expect(r.hours.find((x) => x.name === 'London').text).toMatch(/^\d{2}:\d{2}–\d{2}:\d{2}$/);
   const custom = computeIndicator('sessions', b, { tokyo: false, newyork: false, india: true, londonColor: '#ff0000', londonTime: '09:00-10:00' }, { tfSec: 900 });
   expect(custom.boxes.map((x) => x.name)).toEqual(['India', 'London']);
   const lon = custom.boxes.find((x) => x.name === 'London');

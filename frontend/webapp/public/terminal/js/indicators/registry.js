@@ -17,7 +17,8 @@ import {
   change, roc, tr, atr, linreg, fitLine, correlation, nanArray, istPeriodKey,
   volumeProfile, SOURCES, sum,
 } from './lib.js';
-import { SESSION_PRESETS, tradingSessions } from './sessions.js';
+import { fmtTime } from '../core/util.js';
+import { SESSION_PRESETS, sessionWindow, tradingSessions } from './sessions.js';
 
 // ---------------------------------------------------------------- palette
 
@@ -746,6 +747,7 @@ INDICATORS.sessions = {
     { ...selIn('display', 'Display', ['Boxes', 'Background'], 'Boxes'), legend: false },
     { ...intIn('opacity', 'Fill opacity %', 10, 0, 100), legend: false },
     boolIn('names', 'Session names', true),
+    boolIn('hours', 'Open and close times', true),
     boolIn('range', 'Session range (high − low)', false),
     boolIn('avg', 'Average price line', false),
     boolIn('openClose', 'Open and close lines', false),
@@ -756,7 +758,12 @@ INDICATORS.sessions = {
   notes: 'Hours are local to each market, so daylight saving moves them with the market (London 08:00 is 07:00 UTC in summer). A bar belongs to a session when it opens inside it. Shown on intraday charts only.',
   calc(bars, p, ctx) {
     const sessions = SESSION_PRESETS.filter(s => p[s.key]).map(s => ({ ...s, time: p[s.key + 'Time'], color: p[s.key + 'Color'] || s.color }));
-    return { plots: {}, boxes: tradingSessions(bars, sessions, ctx?.tfSec) };
+    const at = bars.time?.[bars.time.length - 1] ?? Math.floor(Date.now() / 1000);
+    const hours = sessions.flatMap(s => {
+      const w = sessionWindow(s.tz, s.time, at);
+      return w ? [{ name: s.name, color: s.color, text: `${fmtTime(w.openAt)}–${fmtTime(w.closeAt)}` }] : [];
+    });
+    return { plots: {}, boxes: tradingSessions(bars, sessions, ctx?.tfSec), hours };
   },
 };
 
@@ -802,6 +809,7 @@ export function computeIndicator(id, bars, inputs = {}, ctx = {}) {
   if (res.markers) out.markers = res.markers;
   if (res.profile !== undefined) out.profile = res.profile;
   if (res.boxes) out.boxes = res.boxes;
+  if (res.hours) out.hours = res.hours;
   if (res.offsets) out.offsets = res.offsets;
   if (res.error) out.error = res.error;
   return out;

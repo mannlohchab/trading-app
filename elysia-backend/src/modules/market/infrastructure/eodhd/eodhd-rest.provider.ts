@@ -1,4 +1,4 @@
-// MarketDataProvider for spot forex over EODHD. Candles come from its intraday bars (1m, 1h)
+// MarketDataProvider for spot forex over EODHD. Intraday candles come from its 1-minute bars,
 // and daily bars, with the other timeframes built from those. EODHD's REST history runs behind
 // (1-minute bars end at the previous UTC day, hourly ones a few hours back, daily
 // ones yesterday), so the recent end is filled from minute bars the live feed recorded, including
@@ -22,16 +22,25 @@ const STATS_TTL_MS = 15 * 60_000;
 const LAG_MS = 3 * DAY;
 /** Forex trades about five days in seven: windows are widened by this much to hold enough bars. */
 const SPREAD = 1.6;
+const HOUR = 3_600_000;
+/** EODHD's REST history only grows about once a day (the live feed fills the recent end), so a page
+ * of bars is reused for a while: a chart of hourly candles reads 18,000 minutes, several seconds. */
+const PAGE_TTL_MS = 10 * 60_000;
+const PAGE_CACHE_MAX = 16;
 
 /** The intervals EODHD serves; `ratio` is how many source bars make one bar of the timeframe.
- * EODHD's native 5m forex OHLC can diverge sharply from its complete 1m history, so derive 5m from 1m. */
+ * EODHD's own 5m and 1h forex bars are sampled, not built from every price: on EURUSD over a
+ * week, 58% of its 5m bars and 10% of its 1h bars have no wicks, and each opens on average 0.8
+ * and 1.4 pips from the previous close (0.1 pip when built from its 1m bars), so charts look
+ * broken. Every intraday timeframe is therefore built from 1m. 4h UTC buckets that cross the
+ * Friday close keep only the minutes the market was open. */
 const SOURCE: Record<Timeframe, { interval: EodhdInterval | 'd'; ratio: number }> = {
   '1m': { interval: '1m', ratio: 1 },
   '5m': { interval: '1m', ratio: 5 },
-  '15m': { interval: '5m', ratio: 3 },
-  '30m': { interval: '5m', ratio: 6 },
-  '1h': { interval: '1h', ratio: 1 },
-  '4h': { interval: '1h', ratio: 4 },
+  '15m': { interval: '1m', ratio: 15 },
+  '30m': { interval: '1m', ratio: 30 },
+  '1h': { interval: '1m', ratio: 60 },
+  '4h': { interval: '1m', ratio: 240 },
   '1d': { interval: 'd', ratio: 1 },
   '1w': { interval: 'd', ratio: 7 },
   '1M': { interval: 'd', ratio: 31 },
@@ -47,10 +56,12 @@ export interface EodhdLiveSource {
 
 export class EodhdRestProvider implements MarketDataProvider {
   readonly exchange = FOREX_EXCHANGE;
-  readonly refreshClosedTimeframes = ['5m'] as const;
+  /** Built from minutes: stored candles from the old sampled bars are corrected as history loads. */
+  readonly refreshClosedTimeframes = ['5m', '15m', '30m', '1h', '4h'] as const;
   private readonly bySymbol: Map<string, EodhdListing>;
   private stats = new Map<string, { at: number; quote: EodhdQuote }>();
   private pendingStats = new Map<string, Promise<void>>();
+  private pages = new Map<string, { at: number; bars: Promise<EodhdBar[]> }>();
   /** Set after construction: the feed needs the provider (seeds, stats) and the provider needs the feed. */
   live?: EodhdLiveSource;
   /** Closed minutes recorded from EODHD's live feed, used only where REST omitted a minute. */
@@ -118,12 +129,14 @@ export class EodhdRestProvider implements MarketDataProvider {
     const source = SOURCE[timeframe];
     const now = this.now();
     const end = Math.min(endTime ?? now, now);
-    // Leave room for a truncated first 5m bucket when the minute page is clipped to `needed` rows.
-    const needed = limit * source.ratio + (timeframe === '5m' ? 4 : 0);
+    const fromMinutes = source.interval === '1m';
+    const aggregated = fromMinutes && source.ratio > 1;
+    // Leave room for a truncated first bucket when the minute page is clipped to `needed` rows.
+    const needed = limit * source.ratio + (aggregated ? source.ratio - 1 : 0);
     const bars = source.interval === 'd'
       ? await this.dailyBars(symbol, needed, end, now)
       : await this.intradayBars(symbol, source.interval, needed, end);
-    if (timeframe === '5m' && this.minuteHistory && bars.length) {
+    if (fromMinutes && this.minuteHistory && bars.length) {
       try {
         // Keep the supplement within the live feed's three-day recording window. REST wins
         // wherever it has a minute; the store supplies only timestamps the provider omitted.
@@ -136,9 +149,9 @@ export class EodhdRestProvider implements MarketDataProvider {
     }
     const p = listing.precision;
     const valid = bars.filter(b => b.time <= end && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
-    // An incomplete historical minute group is a gap, not a finished 5m candle. The current
-    // forming bucket is allowed to be partial; the recorded minute wins over a stale REST copy.
-    const sourceBars = timeframe === '5m' ? completeFiveMinuteGroups(dedupe(valid), now) : valid;
+    // A minute group with too few minutes is a gap, not a finished candle. The current forming
+    // bucket is allowed to be partial; the recorded minute wins over a stale REST copy.
+    const sourceBars = aggregated ? completeMinuteGroups(dedupe(valid), timeframe, source.ratio, now) : dedupe(valid);
     const candles: Candle[] = sourceBars
       .map(b => ({
         openTime: b.time, closeTime: b.time,
@@ -157,7 +170,7 @@ export class EodhdRestProvider implements MarketDataProvider {
       const window = Math.min(MAX_RANGE_MS[interval], Math.ceil((needed - bars.length) * step * SPREAD) + LAG_MS);
       const from = cursor - window;
       // Bars from while the market was shut are stray weekend quotes, not trading.
-      const page = (await this.options.http.intraday(symbol, interval, from, cursor)).filter(b => b.time <= cursor && forexOpen(b.time));
+      const page = (await this.page(symbol, interval, from, cursor)).filter(b => b.time >= from && b.time <= cursor && forexOpen(b.time));
       if (!page.length) break; // no older history
       bars = [...page, ...bars];
       cursor = from - 1;
@@ -169,6 +182,24 @@ export class EodhdRestProvider implements MarketDataProvider {
     const from = bars.at(-1)?.time ?? -Infinity;
     const tail = this.live?.minuteBars(symbol, from, end) ?? [];
     return [...bars, ...tail];
+  }
+
+  /**
+   * Intraday bars covering `[from, to]`, asked for on whole hours so loads moments apart share one
+   * request. Kept for PAGE_TTL_MS; a failed request is not kept.
+   */
+  private page(symbol: string, interval: EodhdInterval, from: number, to: number): Promise<EodhdBar[]> {
+    const start = Math.floor(from / HOUR) * HOUR, stop = Math.ceil((to + 1) / HOUR) * HOUR;
+    const key = `${symbol}:${interval}:${start}:${stop}`;
+    const now = this.now();
+    const hit = this.pages.get(key);
+    if (hit && now - hit.at < PAGE_TTL_MS) return hit.bars;
+    const bars = this.options.http.intraday(symbol, interval, start, stop);
+    bars.catch(() => this.pages.get(key)?.bars === bars && this.pages.delete(key));
+    this.pages.delete(key);
+    this.pages.set(key, { at: now, bars });
+    for (const [k, v] of this.pages) if (this.pages.size > PAGE_CACHE_MAX || now - v.at >= PAGE_TTL_MS) this.pages.delete(k);
+    return bars;
   }
 
   /** Daily bars ending at `end`, plus today's bar from the delayed quote and the live price. */
@@ -191,15 +222,38 @@ export class EodhdRestProvider implements MarketDataProvider {
 
 const dedupe = (bars: EodhdBar[]) => [...new Map(bars.map(b => [b.time, b])).values()].sort((a, b) => a.time - b.time);
 
-function completeFiveMinuteGroups(bars: EodhdBar[], now: number): EodhdBar[] {
+/**
+ * Minute bars of the buckets that can make an honest candle. A 5m bucket needs every minute the
+ * market was open. Longer ones need four in five: EODHD's minute history skips a couple of minutes
+ * a day, which must not delete an hour, while a stretch nobody recorded must not become a candle.
+ * A 4h bucket that crosses the Friday close is measured against the minutes that were actually
+ * trading, not the full 240. The oldest bucket is dropped when short, since the page may have cut
+ * off its first minutes (and so its open).
+ */
+function completeMinuteGroups(bars: EodhdBar[], timeframe: Timeframe, size: number, now: number): EodhdBar[] {
   const counts = new Map<number, number>();
   for (const bar of bars) {
-    const start = bucketStart(bar.time, '5m', 0, UTC_OFFSET_MS);
+    const start = bucketStart(bar.time, timeframe, 0, UTC_OFFSET_MS);
     counts.set(start, (counts.get(start) ?? 0) + 1);
   }
-  const forming = bucketStart(now, '5m', 0, UTC_OFFSET_MS);
+  const forming = bucketStart(now, timeframe, 0, UTC_OFFSET_MS);
+  const oldest = bars.length ? bucketStart(bars[0]!.time, timeframe, 0, UTC_OFFSET_MS) : NaN;
+  const expected = new Map<number, number>();
+  const openMinutes = (start: number) => {
+    const hit = expected.get(start);
+    if (hit !== undefined) return hit;
+    let n = 0;
+    for (let i = 0; i < size; i++) if (forexOpen(start + i * 60_000)) n++;
+    expected.set(start, n);
+    return n;
+  };
   return bars.filter(bar => {
-    const start = bucketStart(bar.time, '5m', 0, UTC_OFFSET_MS);
-    return start === forming || counts.get(start) === 5;
+    const start = bucketStart(bar.time, timeframe, 0, UTC_OFFSET_MS);
+    if (start === forming) return true;
+    const want = openMinutes(start);
+    if (!want) return false;
+    const count = counts.get(start) ?? 0;
+    const enough = want <= 5 ? want : Math.ceil(want * 0.8);
+    return count >= want || (start !== oldest && count >= enough);
   });
 }

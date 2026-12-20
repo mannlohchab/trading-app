@@ -23,7 +23,7 @@ import { renderLeftBar, renderFavBarEl, setHidden } from './lefttoolbar.js';
 import { toolIcon } from '../drawings/icons.js';
 import { scrollArrows } from './scroll-arrows.js';
 import { Liquidity } from './liquidity.js';
-import { EMBEDDED, HOST_PANELS, HIDDEN_BOTTOM, setupEmbed } from './embed.js';
+import { EMBEDDED, HOST_PANELS, HIDDEN_BOTTOM, RIGHT_DOCK_TOOLS, setupEmbed } from './embed.js';
 const FS_EXIT = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 const BRAND = { name: 'TradingGurukul' };
 // Images ship beside index.html (/img/…); resolve them against this module so they keep
@@ -211,12 +211,19 @@ class App extends Emitter {
       + `<div style="flex:1"></div><button class="lt" data-x="help" title="Help and shortcuts">${ICON.help}</button>`;
     el.onclick = e => { const b = e.target.closest('[data-p],[data-b],[data-x]'); if (!b) return; if (b.dataset.b) return this.openBottom(b.dataset.b); if (b.dataset.x === 'help') return menu(b, [{ label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.dialogs.shortcuts() }, { label: 'Guided tour', action: () => this.tour() }, { label: 'Command palette', key: 'Ctrl K', action: () => this.dialogs.palette() }], { right: false }); this.openRight(this.rightOpen === b.dataset.p ? null : b.dataset.p); };
     const bt = document.getElementById('bottom-tabs');
+    const bottomEl = document.getElementById('bottom');
     const bottom = PANELS.filter(p => p.area === 'bottom' && !p.admin && !(this.embedded && HIDDEN_BOTTOM.has(p.id)));
-    const btX = bt.querySelector('.bt-scroll')?.scrollLeft || 0;
-    bt.innerHTML = `<div class="bt-scroll">${bottom.map(p => `<button class="tab${this.bottomOpen === p.id ? ' on' : ''}" data-p="${p.id}">${esc(p.title)}</button>`).join('')}</div><button class="icon-btn" data-x="toggle" title="Collapse / expand">${ICON.chevron}</button>`;
-    bt.querySelector('.bt-scroll').scrollLeft = btX; scrollArrows(bt.querySelector('.bt-scroll'));
-    this.emit('panels', { right: this.rightOpen || null, bottom: document.getElementById('bottom').classList.contains('collapsed') ? null : this.bottomOpen || null });
-    bt.onclick = e => { const b = e.target.closest('[data-p]'); if (b) return this.openBottom(this.bottomOpen === b.dataset.p && !document.getElementById('bottom').classList.contains('collapsed') ? null : b.dataset.p); if (e.target.closest('[data-x]')) this.openBottom(document.getElementById('bottom').classList.contains('collapsed') ? (this.bottomOpen || bottom[0].id) : null); };
+    const bottomOpen = !this.embedded && this.bottomOpen && !bottomEl.classList.contains('collapsed');
+    bottomEl.classList.toggle('hidden', this.embedded);
+    if (this.embedded) {
+      this.emit('panels', { right: this.rightOpen || null, bottom: null });
+    } else {
+      const btX = bt.querySelector('.bt-scroll')?.scrollLeft || 0;
+      bt.innerHTML = `<div class="bt-scroll">${bottom.map(p => `<button class="tab${this.bottomOpen === p.id ? ' on' : ''}" data-p="${p.id}">${esc(p.title)}</button>`).join('')}</div><button class="icon-btn" data-x="toggle" title="Collapse / expand">${ICON.chevron}</button>`;
+      bt.querySelector('.bt-scroll').scrollLeft = btX; scrollArrows(bt.querySelector('.bt-scroll'));
+      this.emit('panels', { right: this.rightOpen || null, bottom: bottomOpen ? this.bottomOpen || null : null });
+      bt.onclick = e => { const b = e.target.closest('[data-p]'); if (b) return this.openBottom(this.bottomOpen === b.dataset.p && !bottomEl.classList.contains('collapsed') ? null : b.dataset.p); if (e.target.closest('[data-x]')) this.openBottom(bottomEl.classList.contains('collapsed') ? (this.bottomOpen || bottom[0]?.id) : null); };
+    }
   }
   async mountPanel(p, host) {
     let rec = this.panels[p.id];
@@ -246,6 +253,12 @@ class App extends Emitter {
   }
   async openBottom(id) {
     if (this.embedded && id && HOST_PANELS.has(id)) { this.emit('hostpanel', id); return; }
+    // The Chart page has no bottom bar: Screener and Script editor open on the right.
+    if (this.embedded) {
+      if (id && RIGHT_DOCK_TOOLS.has(id)) return this.openRight(this.rightOpen === id ? null : id);
+      if (!id && RIGHT_DOCK_TOOLS.has(this.rightOpen)) return this.openRight(null);
+      return;
+    }
     const b = document.getElementById('bottom');
     if (this.bottomOpen && this.bottomOpen !== id) this.panels[this.bottomOpen]?.hooks?.hide?.();
     if (!id) { b.classList.add('collapsed'); this.panels[this.bottomOpen]?.hooks?.hide?.(); this.renderStrip(); for (const c of this.cells) c.chart.resize(); return; }
@@ -860,7 +873,10 @@ class App extends Emitter {
     for (const t of CHART_TYPES.filter(t => !t.disabled)) cmds.push({ group: 'Chart type', label: t.name, run: () => { this.history(c); c.chart.setType(t.id); this.renderTop(); } });
     for (const d of Object.values(INDICATORS)) cmds.push({ group: 'Add indicator', label: d.name, run: () => this.addIndicator(c, d) });
     for (const [id, t] of Object.entries(TOOLS)) cmds.push({ group: 'Drawing tool', label: t.name, key: t.key, run: () => this.setTool(id) });
-    for (const p of PANELS) cmds.push({ group: 'Panel', label: 'Open ' + p.title, run: () => p.area === 'right' ? this.openRight(p.id) : this.openBottom(p.id) });
+    for (const p of PANELS) {
+      if (this.embedded && p.area === 'bottom' && !RIGHT_DOCK_TOOLS.has(p.id)) continue;
+      cmds.push({ group: 'Panel', label: 'Open ' + p.title, run: () => (p.area === 'right' || (this.embedded && RIGHT_DOCK_TOOLS.has(p.id))) ? this.openRight(p.id) : this.openBottom(p.id) });
+    }
     cmds.push({ group: 'Chart', label: 'Symbol search', run: () => this.topAction('symbol') }, { group: 'Chart', label: 'Chart settings', run: () => D.chartSettings(c) },
       { group: 'Chart', label: 'Toggle log scale', key: 'Alt L', run: () => { c.chart.settings.scaleMode = c.chart.settings.scaleMode === 'log' ? 'normal' : 'log'; c.chart.invalidate(); } },
       { group: 'Chart', label: 'Toggle dark / light theme', run: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark') }, { group: 'Chart', label: 'Bar replay', run: () => this.toggleReplay() },

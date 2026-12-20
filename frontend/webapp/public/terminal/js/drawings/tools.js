@@ -365,7 +365,7 @@ function positionHandles(P) { const x0 = P[0][0], x1 = Math.max(P[1][0], P[2][0]
 function position(P, d, ch, long) {
   const x0 = P[0][0], x1 = Math.max(P[1][0], P[2][0], x0 + 8);
   const e = prOf(ch, P[0][1]), s = prOf(ch, P[1][1]), t = prOf(ch, P[2][1]);
-  const risk = Math.abs(e - s), reward = Math.abs(t - e), rr = risk ? reward / risk : 0;
+  const risk = Math.abs(e - s), reward = Math.abs(t - e);
   const qty = d.style.riskAmount && risk ? Math.max(1, Math.floor(d.style.riskAmount / risk)) : (d.style.qty || 1);
   const pct = v => `${v >= e ? '' : '−'}${Math.abs((v / e - 1) * 100).toFixed(2)}%`, cx = (x0 + x1) / 2;
   const tUp = P[2][1] < P[0][1], sUp = P[1][1] < P[0][1];
@@ -375,7 +375,7 @@ function position(P, d, ch, long) {
     L([x0, P[0][1]], [x1, P[0][1]], { width: 1, color: '#787b86' }),
     T(cx, P[2][1] + (tUp ? -4 : 4), `Target: ${fmtP(ch, t)} (${pct(t)}), Amount: ${fmtPrice(reward * qty, 2)}`, { align: 'center', baseline: tUp ? 'bottom' : 'top', size: 11, bg: '#089981', color: '#fff' }),
     T(cx, P[1][1] + (sUp ? -4 : 4), `Stop: ${fmtP(ch, s)} (${pct(s)}), Amount: ${fmtPrice(risk * qty, 2)}`, { align: 'center', baseline: sUp ? 'bottom' : 'top', size: 11, bg: '#f23645', color: '#fff' }),
-    T(cx, P[0][1], `${long ? 'Long' : 'Short'} ${qty} @ ${fmtP(ch, e)}\nRisk/Reward Ratio: ${rr.toFixed(2)}`, { align: 'center', baseline: 'middle', size: 11, bg: long ? '#089981' : '#f23645', color: '#fff' }),
+    T(cx, P[0][1] - 6, `${long ? 'Long' : 'Short'}  ${pct(s)} / ${pct(t)}`, { align: 'center', baseline: 'bottom', size: 9, bg: long ? '#089981' : '#f23645', color: '#fff' }),
   ];
 }
 

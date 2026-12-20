@@ -195,10 +195,40 @@ describe('REST provider', () => {
     expect(candles[0]).toMatchObject({ open: '1.07', high: '1.082', low: '1.059', close: '1.075' });
   });
 
+  test('fills a 15-minute hole from recorded minutes REST omitted', async () => {
+    const start = utc(10, 0);
+    const minutes: EodhdBar[] = [];
+    for (let i = 0; i < 45; i++) {
+      minutes.push({ time: start + i * MIN, open: 1.07, high: 1.08, low: 1.06, close: 1.075 });
+    }
+    const http = {
+      // REST drops the whole second 15-minute bucket.
+      intraday: async () => minutes.filter((_, i) => i < 15 || i >= 30),
+      daily: async () => [], quotes: async () => new Map(),
+    } as unknown as EodhdHttp;
+    const provider = new EodhdRestProvider({ http, now: () => start + 60 * MIN });
+    provider.minuteHistory = async () => minutes.slice(15, 30);
+    const candles = await provider.fetchCandles('EURUSD', '15m', { limit: 3 });
+    expect(candles.map(c => c.openTime)).toEqual([start, start + 15 * MIN, start + 30 * MIN]);
+  });
+
+  test('fills a 1-minute hole from recorded minutes REST omitted', async () => {
+    const start = utc(10, 0);
+    const minutes: EodhdBar[] = [0, 1, 3, 4].map(i => ({
+      time: start + i * MIN, open: 1.07, high: 1.08, low: 1.06, close: 1.075,
+    }));
+    const http = { intraday: async () => minutes, daily: async () => [], quotes: async () => new Map() } as unknown as EodhdHttp;
+    const provider = new EodhdRestProvider({ http, now: () => start + 10 * MIN });
+    provider.minuteHistory = async () => [{ time: start + 2 * MIN, open: 1.071, high: 1.082, low: 1.059, close: 1.076 }];
+    const candles = await provider.fetchCandles('EURUSD', '1m', { limit: 5 });
+    expect(candles.map(c => c.openTime)).toEqual([0, 1, 2, 3, 4].map(i => start + i * MIN));
+    expect(candles[2]).toMatchObject({ open: '1.071', high: '1.082', low: '1.059', close: '1.076' });
+  });
+
   test('drops history bars from while the market was shut', async () => {
     const saturday = Date.UTC(2026, 11, 19, 12, 0);
     const bars: EodhdBar[] = [];
-    for (let t = Date.UTC(2026, 11, 18, 18, 0); t <= saturday; t += HOUR) bars.push({ time: t, open: 1.17, high: 1.18, low: 1.16, close: 1.17 });
+    for (let t = Date.UTC(2026, 11, 18, 18, 0); t <= saturday; t += MIN) bars.push({ time: t, open: 1.17, high: 1.18, low: 1.16, close: 1.17 });
     const http = { intraday: async () => bars, daily: async () => [], quotes: async () => new Map() } as unknown as EodhdHttp;
     const provider = new EodhdRestProvider({ http, now: () => saturday });
     const h1 = await provider.fetchCandles('EURUSD', '1h', { limit: 50 });
@@ -225,6 +255,21 @@ describe('REST provider', () => {
     const h1 = await provider.fetchCandles('EURUSD', '1h', { limit: 10 });
     expect(h1.at(-1)!.openTime).toBe(utc(10, 0));
     expect(h1.at(-1)!.isClosed).toBe(false);
+
+    const m15 = await provider.fetchCandles('EURUSD', '15m', { limit: 20 });
+    expect(m15.at(-1)!.openTime).toBe(NOW - 15 * MIN);
+    expect(m15.at(-1)!.close).toBe('1.2');
+    const fifteens = new Set(m15.map(c => c.openTime));
+    expect(fifteens.has(NOW - 3 * HOUR)).toBe(false);
+    expect(fifteens.has(NOW - 150 * MIN)).toBe(false);
+
+    const m1 = await provider.fetchCandles('EURUSD', '1m', { limit: 30 });
+    expect(m1.at(-1)!.openTime).toBe(NOW - MIN);
+    expect(m1.some(c => c.openTime === NOW - 150 * MIN)).toBe(false);
+
+    const h4 = await provider.fetchCandles('EURUSD', '4h', { limit: 10 });
+    expect(h4.at(-1)!.openTime).toBe(utc(8, 0));
+    expect(h4.at(-1)!.isClosed).toBe(false);
   });
 
   test('uses recorded minutes over an overlapping stale REST minute', async () => {
@@ -241,14 +286,92 @@ describe('REST provider', () => {
     expect(m5.at(-1)!.openTime).toBe(NOW - 5 * MIN);
   });
 
-  test('builds 15-minute bars from 5-minute ones and pages back for long histories', async () => {
+  test('builds 15-minute to 4-hour bars from 1-minute ones, in one request even for long histories', async () => {
+    for (const [timeframe, size] of [['15m', 15], ['30m', 30], ['1h', 60], ['4h', 240]] as const) {
+      const { calls, http } = fakeHttp();
+      const provider = new EodhdRestProvider({ http, now: () => NOW });
+      const candles = await provider.fetchCandles('EURUSD', timeframe, { limit: timeframe === '4h' ? 100 : 1000 });
+      expect(candles).toHaveLength(timeframe === '4h' ? 100 : 1000);
+      expect(candles[1]!.openTime - candles[0]!.openTime).toBe(size * MIN);
+      expect(calls.every(c => c === 'intraday:1m')).toBe(true);
+      expect(calls.length).toBeGreaterThan(0);
+    }
+  });
+
+  test('a page of history is reused for ten minutes, across timeframes and loads moments apart', async () => {
     const { calls, http } = fakeHttp();
-    const provider = new EodhdRestProvider({ http, now: () => NOW });
-    const candles = await provider.fetchCandles('EURUSD', '15m', { limit: 1000 });
-    expect(candles).toHaveLength(1000);
-    expect(candles[1]!.openTime - candles[0]!.openTime).toBe(15 * MIN);
-    expect(calls.every(c => c === 'intraday:5m')).toBe(true);
-    expect(calls.length).toBeLessThanOrEqual(4);
+    let now = NOW;
+    const provider = new EodhdRestProvider({ http, now: () => now });
+    await provider.fetchCandles('EURUSD', '1h', { limit: 300 });
+    now += 20_000;
+    await provider.fetchCandles('EURUSD', '1h', { limit: 300 });
+    expect(calls).toHaveLength(1);
+    now += 10 * MIN;
+    await provider.fetchCandles('EURUSD', '1h', { limit: 300 });
+    expect(calls).toHaveLength(2);
+  });
+
+  test('a candle built from minutes has real wicks and opens where the minutes open', async () => {
+    // Minutes rise then fall inside each hour: the hourly candle must span them all.
+    const start = Date.UTC(2026, 11, 16, 8, 0);
+    const minutes: EodhdBar[] = [];
+    for (let i = 0; i < 240; i++) {
+      const p = 1.1 + Math.sin(i / 10) * 0.001;
+      minutes.push({ time: start + i * MIN, open: p, high: p + 0.0002, low: p - 0.0002, close: p + 0.0001 });
+    }
+    const http = { intraday: async () => minutes, daily: async () => [], quotes: async () => new Map() } as unknown as EodhdHttp;
+    const h1 = await new EodhdRestProvider({ http, now: () => start + 4 * HOUR }).fetchCandles('EURUSD', '1h', { limit: 4 });
+    expect(h1.map(c => c.openTime)).toEqual([start, start + HOUR, start + 2 * HOUR, start + 3 * HOUR]);
+    for (const [i, c] of h1.entries()) {
+      const group = minutes.slice(i * 60, i * 60 + 60);
+      expect(Number(c.open)).toBeCloseTo(group[0]!.open, 5);
+      expect(Number(c.close)).toBeCloseTo(group.at(-1)!.close, 5);
+      expect(Number(c.high)).toBeCloseTo(Math.max(...group.map(b => b.high)), 5);
+      expect(Number(c.low)).toBeCloseTo(Math.min(...group.map(b => b.low)), 5);
+    }
+    const h4 = await new EodhdRestProvider({ http, now: () => start + 4 * HOUR }).fetchCandles('EURUSD', '4h', { limit: 1 });
+    expect(h4).toHaveLength(1);
+    expect(h4[0]!.openTime).toBe(start);
+    expect(Number(h4[0]!.open)).toBeCloseTo(minutes[0]!.open, 5);
+    expect(Number(h4[0]!.close)).toBeCloseTo(minutes.at(-1)!.close, 5);
+    expect(Number(h4[0]!.high)).toBeCloseTo(Math.max(...minutes.map(b => b.high)), 5);
+    expect(Number(h4[0]!.low)).toBeCloseTo(Math.min(...minutes.map(b => b.low)), 5);
+  });
+
+  test('a 4-hour candle that crosses the Friday close keeps the minutes the market was open', async () => {
+    // Winter close is Friday 22:00 UTC, inside the 20:00–24:00 bucket.
+    const start = Date.UTC(2026, 11, 18, 16, 0);
+    const close = Date.UTC(2026, 11, 18, 22, 0);
+    const minutes: EodhdBar[] = [];
+    for (let t = start; t < close; t += MIN) minutes.push({ time: t, open: 1.17, high: 1.18, low: 1.16, close: 1.171 });
+    const http = { intraday: async () => minutes, daily: async () => [], quotes: async () => new Map() } as unknown as EodhdHttp;
+    const h4 = await new EodhdRestProvider({ http, now: () => Date.UTC(2026, 11, 19, 12, 0) }).fetchCandles('EURUSD', '4h', { limit: 4 });
+    expect(h4.map(c => new Date(c.openTime).toISOString())).toEqual(['2026-12-18T16:00:00.000Z', '2026-12-18T20:00:00.000Z']);
+    expect(h4.at(-1)).toMatchObject({ open: '1.17', close: '1.171', isClosed: true });
+  });
+
+  test('a couple of missing minutes keep the hour; a stretch nobody recorded does not become a candle', async () => {
+    const start = Date.UTC(2026, 11, 16, 8, 0);
+    const minutes: EodhdBar[] = [];
+    for (let i = 0; i < 240; i++) {
+      if (i === 70 || i === 71) continue; // EODHD skips a couple of minutes in the second hour
+      if (i >= 125 && i < 175) continue; // most of the third hour is missing
+      minutes.push({ time: start + i * MIN, open: 1.1, high: 1.11, low: 1.09, close: 1.1 });
+    }
+    // The page starts ten minutes into the first hour, as a clipped request would.
+    const page = minutes.slice(10);
+    const http = { intraday: async () => page, daily: async () => [], quotes: async () => new Map() } as unknown as EodhdHttp;
+    const h1 = await new EodhdRestProvider({ http, now: () => start + 5 * HOUR }).fetchCandles('EURUSD', '1h', { limit: 10 });
+    expect(h1.map(c => (c.openTime - start) / HOUR)).toEqual([1, 3]);
+    // 5m stays strict: the 5-minute bucket missing two minutes is a gap.
+    const m5 = await new EodhdRestProvider({ http, now: () => start + 5 * HOUR }).fetchCandles('EURUSD', '5m', { limit: 100 });
+    expect(m5.some(c => c.openTime === start + 70 * MIN)).toBe(false);
+    expect(m5.some(c => c.openTime === start + 75 * MIN)).toBe(true);
+    // 15m keeps a bucket that is only a couple of minutes short, and drops one that is mostly missing.
+    const m15 = await new EodhdRestProvider({ http, now: () => start + 5 * HOUR }).fetchCandles('EURUSD', '15m', { limit: 20 });
+    expect(m15.some(c => c.openTime === start + 60 * MIN)).toBe(true);
+    expect(m15.some(c => c.openTime === start + 120 * MIN)).toBe(false);
+    expect(m15.some(c => c.openTime === start + 135 * MIN)).toBe(false);
   });
 
   test('adds today’s daily bar from the delayed quote and the live price', async () => {
