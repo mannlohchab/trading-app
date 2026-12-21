@@ -60,6 +60,24 @@ export function buildDisplay(bars, type, params = {}, meta = {}) {
   return d;
 }
 
+/**
+ * Display only: opens each candle at the previous close when the two bars are consecutive, stretching
+ * the wick to reach it. A recorded open is the minute's first quote, a fraction of a pip off the last
+ * close, which shows as broken candles when zoomed in. Gaps in time are kept. `d.bars` stays as
+ * recorded, so indicators (and everything reading the chart's bars) see real prices.
+ */
+export function joinOpens(d, step) {
+  const open = d.open.slice(), high = d.high.slice(), low = d.low.slice();
+  for (let i = 1; i < d.time.length; i++) {
+    if (d.time[i] - d.time[i - 1] !== step) continue;
+    const prev = d.close[i - 1];
+    open[i] = prev;
+    if (prev > high[i]) high[i] = prev;
+    if (prev < low[i]) low[i] = prev;
+  }
+  return { ...d, open, high, low };
+}
+
 export function seriesRange(d, a, b, type) {
   let lo = Infinity, hi = -Infinity;
   const lineOnly = ['line', 'linemarkers', 'step', 'area', 'baseline', 'columns'].includes(type);

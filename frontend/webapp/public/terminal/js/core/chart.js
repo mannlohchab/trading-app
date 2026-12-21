@@ -2,7 +2,7 @@
 // replay cut-off. Original implementation. Drawing tools live in ../drawings/manager.js and plug in via
 // chart.drawings (pointer events are offered to it first).
 import { visibleOnTf, Emitter, clamp, fmtPrice, fmtVol, fmtDate, fmtTime, parts, decimalsFor, hexA, niceStep, lowerBound, monthName, uid } from './util.js';
-import { renderSeries, seriesRange, buildDisplay, CHART_TYPES } from './series.js';
+import { renderSeries, seriesRange, buildDisplay, joinOpens, CHART_TYPES } from './series.js';
 
 export const THEMES = {
   dark: { bg: '#0f0f0f', grid: 'rgba(242,242,242,0.06)', text: '#b2b5be', textStrong: '#dbdbdb', axisBg: '#0f0f0f', border: '#2a2e39',
@@ -175,6 +175,7 @@ export class Chart extends Emitter {
       if (pb && (!n || pb.time > this.bars.time[n - 1])) for (const k of ['time', 'open', 'high', 'low', 'close', 'volume']) this.bars[k].push(pb[k]);
     } else this.bars = r;
     this.disp = buildDisplay(this.bars, this.settings.type, this.settings.typeParams, this.meta);
+    if (this.meta.tf === '1m' && this.meta.instrument?.exch === 'FX' && !this.disp.synthetic && this.n) this.disp = joinOpens(this.disp, this.meta.tfSec);
     this._calcIndicators();
   }
 
