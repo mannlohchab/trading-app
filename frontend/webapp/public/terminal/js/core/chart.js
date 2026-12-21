@@ -104,11 +104,18 @@ export class Chart extends Emitter {
     t.addEventListener('wheel', e => this._wheel(e), { passive: false });
     t.addEventListener('dblclick', e => this._dbl(e));
     t.addEventListener('contextmenu', e => { e.preventDefault(); this.emit('contextmenu', this._hit(e), e); });
-    this.badges.addEventListener('click', e => { const b = e.target.closest('[data-pane]'); if (b) { e.stopPropagation(); this.paneAction(b.dataset.pane, +b.dataset.k); return; } const l = e.target.closest('[data-act]'); if (l) { e.stopPropagation(); this.emit('legend', l.dataset.act, l.dataset.id); } });
+    this.badges.addEventListener('click', e => { const b = e.target.closest('[data-pane]'); if (b) { e.stopPropagation(); this.paneAction(b.dataset.pane, +b.dataset.k); return; } const l = e.target.closest('[data-act]'); this._pressed = false; if (l) { e.stopPropagation(); this.emit('legend', l.dataset.act, l.dataset.id); } });
     this.legend.addEventListener('click', e => {
+      this._pressed = false;
       const b = e.target.closest('[data-act]'); if (!b) return;
       e.stopPropagation();
       this.emit('legend', b.dataset.act, b.dataset.id);
+    });
+    // A live tick redraws the legend. Replacing a button between press and release would lose the click.
+    const release = () => setTimeout(() => { this._pressed = false; });
+    for (const el of [this.legend, this.badges]) el.addEventListener('pointerdown', () => {
+      this._pressed = true;
+      addEventListener('pointerup', release, { once: true }); addEventListener('pointercancel', release, { once: true });
     });
   }
 
@@ -898,6 +905,7 @@ export class Chart extends Emitter {
 
   // ------------------------------------------------------------------ legend
   _legend() {
+    if (this._pressed) return;
     if (!this.settings.showLegend) { this.legend.innerHTML = ''; this.badges.innerHTML = ''; return; }
     const S = this.settings, d = this.disp, n = this.n, th = this.theme;
     const i = this.hover && this.hover.i != null ? clamp(this.hover.i, 0, n - 1) : n - 1;
