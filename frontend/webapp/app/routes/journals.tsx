@@ -1,6 +1,6 @@
 // The user's trading journals: a card for each, and a new one from the trade-by-trade layout or
 // a blank table.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/journals";
 import { CoverView } from "../components/journal/JournalHeader";
@@ -47,6 +47,7 @@ export default function JournalsPage() {
   const [journals, setJournals] = useState<JournalSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
+  const creatingRef = useRef(false);
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -59,6 +60,8 @@ export default function JournalsPage() {
   useEffect(load, []);
 
   const create = async (template: "live" | "blank") => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(template);
     try {
       const { journal } = await createJournal({ template });
@@ -66,6 +69,7 @@ export default function JournalsPage() {
     } catch (err) {
       toast({ tone: "error", title: "Couldn't create the journal", description: humanizeApiError(err) });
       setCreating(null);
+      creatingRef.current = false;
     }
   };
 
@@ -75,9 +79,9 @@ export default function JournalsPage() {
       subtitle="Log every trade with its screenshot, bias and lesson, then sort and filter to see what works."
       actions={
         journals && journals.length > 0 ? (
-          <Button variant="primary" onClick={() => void create("live")} disabled={!!creating}>
+          <button type="button" className="press relative inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-body font-medium text-ex-text lg lg--strong lg-hover lg-rim disabled:pointer-events-none disabled:opacity-50" onClick={() => void create("live")} disabled={!!creating}>
             {I.plus} New journal
-          </Button>
+          </button>
         ) : undefined
       }
     >

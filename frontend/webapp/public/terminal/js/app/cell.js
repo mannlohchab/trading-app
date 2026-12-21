@@ -14,7 +14,9 @@ export class Cell extends Emitter {
     this.app = app; this.el = el; this.idx = idx; this.id = state.id || ('cell' + idx);
     el.innerHTML = '<div class="chart-host"></div><div class="cell-loading hidden">Loading…</div>';
     this.host = el.querySelector('.chart-host'); this.loadingEl = el.querySelector('.cell-loading');
-    this.chart = new Chart(this.host, { id: this.id, settings: Object.assign({ theme: app.theme }, state.settings || {}) });
+    // Saved workspace settings can contain an old per-cell theme. The terminal's current theme
+    // owns all cells, including cells restored after the host has already synchronized themes.
+    this.chart = new Chart(this.host, { id: this.id, settings: { ...(state.settings || {}), theme: app.theme } });
     this.chart.computeFn = (def, bars, inputs, ctx) => def.calc ? (INDICATORS[def.id] === def ? computeIndicator(def.id, bars, inputs, ctx) : def.calc(bars, inputs, ctx)) : null;
     this.feed = new Feed();
     this.drawings = new DrawingManager(this.chart, app.drawingStore);
