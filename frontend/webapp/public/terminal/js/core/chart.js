@@ -683,13 +683,7 @@ export class Chart extends Emitter {
       const x0 = this.xOf(bx.i0) - sp / 2, x1 = this.xOf(i1) + sp / 2, w = Math.max(1, x1 - x0);
       const yh = bg ? top : this.yOf(p, bx.hi), yl = bg ? bottom : this.yOf(p, bx.lo);
       const y0 = Math.min(yh, yl), h = Math.max(1, Math.abs(yl - yh));
-      c.fillStyle = hexA(bx.color, alpha); c.fillRect(x0, y0, w, h);
-      if (!bg) {
-        c.strokeStyle = hexA(bx.color, 0.7); c.lineWidth = 1;
-        if (bx.live && I.extend) c.setLineDash([4, 3]);
-        c.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
-        c.setLineDash([]);
-      }
+      c.fillStyle = hexA(bx.color, alpha); c.fillRect(x0, y0, w, h);   // fill only: no outline round the box
       const hline = (v, dash) => { const y = Math.round(this.yOf(p, v)) + 0.5; c.strokeStyle = bx.color; c.lineWidth = 1; c.setLineDash(dash); c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); c.setLineDash([]); };
       if (I.avg) hline(bx.avg, [1, 3]);
       if (I.openClose) { hline(bx.open, [5, 3]); hline(bx.close, [5, 3]); }
