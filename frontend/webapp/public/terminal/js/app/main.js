@@ -164,19 +164,10 @@ class App extends Emitter {
     if (!!this.replay !== !!this._inReplay) { this._inReplay = !!this.replay; this.emit('replay', this._inReplay); }
   }
 
-  /** Volume profile and liquidity heatmap, one press each (the web app's Chart page). */
+  /** Liquidity heatmap, one press (the web app's Chart page). Volume profile and trading sessions are in the Indicators list. */
   flowButtons(c) {
-    const st = c?.getState().indicators, vp = st?.some(x => x.def === 'vp'), can = this.liquidity.available(c), on = can && this.liquidity.on;
-    return `<button class="tb-btn${vp ? ' on' : ''}" data-a="vprofile" title="Volume profile of the bars on screen">${ICON.vprofile}</button>
-      <button class="tb-btn${on ? ' on' : ''}" data-a="liquidity" ${can ? '' : 'disabled style="opacity:.35"'} title="${can ? 'Liquidity heatmap: resting orders, from the moment it is on' : this.replay ? 'The liquidity heatmap needs the live order book, not a replay' : 'The liquidity heatmap needs a public order book: crypto pairs only'}">${ICON.liquidity}</button>`;
-  }
-  toggleVolumeProfile(c) { this.toggleIndicator(c, 'vp'); }
-  /** Add indicator `id` to the chart, or take every copy of it off. */
-  toggleIndicator(c, id) {
-    if (!c) return;
-    const shown = [...c.chart.indicators.values()].filter(x => x.def.id === id);
-    if (!shown.length) return this.addIndicator(c, INDICATORS[id]);
-    this.history(c); for (const x of shown) c.chart.removeIndicator(x.id); this.dirty(c);
+    const can = this.liquidity.available(c), on = can && this.liquidity.on;
+    return `<button class="tb-btn${on ? ' on' : ''}" data-a="liquidity" ${can ? '' : 'disabled style="opacity:.35"'} title="${can ? 'Liquidity heatmap: resting orders, from the moment it is on' : this.replay ? 'The liquidity heatmap needs the live order book, not a replay' : 'The liquidity heatmap needs a public order book: crypto pairs only'}">${ICON.liquidity}</button>`;
   }
 
   topAction(a, anchor) {
@@ -188,7 +179,7 @@ class App extends Emitter {
       templates: () => this.templatesMenu(anchor), alert: () => D.alert(c), replay: () => this.toggleReplay(anchor),
       undo: () => this.doUndo(), redo: () => this.doRedo(), layout: () => this.layoutMenu(anchor), save: () => this.workspaceMenu(anchor),
       palette: () => D.palette(), trade: () => this.openRight('trade'),
-      vprofile: () => this.toggleVolumeProfile(c), liquidity: () => this.liquidity.toggle(),
+      liquidity: () => this.liquidity.toggle(),
       snap: () => this.snapshot(anchor), theme: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark'), settings: () => D.chartSettings(c),
       full: () => this.toggleFullscreen(),
       user: () => menu(anchor, [...(window.top !== window ? [] : [{ html: `<span class="brand-menu">${brandIcon()}${brandText()}</span>` }, { sep: 1 }]), { head: this.user.email }, { label: 'AI home', action: () => { this.saveNow(); this.page.location.assign('/'); } }, { label: 'Account & broker', icon: 'user', action: () => D.account() }, { label: 'Keyboard shortcuts', icon: 'keyboard', action: () => D.shortcuts() },
