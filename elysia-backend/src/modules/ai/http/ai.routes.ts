@@ -10,7 +10,8 @@ import { AssistantError, REWORKS, type AssistantService, type TurnEvent } from '
 import type { ConversationService } from '../application/conversation.service';
 import type { MorningDecodeService } from '../application/morning-decode.service';
 import { AiProviderError } from '../application/errors';
-import type { MemoryRepository } from '../application/ports';
+import type { LessonRepository, MemoryRepository } from '../application/ports';
+import { checkLesson, LESSON_KINDS, LESSON_LIMITS, type Lesson } from '../domain/lessons';
 import { CONVERSATION_LIMITS } from '../domain/conversation';
 import { APP_SCREENS, ASSISTANT_MODES } from '../domain/turn-context';
 import { APP_PAGES, CHART_STYLES } from '../domain/blocks';
@@ -167,6 +168,7 @@ export function aiRoutes(deps: {
   conversations: ConversationService;
   morningDecode: MorningDecodeService;
   memories: MemoryRepository;
+  lessons: LessonRepository;
   attachments: AttachmentService;
   requireActiveUser: UserGuard;
   /** Voice chat: speaks a reply. Without it the app uses the browser's own voice. */
@@ -242,6 +244,44 @@ export function aiRoutes(deps: {
     return memoryId && (await deps.memories.remove(c.user.id, memoryId))
       ? new Response(null, { status: 204 })
       : Response.json({ error: 'Memory not found.', code: 'NOT_FOUND' }, { status: 404 });
+  });
+
+  /**
+   * What the caller taught the assistant (Customize AI → What I've learned). The assistant adds
+   * lessons from the chat; the user can also write, edit and delete them here.
+   */
+  const lessonView = (l: Lesson) => ({ id: l.id, kind: l.kind, title: l.title, content: l.content, source: l.source, createdAt: l.createdAt, updatedAt: l.updatedAt });
+  const lessonBody = z.strictObject({
+    kind: z.enum(LESSON_KINDS),
+    title: z.string().max(LESSON_LIMITS.titleMax * 2),
+    content: z.string().max(LESSON_LIMITS.contentMax * 2),
+  });
+  routes.get('/lessons', async c => ({ lessons: (await deps.lessons.list(c.user.id)).map(lessonView), limits: { perUser: LESSON_LIMITS.perUser, titleMax: LESSON_LIMITS.titleMax, contentMax: LESSON_LIMITS.contentMax } }));
+  routes.post('/lessons', async c => {
+    const body = await parseJson(c.request, lessonBody);
+    if ('response' in body) return body.response;
+    const checked = checkLesson(body.data);
+    if (!checked.ok) return validationError({ content: checked.error });
+    if ((await deps.lessons.list(c.user.id)).length >= LESSON_LIMITS.perUser) {
+      return Response.json({ error: `You can keep up to ${LESSON_LIMITS.perUser} lessons. Delete one first.`, code: 'LIMIT_REACHED' }, { status: 409 });
+    }
+    return Response.json(lessonView(await deps.lessons.add(c.user.id, checked.lesson, 'USER')), { status: 201 });
+  }, { parse: 'none' });
+  routes.patch('/lessons/:id', async c => {
+    const lessonId = param(c, 'id');
+    if (!lessonId) return Response.json({ error: 'Lesson not found.', code: 'NOT_FOUND' }, { status: 404 });
+    const body = await parseJson(c.request, lessonBody);
+    if ('response' in body) return body.response;
+    const checked = checkLesson(body.data);
+    if (!checked.ok) return validationError({ content: checked.error });
+    const updated = await deps.lessons.update(c.user.id, lessonId, checked.lesson);
+    return updated ? lessonView(updated) : Response.json({ error: 'Lesson not found.', code: 'NOT_FOUND' }, { status: 404 });
+  }, { parse: 'none' });
+  routes.delete('/lessons/:id', async c => {
+    const lessonId = param(c, 'id');
+    return lessonId && (await deps.lessons.remove(c.user.id, lessonId))
+      ? new Response(null, { status: 204 })
+      : Response.json({ error: 'Lesson not found.', code: 'NOT_FOUND' }, { status: 404 });
   });
 
   /**

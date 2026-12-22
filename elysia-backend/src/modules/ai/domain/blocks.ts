@@ -153,6 +153,12 @@ export type SuggestedAction =
   | { kind: 'ask'; label: string; prompt: string };
 export type ActionsBlock = { type: 'actions'; items: SuggestedAction[] };
 
+/** A note under the answer: the assistant learned, updated or forgot one of the user's lessons (domain/lessons). */
+export type LessonBlock = {
+  type: 'lesson';
+  data: { id: string; kind: 'STRATEGY' | 'CORRECTION' | 'STYLE' | 'TERM'; title: string; action: 'learned' | 'updated' | 'forgotten' };
+};
+
 export type ResponseBlock =
   | ActionsBlock
   | MarkdownBlock
@@ -167,6 +173,7 @@ export type ResponseBlock =
   | ChartCommandBlock
   | TerminalCommandBlock
   | NavigateBlock
+  | LessonBlock
   | DisclaimerBlock;
 
 export const DISCLAIMER =
@@ -176,7 +183,7 @@ export const DISCLAIMER =
 export function assembleBlocks(text: string, dataBlocks: ResponseBlock[]): ResponseBlock[] {
   const rank: Record<ResponseBlock['type'], number> = {
     markdown: 0, chart_command: 1, terminal_command: 1, ticker: 1, market_list: 1, chart: 1, market_analysis: 2,
-    strategy_draft: 3, backtest_result: 3, research_run: 3, backtest_analysis: 3, navigate: 4, actions: 4, disclaimer: 5,
+    strategy_draft: 3, backtest_result: 3, research_run: 3, backtest_analysis: 3, navigate: 4, lesson: 4, actions: 4, disclaimer: 5,
   };
   const blocks: ResponseBlock[] = [];
   if (text.trim()) blocks.push({ type: 'markdown', text: text.trim() });

@@ -378,7 +378,8 @@ describe('the chart picture', () => {
     expect(lastUser(0)).toEqual({ role: 'user', content: 'Can you see my trendline?', images: [picture] });
     const system = (t.model.requests[0]!.messages[0] as any).content as string;
     expect(system).toContain('A picture of their chart exactly as it looks now comes with their message');
-    expect(system).toContain('Never say you cannot see their screen or chart');
+    expect(system).toContain('Never say you cannot see their chart');
+    expect(system).not.toContain('No picture of the chart comes with this message');
     // The picture is not stored or sent again with later turns.
     expect(res.body.userMessage.content).toBe('Can you see my trendline?');
     t.model.script([text('OK.'), done()]);
@@ -395,6 +396,20 @@ describe('the chart picture', () => {
     expect(lastUser(0).images).toEqual([picture]);
     expect(lastUser(1).images).toBeUndefined();
     expect(res.body.assistantMessage.content).toBe('From the drawings list: one trendline.');
+    // Without the picture the model is told it cannot see the candles, not to claim it can.
+    const retried = (t.model.requests[1]!.messages[0] as any).content as string;
+    expect(retried).toContain('No picture of the chart comes with this message');
+    expect(retried).not.toContain('Never say you cannot see their chart');
+    expect(retried).not.toContain('A picture of their chart exactly as it looks now comes with their message');
+  });
+
+  test('without a picture the prompt does not claim one', async () => {
+    const id = await newConversation();
+    t.model.script([text('OK.'), done()]);
+    await ask(id, 'What is on my chart?');
+    const system = (t.model.requests[0]!.messages[0] as any).content as string;
+    expect(system).toContain('No picture of the chart comes with this message');
+    expect(system).not.toContain('Never say you cannot see their chart');
   });
 
   test('only image data URLs are accepted', async () => {

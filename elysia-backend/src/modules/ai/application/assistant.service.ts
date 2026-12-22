@@ -14,6 +14,7 @@ import type {
   ModelUsage, PersonaSource, StoredMessage, ToolCall, TurnAttachments, TurnFile, UsageRepository, UserSnapshotSource,
 } from './ports';
 import { containsSensitive, type Memory } from '../domain/memory';
+import type { Lesson } from '../domain/lessons';
 import { renderTurnContext, type ClientTurnContext, type UserSnapshot } from '../domain/turn-context';
 import { ToolInputError, type AssistantTool } from './tools';
 import { coerceToSchema } from './tool-arguments';
@@ -69,6 +70,8 @@ type Deps = {
   };
   /** The user's uploaded files. Without it messages cannot carry files. */
   attachments?: TurnAttachments;
+  /** What the user taught the assistant; every lesson goes into the prompt (domain/lessons). */
+  lessons?: { list(userId: string): Promise<Lesson[]> };
   newId?: () => string;
   log?: (message: string, error?: unknown) => void;
 };
@@ -242,10 +245,14 @@ export class AssistantService {
       const uploadsPromise = this.deps.attachments
         ? this.deps.attachments.recent(input.userId, ATTACHMENT_LIMITS.recentInPrompt, files.map(f => f.id)).catch(error => { this.deps.log?.('Listing earlier uploads failed', error); return []; })
         : Promise.resolve([]);
-      const [persona, snapshot, uploads] = await Promise.all([
+      const lessonsPromise: Promise<Lesson[] | undefined> = this.deps.lessons
+        ? this.deps.lessons.list(input.userId).catch(error => { this.deps.log?.('Listing lessons failed', error); return undefined; })
+        : Promise.resolve(undefined);
+      const [persona, snapshot, uploads, lessons] = await Promise.all([
         this.deps.persona.forUser(input.userId),
         snapshotPromise,
         uploadsPromise,
+        lessonsPromise,
       ]);
       if (this.deps.recall) {
         const memories = await this.recallForTurn(input.userId, content);
@@ -266,27 +273,47 @@ export class AssistantService {
         const group = groupOfTool(t.spec.name);
         return !group || loaded.has(group);
       });
-      const base: ChatMessage[] = [
-        { role: 'system', content: buildSystemPrompt(persona, clock.now(), {
+      // Two versions of the instructions: with the chart picture, and without it (no picture sent,
+      // a model that takes none, or one that refused it), so the model never claims to see candles
+      // it was not shown.
+      const prompts = new Map<boolean, string>();
+      const systemPrompt = (chartPicture: boolean) => {
+        const cached = prompts.get(chartPicture);
+        if (cached) return cached;
+        const built = buildSystemPrompt(persona, clock.now(), {
           webResearch: this.deps.webResearch,
           automaticMemory: !!this.deps.recall,
+          ...(lessons && { lessons }),
+          chartPicture,
           userContext: [
             ...renderTurnContext(snapshot, input.context),
-            ...(input.chartImage ? ['- A picture of their chart exactly as it looks now comes with their message: candles, indicators, drawings (theirs and yours), the price scale and the time axis. Look at it for anything about what is on the chart.'] : []),
+            ...(chartPicture ? ['- A picture of their chart exactly as it looks now comes with their message: candles, indicators, drawings (theirs and yours), the price scale and the time axis. Look at it for anything about what is on the chart.'] : []),
             ...(refs.length ? [attachedNowLine(refs)] : []),
             ...renderRecentUploads(uploads),
           ],
           historyReferences: renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? [])),
           groups: new Set(loaded),
-        }) },
+        });
+        prompts.set(chartPicture, built);
+        return built;
+      };
+      const base: ChatMessage[] = [
+        { role: 'system', content: systemPrompt(!!input.chartImage) },
         ...history.filter(m => m.content).map(m => m.role === 'USER' ? { role: 'user' as const, content: m.content } : { role: 'assistant' as const, content: stripToolMarkup(m.content) }),
         userTurnMessage(input.rework ? reworkMessage(content, input.rework, previousAnswer) : content, input.chartImage, files),
       ];
       // Pictures go only to a model that takes pictures, and are dropped if the model refuses them.
       let picturesOk = true;
       const hasPictures = (messages: ChatMessage[]) => messages.some(x => x.role === 'user' && x.images?.length);
-      const forModel = (messages: ChatMessage[], m: ModelProfile): ChatMessage[] =>
-        picturesOk && m.supportsImages ? messages : messages.map(x => (x.role === 'user' && x.images ? { role: 'user', content: `${x.content}\n\n${NO_PICTURES_NOTE}` } : x));
+      const forModel = (messages: ChatMessage[], m: ModelProfile): ChatMessage[] => {
+        const pictures = picturesOk && !!m.supportsImages;
+        const system = systemPrompt(pictures && !!input.chartImage);
+        return messages.map((x, i) => {
+          if (i === 0 && x.role === 'system') return { role: 'system', content: system };
+          if (!pictures && x.role === 'user' && x.images) return { role: 'user', content: `${x.content}\n\n${NO_PICTURES_NOTE}` };
+          return x;
+        });
+      };
       const turn: ChatMessage[] = [];
       const toolLog: NonNullable<MessageMetadata['toolCalls']> = [];
       let total: ModelUsage = { inputTokens: 0, outputTokens: 0 };

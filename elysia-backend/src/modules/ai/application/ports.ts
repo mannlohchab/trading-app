@@ -4,6 +4,7 @@ import type { HistoryMessage } from '../domain/conversation';
 import type { AiPersona } from '../domain/prompt';
 import type { UserSnapshot } from '../domain/turn-context';
 import type { Memory } from '../domain/memory';
+import type { Lesson, LessonInput, LessonSource } from '../domain/lessons';
 import type { UsageToday } from '../domain/usage-policy';
 import type { AttachmentKind, AttachmentRef } from '../domain/attachments';
 
@@ -224,6 +225,18 @@ export interface MemoryRepository {
    * accepted; extraction itself finishes in the background.
    */
   observe?(userId: string, content: string): Promise<void>;
+}
+
+/** What the user taught the assistant (domain/lessons). Every method is scoped to the user. */
+export interface LessonRepository {
+  /** Oldest first. */
+  list(userId: string): Promise<Lesson[]>;
+  find(userId: string, id: string): Promise<Lesson | null>;
+  add(userId: string, lesson: LessonInput, source: LessonSource): Promise<Lesson>;
+  /** Null when missing or owned by someone else. */
+  update(userId: string, id: string, lesson: LessonInput): Promise<Lesson | null>;
+  /** False when missing or owned by someone else. */
+  remove(userId: string, id: string): Promise<boolean>;
 }
 
 /** What the user has in the app right now, for the start of a turn. Never throws; omits what failed. */

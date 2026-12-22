@@ -4,6 +4,8 @@ import { useState } from "react";
 import { replayCommandOf, requestRunReplay } from "../../lib/run-replay";
 import { useLocation } from "react-router";
 import type { AiBlock, AnalysisData, AppPage, BacktestAnalysisData, ChartCommandData, NavigateData, TerminalCommandData, TickerData } from "../../lib/api/ai";
+import { LESSON_KIND_LABEL } from "../../lib/api/ai";
+import { CustomizeAiDialog } from "./CustomizeAi";
 import { formatCompact, formatPct, formatPrice } from "../../lib/format";
 import { ChartBlockChart, ChartCommandChart } from "./ChatChart";
 import { Markdown } from "./Markdown";
@@ -102,6 +104,29 @@ function TerminalNote({ data, actions }: { data: TerminalCommandData; actions: B
           <li key={i}>{line}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+const LESSON_VERB = { learned: "Learned", updated: "Updated", forgotten: "Forgot" } as const;
+
+/** The AI saved, changed or dropped one of the user's lessons; Edit opens What I've learned. */
+function LessonNote({ data }: { data: Extract<AiBlock, { type: "lesson" }>["data"] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="block-in flex items-center gap-2 rounded-xl border border-ex-border px-3 py-2">
+      <svg viewBox="0 0 24 24" className="size-3.5 shrink-0 text-[var(--color-aurora-teal)]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+        <path d="M12 3l2.6 5.6L20 9.3l-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.4-.7z" />
+      </svg>
+      <span className="min-w-0 truncate text-label text-ex-text">
+        <span className="font-medium">{LESSON_VERB[data.action]}</span>
+        <span className="text-ex-muted"> · {LESSON_KIND_LABEL[data.kind]} · </span>
+        {data.title}
+      </span>
+      <button type="button" onClick={() => setOpen(true)} className="ml-auto shrink-0 text-micro text-ex-accent-soft hover:underline">
+        {data.action === "forgotten" ? "See all" : "Edit"}
+      </button>
+      <CustomizeAiDialog open={open} onClose={() => setOpen(false)} initialTab="learned" />
     </div>
   );
 }
@@ -472,6 +497,8 @@ export function AiBlocks({ blocks, actions, skipMarkdown }: { blocks: AiBlock[];
             return <TerminalNote key={i} data={b.data} actions={actions} />;
           case "navigate":
             return <NavigateNote key={i} data={b.data} actions={actions} />;
+          case "lesson":
+            return <LessonNote key={i} data={b.data} />;
           case "disclaimer":
             return (
               <p key={i} className="text-micro text-ex-muted">

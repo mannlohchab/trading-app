@@ -1,7 +1,9 @@
 // Customize AI: how TradingGurukul AI answers this user in every chat. Their own standing
-// instructions plus answer length and level, saved in their AI preferences on the server.
+// instructions plus answer length and level, saved in their AI preferences on the server, and
+// "What I've learned": the strategies, corrections, style and terms they taught it.
 import { useEffect, useState } from "react";
 import { aiErrorMessage, CUSTOM_INSTRUCTIONS_MAX, getAiPreferences, saveAiPreferences, type AiPreferences } from "../../lib/api/ai";
+import { LessonsPanel } from "./LessonsPanel";
 import { IconButton } from "../ui/IconButton";
 import { Modal } from "../ui/Modal";
 import { Skeleton } from "../ui/Skeleton";
@@ -66,11 +68,18 @@ function Segmented<T extends string>({ label, options, value, onChange }: { labe
   );
 }
 
-export function CustomizeAiDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export type CustomizeTab = "instructions" | "learned";
+
+export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }: { open: boolean; onClose: () => void; initialTab?: CustomizeTab }) {
+  const [tab, setTab] = useState<CustomizeTab>(initialTab);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -109,7 +118,32 @@ export function CustomizeAiDialog({ open, onClose }: { open: boolean; onClose: (
       <div className="flex h-11 items-center gap-2 border-b border-ex-border px-4">
         <SlidersIcon className="size-4 text-ex-muted" />
         <h2 className="text-control font-semibold text-ex-text">Customize AI</h2>
+        <div role="tablist" aria-label="Customize AI" className="ml-auto flex rounded-full bg-fg/[0.05] p-0.5">
+          {([["instructions", "Instructions"], ["learned", "What I've learned"]] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`press h-7 rounded-full px-3 text-label transition-colors ${tab === id ? "bg-ex-text font-medium text-ex-bg" : "text-ex-text-2 hover:text-ex-text"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
+      {tab === "learned" ? (
+        <>
+          <LessonsPanel />
+          <div className="flex items-center justify-end gap-2 border-t border-ex-border px-4 py-3">
+            <button type="button" onClick={onClose} className="press h-8 rounded-full bg-ex-text px-4 text-label font-medium text-ex-bg hover:bg-fg">
+              Done
+            </button>
+          </div>
+        </>
+      ) : (
+      <>
       <div className="space-y-4 p-4">
         {loadError && <p className="text-label text-ex-down">{loadError}</p>}
         {!draft && !loadError && (
@@ -161,6 +195,8 @@ export function CustomizeAiDialog({ open, onClose }: { open: boolean; onClose: (
           {saving ? "Saving…" : "Save"}
         </button>
       </div>
+      </>
+      )}
     </Modal>
   );
 }

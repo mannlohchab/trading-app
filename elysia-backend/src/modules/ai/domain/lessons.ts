@@ -1,0 +1,101 @@
+// What the user taught the assistant. Pure. A lesson is a rule the trader wants the assistant to
+// work by from now on: one of their own strategies or setups, a correction of a mistake it made,
+// how they want answers, or a term of theirs. Unlike memories (short facts Mem0 pulls out of chat),
+// lessons are written whole, are all in every prompt, and make up the assistant's persona for this
+// user: it analyses and plans the way they taught it.
+
+export const LESSON_KINDS = ['STRATEGY', 'CORRECTION', 'STYLE', 'TERM'] as const;
+export type LessonKind = (typeof LESSON_KINDS)[number];
+export type LessonSource = 'AI' | 'USER';
+
+export const LESSON_LIMITS = {
+  perUser: 40,
+  titleMax: 80,
+  contentMax: 1200,
+  writesPerTurn: 3,
+  /** Characters of lesson text in one prompt; past it, the rest are listed by title for get_lesson. */
+  promptBudget: 9000,
+} as const;
+
+export type Lesson = { id: string; kind: LessonKind; title: string; content: string; source: LessonSource; createdAt: Date; updatedAt: Date };
+export type LessonInput = { kind: LessonKind; title: string; content: string };
+
+export const LESSON_LABEL: Record<LessonKind, string> = {
+  STRATEGY: 'Their strategies and setups',
+  CORRECTION: 'Corrections (mistakes you must not repeat)',
+  STYLE: 'How they want answers',
+  TERM: 'Their terms',
+};
+
+/**
+ * Lessons are long and full of prices ("entries between 24850 and 24900"), so the memory rule
+ * about long digit runs does not apply; credentials, contact details and identity documents do.
+ */
+const SENSITIVE: { pattern: RegExp; reason: string }[] = [
+  { pattern: /[\w.+-]+@[\w-]+\.[\w.]+/, reason: 'an email address' },
+  { pattern: /\+\d[\d\s-]{9,}/, reason: 'a phone number' },
+  { pattern: /\b(?:\d{4}[\s-]?){3}\d{4}\b/, reason: 'a card number' },
+  { pattern: /\b(?:password|passcode|otp|one[- ]time code|cvv|api[ _-]?key|secret key|seed phrase|recovery phrase|private key)\b/i, reason: 'a credential' },
+  { pattern: /\b(?:aadhaar|pan card|passport|ssn|social security)\b/i, reason: 'an identity document' },
+];
+
+export type LessonCheck = { ok: true; lesson: LessonInput } | { ok: false; error: string };
+
+const oneLine = (s: string) => s.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** Keeps the user's line breaks (rules are often lists) but no blank runs or tabs. */
+const tidy = (s: string) => s.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+
+export function checkLesson(raw: { kind: string; title: string; content: string }): LessonCheck {
+  if (!(LESSON_KINDS as readonly string[]).includes(raw.kind)) return { ok: false, error: `kind must be one of ${LESSON_KINDS.join(', ')}.` };
+  const title = oneLine(raw.title);
+  const content = tidy(raw.content);
+  if (!title) return { ok: false, error: 'Give the lesson a short title.' };
+  if (!content) return { ok: false, error: 'The lesson is empty.' };
+  if (title.length > LESSON_LIMITS.titleMax) return { ok: false, error: `Keep the title under ${LESSON_LIMITS.titleMax} characters.` };
+  if (content.length > LESSON_LIMITS.contentMax) return { ok: false, error: `Keep a lesson under ${LESSON_LIMITS.contentMax} characters; split a long playbook into one lesson per setup.` };
+  const reason = SENSITIVE.find(s => s.pattern.test(`${title}\n${content}`))?.reason;
+  if (reason) return { ok: false, error: `Not saved: it looks like ${reason}. Never store contact details, card numbers, credentials or identity documents.` };
+  return { ok: true, lesson: { kind: raw.kind as LessonKind, title, content } };
+}
+
+/** Same title within the same kind, ignoring case and punctuation: the same lesson again. */
+export const sameLesson = (a: Pick<Lesson, 'kind' | 'title'>, b: Pick<Lesson, 'kind' | 'title'>) => {
+  const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return a.kind === b.kind && key(a.title) === key(b.title);
+};
+
+/** Corrections first: they are the ones a model is most likely to get wrong again. */
+const ORDER: LessonKind[] = ['CORRECTION', 'STRATEGY', 'TERM', 'STYLE'];
+
+/**
+ * The lessons as prompt lines, grouped by kind. Text is user data: each lesson is fenced and its
+ * lines indented so a row can never pose as prompt structure. Over the budget, the newest lessons
+ * keep their text and the rest are listed by title (get_lesson reads one).
+ */
+export function renderLessons(lessons: Lesson[], budget: number = LESSON_LIMITS.promptBudget): string[] {
+  if (!lessons.length) return [];
+  const byRecent = [...lessons].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  const full = new Set<string>();
+  let used = 0;
+  for (const l of byRecent) {
+    if (used + l.content.length > budget) continue;
+    used += l.content.length;
+    full.add(l.id);
+  }
+  const lines: string[] = [];
+  for (const kind of ORDER) {
+    const group = lessons.filter(l => l.kind === kind);
+    if (!group.length) continue;
+    lines.push(`### ${LESSON_LABEL[kind]}`);
+    for (const l of group) {
+      const title = oneLine(l.title).replace(/[<>]/g, '');
+      if (full.has(l.id)) {
+        lines.push(`- [${l.id}] ${title}`);
+        for (const line of l.content.split('\n')) lines.push(`    ${line.replace(/^#+\s*/, '').replace(/[<>]{3,}/g, '')}`);
+      } else {
+        lines.push(`- [${l.id}] ${title} (text not shown here: read it with get_lesson when it applies)`);
+      }
+    }
+  }
+  return lines;
+}

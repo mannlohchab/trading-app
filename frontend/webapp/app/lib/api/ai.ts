@@ -162,11 +162,12 @@ export type AiBlock =
   | { type: "chart_command"; data: ChartCommandData }
   | { type: "terminal_command"; data: TerminalCommandData }
   | { type: "navigate"; data: NavigateData }
+  | { type: "lesson"; data: { id: string; kind: LessonKind; title: string; action: "learned" | "updated" | "forgotten" } }
   | { type: "disclaimer"; text: string };
 
 const BLOCK_TYPES = new Set([
   "markdown", "ticker", "market_analysis", "market_list", "chart", "strategy_draft",
-  "backtest_result", "research_run", "backtest_analysis", "actions", "chart_command", "terminal_command", "navigate", "disclaimer",
+  "backtest_result", "research_run", "backtest_analysis", "actions", "chart_command", "terminal_command", "navigate", "lesson", "disclaimer",
 ]);
 
 export function asBlocks(value: unknown): AiBlock[] {
@@ -438,6 +439,37 @@ export async function getAiPreferences(): Promise<AiPreferences> {
 
 export async function saveAiPreferences(ai: Partial<Omit<AiPreferences, "language">>): Promise<AiPreferences> {
   return (await apiFetch<{ ai: AiPreferences }>("/api/v1/me/preferences", { method: "PATCH", body: { ai } })).ai;
+}
+
+/**
+ * What the user taught the assistant (Customize AI → What I've learned): their strategies,
+ * corrections, answer style and terms. The assistant follows every lesson in every chat.
+ */
+export type LessonKind = "STRATEGY" | "CORRECTION" | "STYLE" | "TERM";
+export type Lesson = { id: string; kind: LessonKind; title: string; content: string; source: "AI" | "USER"; createdAt: string; updatedAt: string };
+export type LessonInput = Pick<Lesson, "kind" | "title" | "content">;
+export const LESSON_LIMITS = { titleMax: 80, contentMax: 1200 } as const;
+export const LESSON_KIND_LABEL: Record<LessonKind, string> = {
+  STRATEGY: "Strategy",
+  CORRECTION: "Correction",
+  STYLE: "Style",
+  TERM: "Term",
+};
+
+export async function listLessons(): Promise<Lesson[]> {
+  return (await apiFetch<{ lessons: Lesson[] }>("/api/v1/ai/lessons")).lessons;
+}
+
+export function createLesson(lesson: LessonInput): Promise<Lesson> {
+  return apiFetch<Lesson>("/api/v1/ai/lessons", { method: "POST", body: lesson });
+}
+
+export function updateLesson(id: string, lesson: LessonInput): Promise<Lesson> {
+  return apiFetch<Lesson>(`/api/v1/ai/lessons/${encodeURIComponent(id)}`, { method: "PATCH", body: lesson });
+}
+
+export function deleteLesson(id: string): Promise<void> {
+  return apiFetch(`/api/v1/ai/lessons/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /** Plain-language problem for a failed turn. */

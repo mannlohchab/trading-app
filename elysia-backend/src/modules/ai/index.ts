@@ -36,6 +36,8 @@ import { userSnapshotSource } from './infrastructure/user-snapshot';
 import { DrizzleMemoryRepository } from './infrastructure/drizzle-memory.repository';
 import { Mem0MemoryRepository } from './infrastructure/mem0-memory.repository';
 import { createMemoryTools } from './application/memory-tools';
+import { createLessonTools } from './application/lesson-tools';
+import { DrizzleLessonRepository } from './infrastructure/drizzle-lesson.repository';
 
 export type { ChatModelProvider, ChatRequest, ChatStreamEvent, ModelProfile } from './application/ports';
 export { AiProviderError } from './application/errors';
@@ -98,6 +100,7 @@ export function createAiModule(deps: {
   const conversationsRepo = new DrizzleConversationRepository(deps.db);
   const mem0 = deps.mem0 ? new Mem0MemoryRepository(deps.mem0) : undefined;
   const memories = mem0 ?? new DrizzleMemoryRepository(deps.db);
+  const lessons = new DrizzleLessonRepository(deps.db);
   const strategies = strategyGateway(deps.strategies);
   const market = marketGateway(deps.market);
   const log = (message: string, error?: unknown) => console.warn(`[ai] ${message}`, error ?? '');
@@ -152,9 +155,11 @@ export function createAiModule(deps: {
         webResearch,
       ),
       ...createMemoryTools(memories, userId),
+      ...createLessonTools(lessons, userId),
       ...createAttachmentTools({ attachments, ...(journal && { journal }) }, userId, turn?.files ?? []),
     ],
     attachments,
+    lessons,
     limits: deps.limits,
     clock,
     webResearch: !!webResearch,
@@ -199,13 +204,14 @@ export function createAiModule(deps: {
     assistant,
     conversations,
     memories,
+    lessons,
     attachments,
     morningDecode,
     /** The model that writes briefing text, when one is configured (also used for the community's daily research note). */
     briefScript: script,
     /** @deprecated alias */
     dailyBrief: morningDecode,
-    routes: aiRoutes({ assistant, conversations, morningDecode, memories, attachments, requireActiveUser: deps.requireActiveUser, ...(speech && { speech }), now: () => clock.now().getTime() }),
+    routes: aiRoutes({ assistant, conversations, morningDecode, memories, lessons, attachments, requireActiveUser: deps.requireActiveUser, ...(speech && { speech }), now: () => clock.now().getTime() }),
     async startScheduling(everyMs = 30 * 60_000) {
       await warmMorningDecode();
       warmTimer = setInterval(() => void warmMorningDecode(), everyMs);
