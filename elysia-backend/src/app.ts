@@ -61,6 +61,9 @@ const securityHeaders = {
 export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, metrics, authProviders }: AppDeps) {
   const app = new Elysia({
     name: 'trading-api',
+    // Elysia's default is 30 s, which cut AI replies while a slow model was still thinking. The
+    // AI stream also pings every few seconds (http/event-stream.ts); this is the backstop.
+    serve: { idleTimeout: 120 },
     websocket: { maxPayloadLength: WS_LIMITS.maxMessageBytes, backpressureLimit: WS_LIMITS.maxBufferedBytes, closeOnBackpressureLimit: true },
   });
   if (metrics) app.use(httpMetrics(metrics.recordHttp));

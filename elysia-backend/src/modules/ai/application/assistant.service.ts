@@ -203,6 +203,8 @@ export class AssistantService {
     this.busy.add(conversation.id);
 
     let userMessage: StoredMessage | undefined;
+    /** The answer is saved: nothing to clean up. */
+    let answered = false;
     let text = '';
     let codeRemoved = false;
     let markupRemoved = false;
@@ -457,19 +459,22 @@ export class AssistantService {
         tokenUsage: { ...total, calls: toolLog.length },
       });
       // The answer is in: what it replaces goes (the replaced question and everything after it).
+      answered = true;
       if (replaced) await conversations.deleteRange(conversation.id, replaced, userMessage);
       await conversations.touch(conversation.id);
       yield { type: 'assistant_message', message: assistant };
-    } catch (error) {
-      // Leave no orphaned question behind when nothing was answered; the client can resend it.
-      if (userMessage && !text && !blocks.length) await conversations.deleteMessage(userMessage.id).catch(e => this.deps.log?.('Cleanup failed', e));
-      else if (userMessage && (text || blocks.length)) {
-        const partialText = stripReferenceEcho(text).trim() || 'The reply was interrupted. Submitted tasks and observed results are available in the cards below.';
-        await conversations.addMessage({ conversationId: conversation.id, role: 'ASSISTANT', content: partialText, metadata: { blocks: assembleBlocks(partialText, blocks), interrupted: true } })
-          .catch(e => this.deps.log?.('Saving a partial reply failed', e));
-      }
-      throw error;
     } finally {
+      // The turn failed, or the client went away (the stream closes this generator without an
+      // error, so this must not live in a catch). Leave no orphaned question behind when nothing was
+      // answered (the client sends it again as a new question); keep a partial answer.
+      if (userMessage && !answered) {
+        if (!text && !blocks.length) await conversations.deleteMessage(userMessage.id).catch(e => this.deps.log?.('Cleanup failed', e));
+        else {
+          const partialText = stripReferenceEcho(text).trim() || 'The reply was interrupted. Submitted tasks and observed results are available in the cards below.';
+          await conversations.addMessage({ conversationId: conversation.id, role: 'ASSISTANT', content: partialText, metadata: { blocks: assembleBlocks(partialText, blocks), interrupted: true } })
+            .catch(e => this.deps.log?.('Saving a partial reply failed', e));
+        }
+      }
       this.busy.delete(conversation.id);
     }
   }

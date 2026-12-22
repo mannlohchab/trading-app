@@ -5,7 +5,7 @@ import { AiProviderError } from '../../src/modules/ai';
 import { CONVERSATION_LIMITS } from '../../src/modules/ai/domain/conversation';
 import { call, done, text } from '../helpers/fake-ai';
 import { candle } from '../helpers/fake-market';
-import { client, createTestApp } from '../helpers/test-app';
+import { client, createTestApp, TEST_ORIGIN } from '../helpers/test-app';
 import { activeUser, pendingUser } from '../helpers/users';
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
@@ -435,6 +435,25 @@ describe('failures', () => {
     const res = await ask(id, 'hello');
     expect(res.status).toBe(503);
     expect(res.body.code).toBe('AI_AUTH_ERROR');
+    expect(await t.db.select().from(messages).where(eq(messages.conversationId, id))).toEqual([]);
+  });
+
+  test('a client that goes away before any answer leaves no orphaned question', async () => {
+    const id = await newConversation();
+    t.model.delayMs = 300;
+    t.model.script([text('too late'), done()]);
+    const abort = new AbortController();
+    const res = await t.app.request(`/api/v1/ai/conversations/${id}/messages`, {
+      method: 'POST', signal: abort.signal,
+      headers: { Origin: TEST_ORIGIN, 'Content-Type': 'application/json', Cookie: c.cookie },
+      body: JSON.stringify({ content: 'hello?' }),
+    });
+    const reader = res.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('event: user_message');
+    await reader.cancel();
+    abort.abort();
+    for (let i = 0; i < 50 && (await t.db.select().from(messages).where(eq(messages.conversationId, id))).length; i++) await Bun.sleep(20);
+    t.model.delayMs = 0;
     expect(await t.db.select().from(messages).where(eq(messages.conversationId, id))).toEqual([]);
   });
 

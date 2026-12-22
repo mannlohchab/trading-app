@@ -1,3 +1,6 @@
+/** A comment line every few seconds while nothing else is sent: proxies and the server's idle timeout would otherwise drop a quiet stream (a slow model can take 30 s or more to start). */
+export const KEEP_ALIVE_MS = 5_000;
+
 /** Streams one event at a time, preserving backpressure and cancelling upstream work on disconnect. */
 export function eventStream<T extends { type: string }>(options: {
   iterator: AsyncIterator<T>;
@@ -5,6 +8,7 @@ export function eventStream<T extends { type: string }>(options: {
   signal: AbortSignal;
   abort: () => void;
   errorBody: (error: unknown) => unknown;
+  keepAliveMs?: number;
 }): Response {
   const { iterator, signal } = options;
   const encoder = new TextEncoder();
@@ -12,7 +16,12 @@ export function eventStream<T extends { type: string }>(options: {
   let first: IteratorResult<T> | undefined = options.first;
   let closed = false;
   let streamController: ReadableStreamDefaultController<Uint8Array>;
-  const cleanup = () => signal.removeEventListener('abort', onAbort);
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
+  const cleanup = () => {
+    signal.removeEventListener('abort', onAbort);
+    if (keepAlive) clearInterval(keepAlive);
+    keepAlive = undefined;
+  };
   const stopIterator = () => { void iterator.return?.().catch(() => {}); };
   const onAbort = () => {
     if (closed) return;
@@ -26,6 +35,11 @@ export function eventStream<T extends { type: string }>(options: {
       streamController = controller;
       signal.addEventListener('abort', onAbort, { once: true });
       if (signal.aborted) onAbort();
+      // Not the pull loop: it waits on the model, so this keeps the line busy meanwhile.
+      keepAlive = setInterval(() => {
+        if (closed) return;
+        try { controller.enqueue(encoder.encode(': ping\n\n')); } catch { /* closed meanwhile */ }
+      }, options.keepAliveMs ?? KEEP_ALIVE_MS);
     },
     async pull(controller) {
       if (closed) return;

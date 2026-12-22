@@ -547,6 +547,8 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       // Only a saved question of a saved chat can be answered again.
       const cut = replaceFrom && existing ? (threadsRef.current[existing]?.messages ?? []).findIndex((m) => m.id === replaceFrom && m.role === "user") : -1;
       if (replaceFrom && (!existing || !UUID.test(existing) || cut < 0)) return null;
+      // A question that never got an answer is not kept by the server: send it again as a new one.
+      const serverFrom = replaceFrom && UUID.test(replaceFrom) ? replaceFrom : undefined;
       const stamp = Date.now();
       let chat = existing ?? `new:${target}:${stamp}`;
       if (!existing) setChat(target, chat);
@@ -578,6 +580,9 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         ...(spoken ? { voice: true } : {}),
       };
       let reply = "";
+      /** The question's id once the server saved it, and whether any answer came back. */
+      let savedId: string | undefined;
+      let answered = false;
       let failure: string | undefined;
       let stopped = false;
       try {
@@ -594,6 +599,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
           (event) => {
             switch (event.type) {
               case "user_message":
+                savedId = event.message.id;
                 // The saved id, so this question can be edited later; the key keeps the row mounted.
                 patchThread(chat, (t) => ({ ...t, messages: t.messages.map((m) => (m.id === localId ? { ...m, id: event.message.id, key: m.key ?? m.id } : m)) }));
                 break;
@@ -601,14 +607,17 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
                 patchLast(chat, (m) => ({ ...m, activity: event.stage === "tool" ? (ACTIVITY[event.tool ?? ""] ?? "Working") : undefined }));
                 break;
               case "delta":
+                answered = true;
                 reply += event.text;
                 patchLast(chat, (m) => ({ ...m, content: m.content + event.text, activity: undefined }));
                 break;
               case "block":
+                answered = true;
                 runBlock(event.block, chat);
                 patchLast(chat, (m) => ({ ...m, blocks: [...m.blocks, event.block] }));
                 break;
               case "assistant_message": {
+                answered = true;
                 const saved = fromStored(event.message);
                 reply = replyText(saved) || reply;
                 // Keeps the streamed reply's key, so its cards aren't remounted (and re-animated).
@@ -619,7 +628,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
           },
           abort.signal,
           {
-            ...(replaceFrom ? { replaceFrom, ...(rework ? { rework } : {}) } : {}),
+            ...(serverFrom ? { replaceFrom: serverFrom, ...(rework ? { rework } : {}) } : {}),
             ...(picture ? { chartImage: picture } : {}),
             ...(files.length ? { attachments: files.map((f) => f.id) } : {}),
           },
@@ -640,7 +649,13 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         busyKeys.current.delete(chat);
         patchThread(chat, (t) => ({ ...t, busy: false }));
       }
-      if (replaceFrom && (failure || stopped)) {
+      if ((failure || stopped) && savedId && !answered) {
+        // Nothing was answered, so the server dropped the question: it is unsaved again, and
+        // Try again or Edit sends it as a new question.
+        const id = savedId;
+        patchThread(chat, (t) => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, id: localId } : m)) }));
+      }
+      if (serverFrom && (failure || stopped)) {
         // The server kept the chat as it was (plus any part of the reply it saved): show that.
         const key = chat;
         conversationMessages(key).then(

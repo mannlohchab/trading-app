@@ -134,7 +134,7 @@ const MessageRow = memo(function MessageRow({
   actionsFor: (id: string) => BlockActions;
   /** For a reply: the question it answers (Regenerate and Rework ask it again). */
   question?: ChatMessage;
-  /** The newest message of the chat: only the newest reply can be redone. */
+  /** A reply: the newest message of the chat (only it can be redone). A question: the newest question. */
   last: boolean;
   busy: boolean;
 }) {
@@ -144,6 +144,8 @@ const MessageRow = memo(function MessageRow({
 
 /** A question or reply the server has saved (not one still on its way). */
 const saved = (m: ChatMessage | undefined): m is ChatMessage => !!m && UUID.test(m.id);
+/** A question whose turn ended with no answer: the server dropped it, so it is sent again as new. */
+const unanswered = (m: ChatMessage | undefined): m is ChatMessage => !!m && m.role === "user" && m.id.startsWith("local-");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The text of a reply as the user reads it. */
@@ -218,11 +220,17 @@ const REWORKS: { id: Rework; label: string; hint: string }[] = [
 function ReplyActions({ m, question, last, busy }: { m: ChatMessage; question?: ChatMessage; last: boolean; busy: boolean }) {
   const { resend } = useAiActions();
   const text = replyText(m);
+  const retry = last && unanswered(question) && !busy;
   const redo = last && saved(question) && !busy;
-  if (!text && !redo) return null;
+  if (!text && !redo && !retry) return null;
   return (
     <div className={`-ml-1.5 flex flex-wrap items-center gap-0.5 ${last ? "" : "opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100"}`}>
       {text && <CopyButton text={plainText(text)} label="Copy answer" />}
+      {retry && (
+        <button type="button" className={ACT} onClick={() => void resend(question.id, question.content)}>
+          Try again
+        </button>
+      )}
       {redo && (
         <>
           <IconButton label="Regenerate answer" tooltip="bottom" onClick={() => void resend(question.id, question.content)}>
@@ -317,7 +325,7 @@ function UserMessage({ m, last, busy }: { m: ChatMessage; last: boolean; busy: b
       </div>
       <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100">
         <CopyButton text={m.content} label="Copy question" />
-        <IconButton label="Edit question" tooltip="bottom" disabled={busy || !saved(m)} onClick={() => setEditing(true)}>
+        <IconButton label="Edit question" tooltip="bottom" disabled={busy || !(saved(m) || (last && unanswered(m)))} onClick={() => setEditing(true)}>
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3ZM14 8l3 3" />
           </svg>
@@ -438,7 +446,7 @@ export function ChatLog({ className = "", empty }: { className?: string; empty?:
             m={m}
             actionsFor={actionsFor}
             question={m.role === "assistant" && messages[i - 1]?.role === "user" ? messages[i - 1] : undefined}
-            last={i === messages.length - 1}
+            last={m.role === "user" ? !messages.slice(i + 1).some((x) => x.role === "user") : i === messages.length - 1}
             busy={busy}
           />
         ))}

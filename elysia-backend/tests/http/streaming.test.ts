@@ -54,3 +54,15 @@ test('SSE reports a mid-stream failure without exposing a stack', async () => {
   expect(text).not.toContain('private detail');
   expect(text).not.toContain('event: done');
 });
+
+test('SSE pings while the next event is slow, and stops pinging once done', async () => {
+  async function* events() { yield { type: 'status' }; await Bun.sleep(60); yield { type: 'delta', text: 'late' }; }
+  const iterator = events();
+  const controller = new AbortController();
+  const response = eventStream({ iterator, first: await iterator.next(), signal: controller.signal, abort: () => controller.abort(), errorBody: () => ({ error: 'failed' }), keepAliveMs: 10 });
+  const text = await response.text();
+  expect(text).toContain(': ping\n\n');
+  expect(text).toStartWith('event: status');
+  expect(text).toEndWith('event: done\ndata: {}\n\n');
+  expect(text.replace(/: ping\n\n/g, '')).toBe('event: status\ndata: {"type":"status"}\n\nevent: delta\ndata: {"type":"delta","text":"late"}\n\nevent: done\ndata: {}\n\n');
+});

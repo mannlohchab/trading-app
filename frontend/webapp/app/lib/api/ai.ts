@@ -430,9 +430,13 @@ export async function streamMessage(
       if (type === "error") throw new ApiError(500, (data.error as string) ?? "The assistant failed to reply.", data.code as string);
       onEvent({ ...data, type } as StreamEvent);
     }
-    if (done) return;
+    // The server always ends with `done` or `error`: anything else is a dropped connection.
+    if (done) throw new Error(DROPPED);
   }
 }
+
+/** Shown when the reply stream stopped before the answer was complete. */
+export const DROPPED = "The connection dropped before the answer came. Try again.";
 
 /** How the assistant answers this user, in every chat (Customize AI). */
 export type AiPreferences = {
