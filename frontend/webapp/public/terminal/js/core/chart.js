@@ -4,6 +4,28 @@
 import { visibleOnTf, Emitter, clamp, fmtPrice, fmtVol, fmtDate, fmtTime, parts, decimalsFor, hexA, niceStep, lowerBound, monthName, uid } from './util.js';
 import { renderSeries, seriesRange, buildDisplay, joinOpens, CHART_TYPES } from './series.js';
 
+/** [r, g, b] of a #rgb, #rrggbb(aa) or rgb()/rgba() colour; null for anything else. */
+function rgbOf(color) {
+  const c = String(color || '').trim();
+  let m = /^#([0-9a-f]{3})$/i.exec(c);
+  if (m) return [...m[1]].map(h => parseInt(h + h, 16));
+  m = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(c);
+  if (m) return [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(c);
+  return m ? [+m[1], +m[2], +m[3]] : null;
+}
+const luminance = rgb => {
+  const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** False when text in `fg` would be hard to read on `bg` (WCAG contrast under 3:1). Unknown formats count as readable. */
+export function readableOn(fg, bg) {
+  const a = rgbOf(fg), b = rgbOf(bg);
+  if (!a || !b) return true;
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05) >= 3;
+}
+
 export const THEMES = {
   dark: { bg: '#0f0f0f', grid: 'rgba(242,242,242,0.06)', text: '#b2b5be', textStrong: '#dbdbdb', axisBg: '#0f0f0f', border: '#2a2e39',
     up: '#089981', down: '#f23645', wickUp: '#089981', wickDown: '#f23645', borderUp: '#089981', borderDown: '#f23645',
@@ -65,9 +87,13 @@ export class Chart extends Emitter {
   }
 
   get theme() {
-    const t = Object.assign({}, THEMES[this.settings.theme] || THEMES.dark, this.settings.colors);
-    if (this.settings.textColor) t.text = t.textStrong = this.settings.textColor;
-    if (this.settings.crossColor) t.cross = this.settings.crossColor;
+    const base = THEMES[this.settings.theme] || THEMES.dark;
+    const t = Object.assign({}, base, this.settings.colors);
+    // A text or crosshair colour picked in one theme (black in light mode) stays in the saved
+    // settings when the theme changes; one that can't be read on this background is skipped.
+    if (!readableOn(t.text, t.axisBg)) { t.text = base.text; t.textStrong = base.textStrong; }
+    if (this.settings.textColor && readableOn(this.settings.textColor, t.axisBg)) t.text = t.textStrong = this.settings.textColor;
+    if (this.settings.crossColor && readableOn(this.settings.crossColor, t.bg)) t.cross = this.settings.crossColor;
     return t;
   }
 
