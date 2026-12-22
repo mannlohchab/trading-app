@@ -2,6 +2,7 @@
 // server-sent events (`user_message`, `status`, `tool_result`, `delta`, `block`,
 // `assistant_message`, then `done` or `error`). Block shapes mirror
 // elysia-backend/src/modules/ai/domain/blocks.ts; cards are built from tool results, not model text.
+import type { IndicatorReading } from "../terminal-bridge/readings";
 import { shrinkImage } from "../image-shrink";
 import { apiFetch, ApiError, humanizeApiError } from "./client";
 
@@ -316,7 +317,16 @@ export type TurnContext = {
   article?: { title: string; summary?: string; publisher: string; publishedAt: string; assets?: string[]; url?: string };
   /** The chart on screen (Chart page): timeframe, style, indicators with periods, drawing counts. */
   timeframe?: string;
-  chart?: { style?: string; indicators?: string[]; drawings?: number; aiDrawings?: number };
+  chart?: {
+    style?: string;
+    indicators?: string[];
+    drawings?: number;
+    aiDrawings?: number;
+    /** The time zone the chart's time axis shows, for the times in `readings`. */
+    timeZone?: string;
+    /** Each indicator's values as the chart computed them: lines, session boxes, profile levels, signals. */
+    readings?: IndicatorReading[];
+  };
   /** The trading terminal as it is now: panels, charts, alerts, watchlist, layouts, drawings and the paper account. */
   terminal?: {
     price?: number;

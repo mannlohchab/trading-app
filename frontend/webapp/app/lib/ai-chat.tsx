@@ -41,6 +41,7 @@ import { currentTerminal, requestTimeframe, terminalInReplay } from "./terminal-
 import { toTerminalTf } from "./terminal-bridge/convert";
 import { chartPicture } from "./terminal-bridge/picture";
 import { applyTerminalCommand, terminalSnapshot } from "./terminal-control";
+import { chartReadings } from "./terminal-bridge/readings";
 import type { Account, Interval, Order } from "./types";
 import { useToast } from "../components/ui/Toast";
 import { aiDrawingId, applyChartChange, chartSnapshot, removesRange } from "../components/chart/chart-control";
@@ -150,7 +151,8 @@ function contextFor(page: AppPage, symbol: string, interval: string, search = ""
         mode: "analysis",
         from: "instrument",
         timeframe: interval,
-        chart: chartSnapshot(symbol),
+        // Plus what each indicator reads right now, straight from the terminal's own calculations.
+        chart: { ...chartSnapshot(symbol), ...chartReadings(currentTerminal()) },
         // Everything else on the terminal: panels, alerts, watchlist, layouts, drawings, the paper account.
         ...(terminal ? { terminal: terminalSnapshot({ symbol, price: latestPrice(symbol), ...terminal }) } : {}),
         ...(tracked ? { tracking: range ? { low: range.low, high: range.high } : {} } : {}),

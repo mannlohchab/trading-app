@@ -102,6 +102,8 @@ export type TerminalApp = {
   ws: { layout: string; sync: Record<string, boolean> } | null;
   wsName?: string;
   drawingStore: TerminalDrawingStore;
+  /** The user's terminal settings; `tz` is the time zone the chart's time axis shows. */
+  prefs?: { tz?: string };
   drawingTools: Record<string, { name: string; n: number }>;
   indicators: { INDICATORS: Record<string, unknown> };
   /** Its REST client; paths as the terminal writes them ("/api/docs/workspace"). */

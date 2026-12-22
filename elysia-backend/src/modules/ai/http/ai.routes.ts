@@ -15,10 +15,28 @@ import { checkLesson, LESSON_KINDS, LESSON_LIMITS, type Lesson } from '../domain
 import { CONVERSATION_LIMITS } from '../domain/conversation';
 import { APP_SCREENS, ASSISTANT_MODES } from '../domain/turn-context';
 import { APP_PAGES, CHART_STYLES } from '../domain/blocks';
+import { isTimeZone } from '../domain/indicator-readings';
 import { TIMEFRAMES } from '../../market/domain/market-options';
 
 /** An indicator as the chart labels it: "EMA(20)", "MACD(12, 26, 9)", "Volume". */
 const CHART_INDICATOR_LABEL = /^[A-Za-z][A-Za-z ]{0,19}(\([0-9., ]{1,30}\))?$/;
+/** Names the chart shows (indicator legends, plot titles, session names): one line, no quotes. */
+const READING_NAME = /^[A-Za-z0-9 .,%+#/():·−-]{1,40}$/;
+const price = z.number().finite();
+const seconds = z.number().int().min(0).max(4_102_444_800);
+const indicatorReading = z.strictObject({
+  kind: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(),
+  name: z.string().regex(READING_NAME),
+  overlay: z.boolean().optional(),
+  values: z.array(z.strictObject({ name: z.string().regex(READING_NAME), recent: z.array(price.nullable()).min(1).max(8) })).max(10).optional(),
+  levels: z.array(z.strictObject({ name: z.string().regex(READING_NAME), price })).max(12).optional(),
+  boxes: z.array(z.strictObject({
+    name: z.string().regex(READING_NAME), colour: z.string().regex(/^[a-z ]{1,20}$/).optional(), from: seconds, to: seconds,
+    high: price, low: price, open: price.optional(), close: price.optional(), running: z.boolean().optional(),
+  })).max(15).optional(),
+  markers: z.array(z.strictObject({ kind: z.string().regex(/^[a-z ]{1,20}$/), time: seconds, price })).max(6).optional(),
+  note: z.string().regex(READING_NAME).optional(),
+});
 
 
 const STATUS: Record<string, 400 | 404 | 409 | 429 | 502 | 503 | 504> = {
@@ -62,6 +80,11 @@ const turnContext = z.strictObject({
     indicators: z.array(z.string().regex(CHART_INDICATOR_LABEL)).max(10).optional(),
     drawings: z.number().int().min(0).max(1000).optional(),
     aiDrawings: z.number().int().min(0).max(1000).optional(),
+    timeZone: z.string().max(40).refine(isTimeZone).optional().catch(undefined),
+    // One bad reading is dropped on its own; the rest of the chart stays.
+    readings: z.array(indicatorReading.optional().catch(undefined)).max(16)
+      .transform((list) => list.filter((r): r is NonNullable<typeof r> => r !== undefined))
+      .optional().catch(undefined),
   }).optional().catch(undefined),
   /** Voice chat: the reply will be read aloud, so the assistant keeps it short and speakable. */
   voice: z.boolean().optional().catch(undefined),

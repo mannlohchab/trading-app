@@ -1,6 +1,7 @@
 // What the assistant knows about the user and their screen when a turn starts. Pure: the snapshot
 // is gathered elsewhere (infrastructure/user-snapshot) and the client context is validated at the
 // HTTP edge. Everything rendered here is data for the model, never instructions.
+import { describeReadings, type IndicatorReading } from './indicator-readings';
 
 /** Screens the app can say the assistant was opened from. */
 export const APP_SCREENS = [
@@ -27,7 +28,13 @@ export type ClientTurnContext = {
   backtestReplay?: BacktestReplayMoment;
   /** The chart on screen (validated at the HTTP edge). */
   timeframe?: string;
-  chart?: { style?: string; indicators?: string[]; drawings?: number; aiDrawings?: number };
+  chart?: {
+    style?: string; indicators?: string[]; drawings?: number; aiDrawings?: number;
+    /** The chart's time-axis zone, for the times in `readings`. */
+    timeZone?: string;
+    /** Each indicator's values as the chart computed them. */
+    readings?: IndicatorReading[];
+  };
   /** The trading terminal around the chart, as the app shows it now (validated at the HTTP edge). */
   terminal?: TerminalState;
   /** The economic release or earnings report the user selected on the Calendar page. */
@@ -224,6 +231,7 @@ export function renderTurnContext(snapshot: UserSnapshot, client: ClientTurnCont
   if (client.mode === 'analysis' && client.symbol) {
     lines.push(`- Assistant mode: Market analysis of ${client.symbol}${client.exchange ? ` on ${client.exchange}` : ''}. A question that names no pair is about this pair.`);
     if (client.timeframe || client.chart) lines.push(`- On screen: ${describeChart(client)}`);
+    if (client.chart?.readings?.length) lines.push(...describeReadings(client.chart.readings, client.chart.timeZone));
   } else if (client.mode === 'portfolio') {
     lines.push('- Assistant mode: Portfolio. Questions are about the holdings in their Portfolio table unless they say otherwise.');
   }
