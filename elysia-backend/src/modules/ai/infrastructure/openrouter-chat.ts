@@ -1,4 +1,5 @@
-// Streaming chat for the main assistant through OpenRouter's free Nemotron endpoint.
+// Streaming chat for the main assistant through OpenRouter's free Nemotron endpoint, and the free
+// vision model that stands in when Nemotron does not take a picture.
 // Every request is built by freeNemotronChatBody, so a paid id, a fallback list,
 // or a non-zero price ceiling cannot be sent.
 // Text streams as it arrives. The served model is checked on the first chunk that
@@ -7,7 +8,7 @@
 // as interrupted. Holding text back would not prevent a charge, only hide the answer.
 import { AiProviderError } from '../application/errors';
 import type { ChatMessage, ChatModelProvider, ChatRequest, ChatStreamEvent, ModelUsage, ToolCall } from '../application/ports';
-import { assertZeroOpenRouterCost, freeNemotronChatBody } from '../domain/free-nemotron';
+import { assertFreeChatModel, assertZeroOpenRouterCost, freeNemotronChatBody, isRequestedModel } from '../domain/free-nemotron';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 type ReasoningDetail = { index?: number; type?: string; text?: string; summary?: string; format?: string };
@@ -28,7 +29,7 @@ export class OpenRouterChatProvider implements ChatModelProvider {
         maxTokens: request.maxOutputTokens,
         temperature: request.temperature,
         tools: request.tools,
-      });
+      }, assertFreeChatModel);
     } catch (error) {
       throw new AiProviderError('AI_PROVIDER_ERROR', error instanceof Error ? error.message : 'The chat model was refused.', false);
     }
@@ -52,7 +53,7 @@ export class OpenRouterChatProvider implements ChatModelProvider {
       });
     } catch (error) {
       if (request.signal?.aborted) throw error;
-      if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', 'The free Nemotron model took too long to respond.', true);
+      if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', 'The free AI model took too long to respond.', true);
       throw new AiProviderError('AI_PROVIDER_ERROR', 'Could not reach OpenRouter.', true);
     }
     if (!response.ok) throw await toError(response);
@@ -72,7 +73,7 @@ export class OpenRouterChatProvider implements ChatModelProvider {
         if (chunk.error) throw await streamError(chunk.error);
         if (typeof chunk.model === 'string' && chunk.model && chunk.model !== servedModel) {
           servedModel = chunk.model;
-          if (!servedModel.toLowerCase().includes('nemotron')) throw otherModel();
+          if (!isRequestedModel(chatBody.model, servedModel)) throw otherModel();
         }
         if (chunk.usage) usage = chunk.usage;
         const choice = chunk.choices?.[0];
@@ -93,7 +94,7 @@ export class OpenRouterChatProvider implements ChatModelProvider {
       }
     } catch (error) {
       if (error instanceof AiProviderError || request.signal?.aborted) throw error;
-      if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', 'The free Nemotron model took too long to respond.', true);
+      if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', 'The free AI model took too long to respond.', true);
       throw new AiProviderError('AI_PROVIDER_ERROR', 'The connection to OpenRouter was interrupted.', true);
     }
 
@@ -171,16 +172,16 @@ async function toError(response: Response): Promise<AiProviderError> {
     const body = JSON.parse(text) as { error?: { message?: string } };
     if (body.error?.message) message = body.error.message.slice(0, 180);
   } catch { /* The status code is enough when the body is not JSON. */ }
-  if (response.status === 402) return new AiProviderError('AI_PROVIDER_QUOTA', 'OpenRouter refused the free Nemotron request because it would spend credits.', true);
+  if (response.status === 402) return new AiProviderError('AI_PROVIDER_QUOTA', 'OpenRouter refused the free request because it would spend credits.', true);
   if (response.status === 401 || response.status === 403) return new AiProviderError('AI_AUTH_ERROR', 'OpenRouter rejected the API key.', false);
-  if (response.status === 429) return new AiProviderError('AI_RATE_LIMITED', 'The free Nemotron endpoint is rate-limited. No paid model was tried.', true);
+  if (response.status === 429) return new AiProviderError('AI_RATE_LIMITED', 'The free AI model is rate-limited. No paid model was tried.', true);
   return new AiProviderError('AI_PROVIDER_ERROR', `OpenRouter could not complete the request (${response.status}): ${message}`, true);
 }
 
 function streamError(error: { message?: string; code?: number }): AiProviderError {
   const message = error.message?.slice(0, 180) || 'OpenRouter failed while generating the reply.';
   if (error.code === 402) return new AiProviderError('AI_PROVIDER_QUOTA', message, true);
-  if (error.code === 429) return new AiProviderError('AI_RATE_LIMITED', 'The free Nemotron endpoint is rate-limited. No paid model was tried.', true);
+  if (error.code === 429) return new AiProviderError('AI_RATE_LIMITED', 'The free AI model is rate-limited. No paid model was tried.', true);
   return new AiProviderError('AI_PROVIDER_ERROR', message, true);
 }
 

@@ -4,7 +4,7 @@ import { config } from './config';
 import { db } from './db/client';
 import { clientIpResolver } from './http/client-ip';
 import { createLogger } from './logger';
-import { createAiModule, MIMO_DEFAULT_MODEL, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS, OpenRouterChatProvider, WorkersAiProvider } from './modules/ai';
+import { createAiModule, FREE_VISION_PROFILE, MIMO_DEFAULT_MODEL, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS, OpenRouterChatProvider, WorkersAiProvider } from './modules/ai';
 import { backtestGateway } from './modules/ai/infrastructure/gateways';
 import { backtestResearchGateway } from './modules/ai/infrastructure/backtest-research.gateway';
 import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testing.gateway';
@@ -123,7 +123,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
         }]
         : MIMO_MODELS)]
       : [
-        ...(config.ai.openRouter ? [NEMOTRON_FREE_MODEL] : []),
+        ...(config.ai.openRouter ? [NEMOTRON_FREE_MODEL, FREE_VISION_PROFILE] : []),
         ...WORKERS_AI_MODELS,
       ],
     defaultModelId: config.ai.defaultModel,

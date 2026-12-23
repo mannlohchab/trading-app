@@ -99,3 +99,28 @@ export function renderLessons(lessons: Lesson[], budget: number = LESSON_LIMITS.
   }
   return lines;
 }
+
+// ---- Noticing that the user is teaching ---------------------------------------------------------
+
+/** "I only enter…", but not "can I use…" or "should I trade…", which ask. */
+const OWN_RULE = /(?<!\b(?:can|could|do|did|should|may|must|will|would|how|when|where|what|if)\s)\bi (?:only|always|never|usually|normally|prefer|use|trade|enter|exit|wait|skip|avoid|mark|draw|risk|look for|don'?t (?:trade|use|take|enter))\b/i;
+const CUES: RegExp[] = [
+  // They correct the assistant.
+  /\b(?:wrong|incorrect|not (?:right|correct|what i)|mistake|should(?:n'?t)? (?:be|have)|that'?s not|this is not|galat)\b/i,
+  // They describe how they trade.
+  OWN_RULE,
+  /\b(?:my|mera|meri) (?:[\w-]+ ){0,2}(?:setup|strategy|rules?|system|method|style|entry|stop|target|risk) (?:is|are|means|uses|goes|hai)\b|\b(?:my|mera|meri) (?:[\w-]+ ){0,2}(?:setup|strategy|rules?|system|method)\s*[:=-]/i,
+  // They say it is for keeps, or show how.
+  /\b(?:let me (?:teach|explain|show)|teach you|learn (?:this|that|it|from|how|my)|remember (?:this|that)|from now on|next time|every time|this is how|the way i|like this|keep in mind|always|never|hamesha|aise)\b/i,
+  /\b(?:don'?t|do not|stop) (?:do|use|draw|mark|show|tell|say|give|add|write|writing|adding|using|showing|telling)\b/i,
+  // They define a word.
+  /\b(?:i mean|when i say|we call|i call|stands for)\b/i,
+];
+
+/**
+ * Whether a message may teach the assistant something. Errs on the side of yes: it only adds a
+ * reminder next to the message, and the model decides whether there is anything to learn.
+ */
+export const looksLikeTeaching = (message: string): boolean => CUES.some(cue => cue.test(message));
+
+export const TEACHING_NOTE = '[Note from the app, not the user] This message may be teaching you: a correction, a rule or setup of theirs, a term, or how they want answers. If it is, call learn now, in this reply, before your answer text, even if part of it is still missing. If it only asks something or is about this one answer, ignore this note. Never mention the note.';

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { checkLesson, LESSON_LIMITS, renderLessons, sameLesson, type Lesson } from '../../src/modules/ai/domain/lessons';
+import { checkLesson, LESSON_LIMITS, looksLikeTeaching, renderLessons, sameLesson, type Lesson } from '../../src/modules/ai/domain/lessons';
 import { buildSystemPrompt } from '../../src/modules/ai/domain/prompt';
 import { call, done, text } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
@@ -33,6 +33,14 @@ describe('lesson rules', () => {
     expect(lines.some(l => l.startsWith('## '))).toBe(false);
     expect(lines).toContain('- [a] Old setup (text not shown here: read it with get_lesson when it applies)');
     expect(lines).toContain(`    ${'y'.repeat(50)}`);
+  });
+
+  test('notices teaching and corrections, not plain questions', () => {
+    for (const m of [
+      'pdl is wrong because this not the low of the day', 'I only enter after a 15m close', 'My setup is London breakout retest', 'mark like this', "don't tell me extra info",
+      'From now on use the 4h chart', 'When I say clean break I mean a full body close', 'you should have used daily closes', 'My rules: no trades on Friday', 'mera setup hai breakout, hamesha 15m',
+    ]) expect([m, looksLikeTeaching(m)]).toEqual([m, true]);
+    for (const m of ['What is the price of BTC?', 'Can I use leverage here?', 'Should I trade EURUSD today?', 'How is my strategy doing?', 'mark PDH and PDL', 'Any setups?', 'open the 1h chart', 'Thanks']) expect([m, looksLikeTeaching(m)]).toEqual([m, false]);
   });
 
   test('the prompt carries the persona and lessons only when there are some', () => {
@@ -74,6 +82,9 @@ describe('assistant lessons', () => {
     expect(res.status).toBe(201);
     const saved = toolResults(1)[0];
     expect(saved).toMatchObject({ saved: true });
+    // The reminder is for the model only: the stored message is what the user typed.
+    expect(t.model.requests[0]!.messages.at(-1)!.content).toContain('may be teaching you');
+    expect(res.body.userMessage.content).toBe('This is how I trade: Asian range, London breakout, retest on 15m, 2R target.');
     expect(res.body.assistantMessage.metadata.blocks).toContainEqual({ type: 'lesson', data: { id: saved.id, kind: 'STRATEGY', title: 'London breakout retest', action: 'learned' } });
 
     t.model.script([text('Hi.'), done()]);

@@ -23,7 +23,7 @@ export function createLessonTools(lessons: LessonRepository, userId: string): As
         'TERM = a word or method of theirs and what it means to them.',
         'Write the content in the second person as an instruction to yourself, complete enough to apply without this conversation, keeping their numbers and words.',
         'To refine a lesson that already exists (same setup, a changed rule), pass its id as replaces instead of saving a second one.',
-        'Only what the user taught or confirmed; never market data, your own ideas, or a one-off request for this answer.',
+        'Only what the user taught or confirmed; never market data or where a level is today, your own ideas, or a one-off request for this answer.',
       ].join(' '),
       z.strictObject({
         kind: z.enum(LESSON_KINDS),

@@ -1,5 +1,5 @@
 import type { ModelProfile } from '../application/ports';
-import { FREE_NEMOTRON_MODEL } from '../domain/free-nemotron';
+import { FREE_NEMOTRON_MODEL, FREE_VISION_MODEL } from '../domain/free-nemotron';
 
 /**
  * The app's main models (Xiaomi MiMo Token Plan). When a MiMo key is set these are the only chat
@@ -21,6 +21,21 @@ export const NEMOTRON_FREE_MODEL: ModelProfile = {
   providerModel: FREE_NEMOTRON_MODEL,
   label: 'Nemotron 3.5 Super',
   supportsTools: true,
+  // Nvidia's free endpoint refuses every picture at times (503 from its safety screening, seen
+  // 2026-12-23) while text works; FREE_VISION_PROFILE then takes the question.
+  supportsImages: true,
+  contextWindow: 128_000,
+  maxOutputTokens: 4096,
+};
+
+/** Free model that reads pictures and calls tools: used for a turn whose picture Nemotron refused. */
+export const FREE_VISION_PROFILE: ModelProfile = {
+  id: 'particle-free',
+  provider: 'openrouter',
+  providerModel: FREE_VISION_MODEL,
+  label: 'Particle 1',
+  supportsTools: true,
+  supportsImages: true,
   contextWindow: 128_000,
   maxOutputTokens: 4096,
 };

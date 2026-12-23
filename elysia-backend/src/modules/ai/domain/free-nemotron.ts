@@ -21,6 +21,19 @@ export function assertFreeNemotronModel(model: string): string {
   return id;
 }
 
+/** Free vision model that answers when Nemotron's endpoint does not take a picture (chat only, not research). */
+export const FREE_VISION_MODEL = 'particle-ai/particle-1:free';
+
+/** Models the chat may call on OpenRouter: free Nemotron ids and the one free vision model. */
+export function assertFreeChatModel(model: string): string {
+  const id = model.trim().toLowerCase();
+  return id === FREE_VISION_MODEL ? id : assertFreeNemotronModel(model);
+}
+
+/** Whether `served` (the model OpenRouter says answered) is the one that was asked for. */
+export const isRequestedModel = (requested: string, served: string): boolean =>
+  served.toLowerCase().includes(requested.trim().toLowerCase() === FREE_VISION_MODEL ? 'particle-1' : 'nemotron');
+
 export type FreeNemotronChatBody = {
   model: string;
   messages: unknown[];
@@ -42,8 +55,8 @@ export function freeNemotronChatBody(input: {
   maxTokens: number;
   temperature?: number;
   tools?: { name: string; description: string; parameters: Record<string, unknown> }[];
-}): FreeNemotronChatBody {
-  const model = assertFreeNemotronModel(input.model);
+}, allowed: (model: string) => string = assertFreeNemotronModel): FreeNemotronChatBody {
+  const model = allowed(input.model);
   const body: FreeNemotronChatBody = {
     model,
     messages: input.messages,

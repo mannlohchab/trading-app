@@ -394,7 +394,8 @@ describe('the chart picture', () => {
     expect(res.status).toBe(201);
     expect(t.model.requests).toHaveLength(2);
     expect(lastUser(0).images).toEqual([picture]);
-    expect(lastUser(1).images).toBeUndefined();
+    // The app sent the picture, not the user: no note asking the model to apologise for it.
+    expect(lastUser(1)).toEqual({ role: 'user', content: 'What is on my chart?' });
     expect(res.body.assistantMessage.content).toBe('From the drawings list: one trendline.');
     // Without the picture the model is told it cannot see the candles, not to claim it can.
     const retried = (t.model.requests[1]!.messages[0] as any).content as string;

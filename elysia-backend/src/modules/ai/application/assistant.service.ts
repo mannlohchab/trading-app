@@ -15,6 +15,7 @@ import type {
 } from './ports';
 import { containsSensitive, type Memory } from '../domain/memory';
 import type { Lesson } from '../domain/lessons';
+import { looksLikeTeaching, TEACHING_NOTE } from '../domain/lessons';
 import { renderTurnContext, type ClientTurnContext, type UserSnapshot } from '../domain/turn-context';
 import { ToolInputError, type AssistantTool } from './tools';
 import { coerceToSchema } from './tool-arguments';
@@ -299,20 +300,28 @@ export class AssistantService {
         prompts.set(chartPicture, built);
         return built;
       };
+      // Only for the model, next to what it is about; the stored message stays as typed.
+      const teaching = !!lessons && !content.startsWith('Active tracking:') && looksLikeTeaching(content);
       const base: ChatMessage[] = [
         { role: 'system', content: systemPrompt(!!input.chartImage) },
         ...history.filter(m => m.content).map(m => m.role === 'USER' ? { role: 'user' as const, content: m.content } : { role: 'assistant' as const, content: stripToolMarkup(m.content) }),
-        userTurnMessage(input.rework ? reworkMessage(content, input.rework, previousAnswer) : content, input.chartImage, files),
+        userTurnMessage(input.rework ? reworkMessage(content, input.rework, previousAnswer) : teaching ? `${content}\n\n${TEACHING_NOTE}` : content, input.chartImage, files),
       ];
       // Pictures go only to a model that takes pictures, and are dropped if the model refuses them.
       let picturesOk = true;
+      const refusedPictures = new Set<string>();
       const hasPictures = (messages: ChatMessage[]) => messages.some(x => x.role === 'user' && x.images?.length);
       const forModel = (messages: ChatMessage[], m: ModelProfile): ChatMessage[] => {
         const pictures = picturesOk && !!m.supportsImages;
         const system = systemPrompt(pictures && !!input.chartImage);
         return messages.map((x, i) => {
           if (i === 0 && x.role === 'system') return { role: 'system', content: system };
-          if (!pictures && x.role === 'user' && x.images) return { role: 'user', content: `${x.content}\n\n${NO_PICTURES_NOTE}` };
+          if (!pictures && x.role === 'user' && x.images) {
+            // The chart picture is sent by the app, not by the user: the instructions already say it is
+            // missing, so there is nothing to apologise for. Only their own pictures get the note.
+            const theirs = x.images.some(image => image !== input.chartImage);
+            return { role: 'user', content: theirs ? `${x.content}\n\n${NO_PICTURES_NOTE}` : x.content };
+          }
           return x;
         });
       };
@@ -379,9 +388,23 @@ export class AssistantService {
             const cancelled = input.signal?.aborted;
             await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: cancelled ? 'CANCELLED' : 'FAILED', usage: { inputTokens: 0, outputTokens: 0 }, toolCalls: 0, latencyMs: Date.now() - started, errorCode: error instanceof AiProviderError ? error.code : 'UNEXPECTED' })
               .catch(e => this.deps.log?.('Recording AI usage failed', e));
-            if (!cancelled && picturesOk && model.supportsImages && hasPictures([...base, ...turn]) && !round.text && !round.calls.length && !(error instanceof AiProviderError && ['AI_RATE_LIMITED', 'AI_AUTH_ERROR', 'AI_PROVIDER_QUOTA'].includes(error.code))) {
+            const withPictures = !cancelled && picturesOk && model.supportsImages && hasPictures([...base, ...turn]) && !round.text && !round.calls.length;
+            // Another model that takes pictures answers before the pictures are given up.
+            if (withPictures) {
+              refusedPictures.add(model.id);
+              const other = this.availableModels().find(m => m.supportsImages && !refusedPictures.has(m.id));
+              if (other) {
+                this.deps.log?.(`Model ${model.id} failed with the pictures (${error instanceof AiProviderError ? `${error.code}: ${error.message}` : 'unexpected'}); trying ${other.id}`);
+                model = other;
+                // One model's hidden reasoning means nothing to another.
+                for (const m of turn) if (m.role === 'assistant') { delete m.reasoning; delete m.reasoningDetails; }
+                continue;
+              }
+            }
+            if (withPictures && (model !== chain[0] || !(error instanceof AiProviderError && ['AI_RATE_LIMITED', 'AI_AUTH_ERROR', 'AI_PROVIDER_QUOTA'].includes(error.code)))) {
               this.deps.log?.(`Model ${model.id} failed with the pictures (${error instanceof AiProviderError ? error.code : 'unexpected'}); retrying without them`);
               picturesOk = false;
+              model = chain[0]!;
               continue;
             }
             const next = chain[chain.indexOf(model) + 1];
