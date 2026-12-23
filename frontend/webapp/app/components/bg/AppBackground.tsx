@@ -14,6 +14,7 @@ const PAGES: Record<string, { scene: FieldScene; dim: number }> = {
   "/market": { scene: "stream", dim: 0.42 },
   "/chart": { scene: "candles", dim: 0 },
   "/backtest": { scene: "stream", dim: 0.3 },
+  "/backtests": { scene: "stream", dim: 0.3 },
   "/portfolio": { scene: "candles", dim: 0.36 },
   "/news": { scene: "deep", dim: 0.5 },
   "/calendar": { scene: "deep", dim: 0.45 },

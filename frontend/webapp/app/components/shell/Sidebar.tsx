@@ -1,7 +1,7 @@
 // The app's left sidebar: a translucent macOS-style column with the pages, the paper balance,
 // and the account menu. Collapses to an icon rail (remembered in this browser).
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { displayName, useAuth } from "../../lib/auth";
 import { formatUsd } from "../../lib/format";
 import { useTradingStore } from "../../lib/trading-store";
@@ -57,7 +57,7 @@ export const NAV: { to: string; label: string; icon: ReactNode; hint: string }[]
     ),
   },
   {
-    to: "/backtest",
+    to: "/backtests",
     label: "Backtest",
     hint: "Build, test and analyze strategies",
     icon: icon(
@@ -135,7 +135,9 @@ const ROW_STRIDE = 38;
 
 export function Sidebar() {
   const { pathname } = useLocation();
-  const activeIndex = NAV.findIndex((n) => pathname === n.to || pathname.startsWith(`${n.to}/`));
+  // The Strategy lab (/backtest) is part of the Backtest entry, which opens on Replay.
+  const current = pathname === "/backtest" ? "/backtests" : pathname;
+  const activeIndex = NAV.findIndex((n) => current === n.to || current.startsWith(`${n.to}/`));
   const [preferCollapsed, setCollapsed] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(COLLAPSED_KEY) === "1");
   const narrow = useNarrow();
   const collapsed = preferCollapsed || narrow;
@@ -189,19 +191,18 @@ export function Sidebar() {
         )}
         {NAV.map((item, i) => (
           <li key={item.to} className="reveal" style={{ "--i": i } as React.CSSProperties}>
-            <NavLink
+            <Link
               to={item.to}
+              aria-current={i === activeIndex ? "page" : undefined}
               viewTransition
               title={collapsed ? item.label : item.hint}
-              className={({ isActive }) =>
-                `press press--soft icon-nudge group relative flex h-9 items-center gap-3 rounded-[10px] text-[13.5px] ${collapsed ? "justify-center" : "px-2.5"} ${
-                  isActive ? "font-medium text-ex-text [&>svg]:text-ex-glow" : "text-ex-text-2 hover:bg-fg/[0.05] hover:text-ex-text"
-                }`
-              }
+              className={`press press--soft icon-nudge group relative flex h-9 items-center gap-3 rounded-[10px] text-[13.5px] ${collapsed ? "justify-center" : "px-2.5"} ${
+                i === activeIndex ? "font-medium text-ex-text [&>svg]:text-ex-glow" : "text-ex-text-2 hover:bg-fg/[0.05] hover:text-ex-text"
+              }`}
             >
               {item.icon}
               {!collapsed && <span className="truncate">{item.label}</span>}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>
