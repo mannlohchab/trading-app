@@ -103,7 +103,7 @@ describe('assistant turns', () => {
     const now = t.clock.now().getTime();
     t.provider.candles = Array.from({ length: 80 }, (_, i) => candle(now - (80 - i) * 3_600_000, String(100 + i), true, 60));
     const id = await newConversation();
-    t.model.script([call('analyze_market', { symbol: 'ETHUSDT', timeframe: '1h' }), done()], [text('ETH is trending up.'), done()]);
+    t.model.script([call('analyze_market', { symbol: 'ETHUSDT', timeframe: '1h', showCard: true }), done()], [text('ETH is trending up.'), done()]);
     const blocks = (await ask(id, 'Analyze ETH')).body.assistantMessage.metadata.blocks;
     const card = blocks.find((b: any) => b.type === 'market_analysis');
     expect(card.data).toMatchObject({ symbol: 'ETHUSDT', timeframe: '1h', trend: 'UP', rsiState: 'OVERBOUGHT', lastClose: 179, source: 'exchange' });

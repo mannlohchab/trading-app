@@ -23,6 +23,7 @@ import {
   type ChartDrawingSpec,
 } from '../domain/chart-annotations';
 import { AI_EXCHANGES, normalizeSymbol, resolveExchange } from '../domain/market-symbol';
+import { previousDay } from '../domain/previous-day';
 import { defineTool, ToolInputError, type AssistantTool } from './tool-definition';
 import type { MarketGateway } from './tools';
 
@@ -54,10 +55,10 @@ const controlChartArgs = z.strictObject({
   removeIndicators: z.array(z.enum(CHART_INDICATORS)).max(6).optional().describe('Indicators to remove'),
   onlyTheseIndicators: z.boolean().optional().describe('true: remove every indicator not in addIndicators'),
   mark: z
-    .array(z.enum(['support_resistance', 'trendlines', 'fibonacci']))
-    .max(3)
+    .array(z.enum(['support_resistance', 'trendlines', 'fibonacci', 'previous_day']))
+    .max(4)
     .optional()
-    .describe('Marks computed from the real candles: nearest support/resistance levels, the current rising-lows / falling-highs trendlines, and a Fibonacci retracement of the latest swing (its high and low are found for you)'),
+    .describe('Marks computed from the real candles: nearest support/resistance levels, the current rising-lows / falling-highs trendlines, and a Fibonacci retracement of the latest swing (its high and low are found for you). previous_day draws the previous trading day\'s high and low (PDH / PDL) from the daily candle: always use it for those, never levels'),
   position: z
     .strictObject({
       side: z.enum(['long', 'short']),
@@ -182,6 +183,16 @@ export function createAppControlTools(market: MarketGateway): AssistantTool[] {
             }));
             if (!lines.length) result.trendlinesNote = 'No clean trendline: the recent swings do not rise or fall consistently.';
             for (const l of lines) summary.push(`${l.direction === 'up' ? 'Uptrend' : 'Downtrend'} line${l.status === 'broken' ? ' (broken)' : ''} from ${l.from.price} to ${l.to.price}`);
+          }
+          if (args.mark?.includes('previous_day')) {
+            const daily = await market.candles(pair, '1d', 5, ex).catch(() => null);
+            const day = daily && previousDay(daily.candles, Date.now(), ex);
+            if (!day) throw new ToolInputError(`The previous day's high and low for ${pair} are unavailable right now. Tell the user; do not work them out from other numbers.`);
+            for (const [text, price, color] of [['PDH', day.high, 'resistance'], ['PDL', day.low, 'support']] as const) {
+              drawings.push({ kind: 'hline', points: [{ time: last.openTime, price }], color, text, tag: 'level' });
+              summary.push(`${text} ${price}`);
+            }
+            result.previousDay = day;
           }
           for (const l of args.levels ?? []) {
             drawings.push({ kind: 'hline', points: [{ time: last.openTime, price: l.price }], color: l.kind === 'level' ? 'accent' : l.kind, tag: 'level' });

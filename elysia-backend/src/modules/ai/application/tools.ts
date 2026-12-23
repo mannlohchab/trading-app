@@ -6,6 +6,7 @@ import type { MarketSummary } from '../../market/domain/analysis';
 import type { strategyDraftSchema } from '../../strategies';
 import { buildChart, CHART_OVERLAYS, CHART_WARMUP, type ChartCandleInput } from '../domain/chart';
 import { AI_EXCHANGES, normalizeSymbol, resolveExchange } from '../domain/market-symbol';
+import { previousDay } from '../domain/previous-day';
 import { createAppControlTools } from './app-control-tools';
 import { createTerminalTools } from './terminal-tools';
 import { APP_GUIDE, GUIDE_TOPICS, guideIndex } from '../domain/app-guide';
@@ -171,20 +172,25 @@ export function createTools(
     ),
     defineTool(
       'analyze_market',
-      'Technical snapshot of one pair computed from recent candles: trend, SMA/EMA, RSI, MACD, Bollinger Bands, ATR volatility, volume and recent support/resistance.',
+      'Technical snapshot of one pair computed from recent candles: trend, SMA/EMA, RSI, MACD, Bollinger Bands, ATR volatility, volume and recent support/resistance, plus previousDay: the real high and low of the previous trading day (PDH / PDL). support and resistance are not the previous day\'s levels. The user sees nothing of this unless showCard is true.',
       z.strictObject({
         symbol,
         exchange: exchangeArg,
         timeframe: z.enum(TIMEFRAMES).describe('Candle size'),
         candles: z.number().int().min(50).max(300).default(200).describe('How many recent candles to analyze'),
+        showCard: z.boolean().default(false).describe('true only when the user asked for an analysis or for indicator readings of this pair: shows them a card with all the figures. Leave it out when you only need the numbers yourself.'),
       }),
-      async ({ symbol, exchange, timeframe, candles }) => {
+      async ({ symbol, exchange, timeframe, candles, showCard }) => {
         const upper = normalizeSymbol(symbol);
         const ex = resolveExchange(upper, exchange);
-        const { summary, source } = await market.analyze(upper, timeframe, candles, ex);
+        const [{ summary, source }, daily] = await Promise.all([
+          market.analyze(upper, timeframe, candles, ex),
+          market.candles(upper, '1d', 5, ex).catch(() => null),
+        ]);
         if (!summary) throw new ToolInputError(`Not enough candle data for ${upper} on ${timeframe}.`);
         const data = { exchange: ex, symbol: upper, timeframe, source, ...summary };
-        return { result: data, blocks: [{ type: 'market_analysis' as const, data }] };
+        const result = { ...data, previousDay: daily && previousDay(daily.candles, Date.now(), ex) };
+        return { result, blocks: showCard ? [{ type: 'market_analysis' as const, data }] : [] };
       },
     ),
     defineTool(
