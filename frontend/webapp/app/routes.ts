@@ -17,10 +17,15 @@ export default [
     route("chart", "routes/chart.tsx"),
     // Strategy lab: build rules, run them on history, read the analysis (?run=<id>).
     route("backtest", "routes/backtest.tsx"),
-    // Replay sessions, traded by hand.
-    route("backtests", "routes/backtests.tsx"),
+    // Replay sessions, traded by hand: four tabs under one header, and the new-session form.
+    route("backtests", "routes/backtests-layout.tsx", [
+      index("routes/backtests.tsx"),
+      route("sessions", "routes/backtests-sessions.tsx"),
+      route("trades", "routes/backtests-trades.tsx"),
+      route("analytics", "routes/backtests-analytics.tsx"),
+      route(":id", "routes/backtest-detail.tsx"),
+    ]),
     route("backtests/new", "routes/backtest-new.tsx"),
-    route("backtests/:id", "routes/backtest-detail.tsx"),
     route("portfolio", "routes/portfolio.tsx"),
     route("news", "routes/news.tsx"),
     route("calendar", "routes/calendar.tsx"),

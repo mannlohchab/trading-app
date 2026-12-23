@@ -3,12 +3,12 @@ import { EquityChart } from "../charts/EquityChart";
 import type { Analytics, BreakdownKind } from "../../lib/backtests/insights";
 import { money, pct, rFmt } from "../../lib/backtests/stats";
 
-const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
+const card = "lg lg-rim relative rounded-2xl p-5";
 const tone = (n: number) => (n > 0 ? "text-ex-up" : n < 0 ? "text-ex-down" : "text-ex-text");
 
 const KINDS: [BreakdownKind, string][] = [
   ["weekday", "Weekday"],
-  ["hour", "Hour (UTC)"],
+  ["hour", "Hour"],
   ["session", "Session"],
   ["month", "Month"],
   ["symbol", "Symbol"],
@@ -18,7 +18,7 @@ const KINDS: [BreakdownKind, string][] = [
 ];
 
 /** The analytics dashboard: headline numbers, equity, calendar P&L and breakdowns. Used by the owner and the public share page. */
-export function AnalyticsView({ analytics: a, currency, startingBalance, playbookNames }: { analytics: Analytics; currency: string; startingBalance: number; playbookNames?: Record<string, string> }) {
+export function AnalyticsView({ analytics: a, currency, startingBalance, playbookNames, timezone }: { analytics: Analytics; currency: string; startingBalance: number; playbookNames?: Record<string, string>; timezone?: string }) {
   const s = a.summary;
   const curve = useMemo(() => a.equity.map((p) => ({ time: p.t, equity: p.balance })), [a.equity]);
   if (!s.trades) return <p className="mt-4 text-body text-ex-muted">No closed trades match these filters.</p>;
@@ -36,7 +36,7 @@ export function AnalyticsView({ analytics: a, currency, startingBalance, playboo
     <div className="mt-4 grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map(([k, v, t]) => (
-          <div key={k} className="rounded-2xl border border-ex-border bg-ex-panel p-4 shadow-card">
+          <div key={k} className="lg lg-rim relative rounded-2xl p-4">
             <div className="text-micro uppercase tracking-wide text-ex-muted">{k}</div>
             <div className={`mt-1.5 text-[18px] font-semibold tabular-nums ${t ?? "text-ex-text"}`}>{v}</div>
           </div>
@@ -50,7 +50,7 @@ export function AnalyticsView({ analytics: a, currency, startingBalance, playboo
       </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <CalendarPnl daily={a.daily} currency={currency} />
-        <Breakdowns analytics={a} currency={currency} playbookNames={playbookNames} />
+        <Breakdowns analytics={a} currency={currency} playbookNames={playbookNames} timezone={timezone} />
       </div>
     </div>
   );
@@ -97,7 +97,7 @@ function CalendarPnl({ daily, currency }: { daily: Analytics["daily"]; currency:
   );
 }
 
-function Breakdowns({ analytics: a, currency, playbookNames }: { analytics: Analytics; currency: string; playbookNames?: Record<string, string> }) {
+function Breakdowns({ analytics: a, currency, playbookNames, timezone }: { analytics: Analytics; currency: string; playbookNames?: Record<string, string>; timezone?: string }) {
   const available = KINDS.filter(([k]) => a.breakdowns[k].length);
   const [kind, setKind] = useState<BreakdownKind>("weekday");
   const active = available.find(([k]) => k === kind)?.[0] ?? available[0]?.[0] ?? "weekday";
@@ -110,7 +110,7 @@ function Breakdowns({ analytics: a, currency, playbookNames }: { analytics: Anal
       <div className="mt-3 flex flex-wrap gap-1.5">
         {available.map(([k, name]) => (
           <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={active === k} className={`h-7 rounded-full px-3 text-label ${active === k ? "bg-ex-accent text-white" : "border border-ex-border text-ex-muted hover:text-ex-text"}`}>
-            {name}
+            {k === "hour" ? `Hour (${timezone || "UTC"})` : name}
           </button>
         ))}
       </div>

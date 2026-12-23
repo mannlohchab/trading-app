@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Frame } from "../components/shell/Page";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/backtest-new";
 import { ApiError } from "../lib/api/client";
 import { humanizeApiError } from "../lib/auth";
@@ -29,7 +29,8 @@ export default function NewBacktestPage() {
   const [ccyTouched, setCcyTouched] = useState(false);
   const [from, setFrom] = useState(() => iso(Date.now() - 365 * 86400e3));
   const [to, setTo] = useState(() => iso(Date.now()));
-  const [mode, setMode] = useState<"practice" | "prop">("practice");
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<"practice" | "prop">(params.get("mode") === "prop" ? "prop" : "practice");
   const [prop, setProp] = useState({ profitTargetPct: "10", maxDailyLossPct: "5", maxTotalLossPct: "10" });
   const [costs, setCosts] = useState({ spread: "", commissionPerLot: "", commissionPct: "" });
   const [risk, setRisk] = useState({ defaultRiskPct: "1", autoBreakevenR: "" });

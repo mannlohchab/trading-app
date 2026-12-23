@@ -3,13 +3,13 @@ import { humanizeApiError } from "../../lib/auth";
 import { createPlaybook, deletePlaybook, patchTrade, type Playbook } from "../../lib/backtests/insights";
 import { money, rFmt, symbolName, type ReplayTrade } from "../../lib/backtests/stats";
 
-const card = "rounded-2xl border border-ex-border bg-ex-panel p-5 shadow-card";
+const card = "lg lg-rim relative rounded-2xl p-5";
 const field = "w-full rounded-xl border border-ex-border bg-ex-panel-2 px-3 py-2 text-body text-ex-text outline-none focus:border-ex-accent";
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Trade journal: pick a trade, write notes, tag it, link a playbook and tick its checklist. */
-export function Journal({ sessionId, currency, trades, playbooks, onTradeSaved, onPlaybooksChanged }: { sessionId: string; currency: string; trades: ReplayTrade[]; playbooks: Playbook[]; onTradeSaved: (t: ReplayTrade) => void; onPlaybooksChanged: () => void }) {
-  const [selected, setSelected] = useState<string | null>(trades[0]?.id ?? null);
+export function Journal({ sessionId, currency, trades, initialTrade, playbooks, onTradeSaved, onPlaybooksChanged }: { initialTrade?: string | null; sessionId: string; currency: string; trades: ReplayTrade[]; playbooks: Playbook[]; onTradeSaved: (t: ReplayTrade) => void; onPlaybooksChanged: () => void }) {
+  const [selected, setSelected] = useState<string | null>(initialTrade ?? trades[0]?.id ?? null);
   const trade = trades.find((t) => t.id === selected) ?? null;
   return (
     <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,340px)_1fr]">

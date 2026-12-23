@@ -92,6 +92,9 @@ export function applyFill(p, side, qty, price, chg = 0, k = 1, ts = 0) {
   return out;
 }
 
+/** How an entry order was placed, as replay_trades and replay_orders name it. */
+export const ENTRY_TYPE = { MARKET: 'market', LIMIT: 'limit', 'SL-M': 'stop', SL: 'stop_limit' };
+
 export class ReplayBook {
   /** costs: {spread (price units), commissionPerLot, commissionPct} - when a commission is set it replaces the
    *  charges.js tariff on every fill (commissionPerLot * qty + commissionPct/100 * price * qty).
@@ -157,7 +160,7 @@ export class ReplayBook {
     return null;
   }
   working() { return this.orders.filter(o => OPEN_ST.includes(o.status)); }
-  cancel(id, note) { const o = this.orders.find(x => x.id === id); if (!o || !OPEN_ST.includes(o.status)) return null; o.status = 'CANCELLED'; o.note = note || o.note; return o; }
+  cancel(id, note) { const o = this.orders.find(x => x.id === id); if (!o || !OPEN_ST.includes(o.status)) return null; o.status = 'CANCELLED'; o.cancelled = this.lastT ?? o.created; o.note = note || o.note; return o; }
   modify(id, ch, px, t) {
     const o = this.orders.find(x => x.id === id); if (!o || !OPEN_ST.includes(o.status)) return { error: 'Only working orders can be modified' };
     const m = { ...o }; for (const f of ['qty', 'price', 'trigger', 'sl', 'tp']) if (f in ch) m[f] = ch[f] == null || ch[f] === '' ? null : (f === 'qty' ? +ch[f] : rt(+ch[f], this.ins.tick));
@@ -275,7 +278,7 @@ export class ReplayBook {
       entry_time: this.pos.opened != null ? this.pos.opened : t, exit_time: null,
       gross: 0, charges: 0, net: 0,
       initial_risk: dist != null ? dist * Math.abs(qty) * this.k : null, r_multiple: null,
-      mae: 0, mfe: 0, exit_reason: null, legs: [], _xs: 0, _xq: 0,
+      mae: 0, mfe: 0, exit_reason: null, entry_type: ENTRY_TYPE[o.otype] || null, legs: [], _xs: 0, _xq: 0,
     };
   }
   _accrueTrip(segs, why, t) {

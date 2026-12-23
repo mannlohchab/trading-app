@@ -7,7 +7,9 @@
 // unix milliseconds for the range, unix seconds for coverage) so a body built here passes the
 // backend's strict zod schema unchanged.
 
-/** Terminal timeframe name -> seconds (same rule as feed.js tfSeconds; kept local so this module has no imports). */
+import { ENTRY_TYPE } from './replay-account.js';
+
+/** Terminal timeframe name -> seconds (same rule as feed.js tfSeconds; kept local so this module needs no chart code). */
 const UNIT = { s: 1, m: 60, H: 3600, D: 86400, W: 604800, M: 2592000 };
 export function tfSeconds(tf) {
   const n = parseInt(String(tf), 10), u = String(tf ?? '').slice(-1);
@@ -52,6 +54,7 @@ export function mapTrade(t) {
     initial_risk: n(t.initial_risk), r_multiple: n(t.r_multiple),
     mae: n(t.mae, 0), mfe: n(t.mfe, 0),
     exit_reason: t.exit_reason ? String(t.exit_reason).slice(0, 100) : null,
+    entry_type: t.entry_type || null,
     legs: Array.isArray(t.legs) ? t.legs : [],
   };
   if (!out.symbol_key || !(out.qty > 0) || !(out.entry_price > 0) || !(out.exit_price >= 0) || out.exit_time < out.entry_time) return null;
@@ -80,6 +83,38 @@ export function maxSeq(trades, fallback = 0) {
   let m = fallback;
   for (const t of trades || []) if (Number.isFinite(t?.seq) && t.seq > m) m = t.seq;
   return m;
+}
+
+// ------------------------------------------------------------------ cancelled orders
+/**
+ * Orders cancelled before filling that the server does not have yet, as {order, row} (row: replay_orders
+ * body). Bracket exits are left out, as are orders cancelled before cancel times were recorded. Times are
+ * kept inside the session range. Set order.saved once the row is stored.
+ */
+export function pendingCancelled(account, session) {
+  const out = [];
+  const lo = Number(session?.range_start), hi = Number(session?.range_end);
+  const at = sec => Math.min(hi, Math.max(lo, Math.round(sec * 1000)));
+  for (const [key, b] of account?.books || []) {
+    for (const o of b.orders) {
+      if (o.status !== 'CANCELLED' || o.parent_id || o.saved || o.cancelled == null) continue;
+      const type = ENTRY_TYPE[o.otype], price = o.price ?? o.trigger;
+      if (!type || !(o.qty > 0)) continue;
+      out.push({
+        order: o,
+        row: {
+          order_id: o.id, symbol_key: key, side: o.side === 'SELL' ? 'SELL' : 'BUY', order_type: type, qty: Number(o.qty),
+          price: price > 0 ? Number(price) : null, placed_time: at(o.created), cancelled_time: at(Math.max(o.created, o.cancelled)),
+        },
+      });
+    }
+  }
+  return out;
+}
+
+/** After a rewind to T (seconds) the server drops cancellations from T on: send again those still in the account. */
+export function resendCancelled(account, T) {
+  for (const b of account?.books?.values() || []) for (const o of b.orders) if (o.saved && o.cancelled >= T) delete o.saved;
 }
 
 // ---------------------------------------------------------------- Phase 2: go-to and rewind helpers

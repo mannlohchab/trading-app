@@ -45,14 +45,14 @@ describe('trade upload', () => {
     seq: 3, symbol_key: 'FX:EURUSD', side: 'LONG', qty: 0.5,
     entry_price: 1.1, exit_price: 1.12, entry_time: 1700000000, exit_time: 1700003600,
     gross: 100, charges: 2, net: 98, initial_risk: 50, r_multiple: 1.96,
-    mae: -4, mfe: 120, exit_reason: 'TP', legs: [{ qty: 0.5 }],
+    mae: -4, mfe: 120, exit_reason: 'TP', entry_type: 'limit', legs: [{ qty: 0.5 }],
     ...over,
   });
 
   test('mapTrade produces only backend fields', () => {
     const t = mapTrade(trip({ _xs: 1, _xq: 2, extra: 'nope' }));
     const allowed = ['seq', 'symbol_key', 'side', 'qty', 'entry_price', 'exit_price', 'entry_time', 'exit_time',
-      'gross', 'charges', 'net', 'initial_risk', 'r_multiple', 'mae', 'mfe', 'exit_reason', 'legs'];
+      'gross', 'charges', 'net', 'initial_risk', 'r_multiple', 'mae', 'mfe', 'exit_reason', 'entry_type', 'legs'];
     expect(Object.keys(t).every(k => allowed.includes(k))).toBe(true);
     expect(t).toEqual({ ...trip(), entry_time: 1700000000_000, exit_time: 1700003600_000 });   // seconds -> ms
   });

@@ -14,6 +14,7 @@ export interface ReplayTrade {
   net: number;
   r_multiple: number | null;
   exit_reason: string | null;
+  entry_type?: string | null;
   notes?: string | null;
   tags?: string[];
   playbook_id?: string | null;
@@ -122,6 +123,7 @@ export interface ReplayAttempt {
 export interface ReplaySession {
   id: string;
   name: string;
+  description?: string | null;
   mode: "practice" | "prop";
   status: "ACTIVE" | "PASSED" | "FAILED" | "ARCHIVED";
   currency: string;

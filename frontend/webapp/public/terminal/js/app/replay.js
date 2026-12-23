@@ -14,7 +14,8 @@ import { tfSeconds, tfLabel } from './feed.js';
 import { qtyStep, fmtQty, roundTick, orderTypeAt, isGlobal } from './paper-math.js';
 import * as E from './replay-engine.js';
 import { ReplayBook } from './replay-account.js';
-import { sessionBookOpts, sessionClock, pendingTrades, chunkTrades, maxSeq, nextSessionOpen, newsCurrencies, rewindTarget } from './replay-session.js';
+import { ActivityMeter } from './replay-activity.js';
+import { sessionBookOpts, sessionClock, pendingCancelled, resendCancelled, pendingTrades, chunkTrades, maxSeq, nextSessionOpen, newsCurrencies, rewindTarget } from './replay-session.js';
 import { SessionAccount, SnapshotRing } from './replay-session-account.js';
 import { SymbolTrack } from './replay-track.js';
 import { liveTrades, reviewFills, openTradeAt, reviewSummary, closedBy, eventTimes, nextEventTime, prevEventTime } from './replay-review.js';
@@ -87,7 +88,7 @@ export class Replay {
     this._offs.push(app.on('symbol', c => this.onSymbol(c)));
     if (session) this._offs.push(app.on('active', c => this.onActive(c)));
     this._offs.push(app.on('bars', c => { if (this.started && (c === this.cell || this.app.cells.includes(c))) this.apply(); }));
-    if (this.session && !this.review) { this._unload = () => this._saveUnload(); window.addEventListener('beforeunload', this._unload); }
+    if (this.session && !this.review) { this._unload = () => this._saveUnload(); window.addEventListener('beforeunload', this._unload); this._trackActivity(); }
     this.buildUI(); this.bindPick();
   }
 
@@ -135,6 +136,39 @@ export class Replay {
     return this.started && nx < this.S.t.length && this.S.t[nx] > end;
   }
 
+  // ---------------------------------------------------------------- time spent
+  /** Counts active time on the session and reports it every minute (see replay-activity.js). */
+  _trackActivity() {
+    const meter = this.activity = new ActivityMeter();
+    const touch = () => meter.touch();
+    const events = ['pointerdown', 'keydown', 'wheel'];
+    for (const e of events) window.addEventListener(e, touch, { capture: true, passive: true });
+    let ticks = 0;
+    const timer = setInterval(() => {
+      meter.tick({ playing: this.playing, visible: !document.hidden });
+      if (++ticks % 12 === 0) this._sendActivity();
+    }, 5000);
+    this._offs.push(() => { clearInterval(timer); for (const e of events) window.removeEventListener(e, touch, { capture: true }); });
+  }
+  async _sendActivity() {
+    if (!this.activity || this._finished) return;
+    this.activity.tick({ playing: this.playing, visible: !document.hidden });
+    const ms = this.activity.take();
+    if (!ms) return;
+    try { await post(`/api/replay/sessions/${this.session.id}/activity`, { active_ms: ms }); }
+    catch (_) { this.activity.putBack(ms); }          // best effort: it goes with the next report
+  }
+  /** Cancelled orders, after the state is safe: a failure here must never hold back trades or the clock. */
+  async _saveCancelled() {
+    const pending = pendingCancelled(this.account, this.session);
+    try {
+      for (const chunk of chunkTrades(pending)) {
+        await post(`/api/replay/sessions/${this.session.id}/orders`, { orders: chunk.map(p => p.row) });
+        for (const p of chunk) p.order.saved = true;
+      }
+    } catch (_) { /* still unmarked, so the next save sends them again */ }
+  }
+
   // ---------------------------------------------------------------- session persistence
   /** Debounced save: ~3 s after the account changes, and immediately on pause / exit / unload. */
   _scheduleSave() {
@@ -160,6 +194,7 @@ export class Replay {
       this._lastSeq = maxSeq(pending, this._lastSeq);
       await put(`/api/replay/sessions/${this.session.id}/state`, this._stateBody());
       this._failCount = 0;
+      await this._saveCancelled();
     } catch (e) {
       this._saveFailed = true;
       toast('Could not save this session: ' + e.message + ' (it will be retried)', 'warn', 5000);
@@ -183,6 +218,9 @@ export class Replay {
       const send = (path, method, body) => fetch(apiUrl(path), { method, headers: hdr, credentials: 'same-origin', keepalive: true, body: JSON.stringify(body) }).catch(() => { });
       for (const chunk of chunkTrades(pending)) send(`/api/replay/sessions/${this.session.id}/trades`, 'POST', { trades: chunk });
       send(`/api/replay/sessions/${this.session.id}/state`, 'PUT', this._stateBody(maxSeq(pending, this._lastSeq)));
+      for (const chunk of chunkTrades(pendingCancelled(this.account, this.session))) send(`/api/replay/sessions/${this.session.id}/orders`, 'POST', { orders: chunk.map(p => p.row) });
+      const ms = this.activity?.take();
+      if (ms) send(`/api/replay/sessions/${this.session.id}/activity`, 'POST', { active_ms: ms });
     } catch (_) { /* nothing else to do while the page is going away */ }
   }
 
@@ -773,6 +811,7 @@ export class Replay {
     this.pause();
     await this._saveState();                                  // the server's clock must be at or after the rewind point
     this.account.load(snap.data);
+    resendCancelled(this.account, snap.T);
     this.snaps.truncateAfter(snap.T);
     this.renderPanel(true); this.syncOverlay();               // show the restored account while the data reloads
     this._lastSeq = Math.min(this._lastSeq, maxSeq(this.account.roundTrips(), 0));   // trips re-made after this point re-upload
@@ -924,6 +963,8 @@ export class Replay {
       for (const chunk of chunkTrades(pending)) await post(`/api/replay/sessions/${id}/trades`, { trades: chunk });
       this._lastSeq = maxSeq(pending, this._lastSeq);
       await put(`/api/replay/sessions/${id}/state`, this._stateBody());
+      await this._saveCancelled();                          // both before finishing: a finished session takes nothing
+      await this._sendActivity();
       await post(`/api/replay/sessions/${id}/finish`, {});
     } catch (e) {
       this._finishing = false;
@@ -937,7 +978,7 @@ export class Replay {
 
   destroy() {
     this.pause(); this.gen++; clearTimeout(this._panelT);
-    if (this.session) { clearTimeout(this._saveT); this._saveT = 0; clearTimeout(this._retryT); this._retryT = 0; if (this._unload) { window.removeEventListener('beforeunload', this._unload); this._unload = null; } this._saveState(); }
+    if (this.session) { clearTimeout(this._saveT); this._saveT = 0; clearTimeout(this._retryT); this._retryT = 0; if (this._unload) { window.removeEventListener('beforeunload', this._unload); this._unload = null; } this._sendActivity(); this._saveState(); }
     document.removeEventListener('visibilitychange', this._vis);
     for (const off of this._offs) off(); this._offs = [];
     this.hidePick(); this._pickOff?.();

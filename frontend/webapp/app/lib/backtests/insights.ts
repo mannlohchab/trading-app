@@ -10,6 +10,9 @@ export interface BreakdownRow {
   wins: number;
   net: number;
   win_rate: number;
+  /** Sum of the winning trades, and of the losing ones (zero or below). */
+  profit: number;
+  loss: number;
 }
 
 export type BreakdownKind = "weekday" | "hour" | "month" | "session" | "symbol" | "side" | "tag" | "playbook";

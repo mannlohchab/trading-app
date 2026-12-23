@@ -1,163 +1,176 @@
-import { useEffect, useMemo, useState } from "react";
-import { Page, Segmented } from "../components/shell/Page";
-import { Link, useNavigate } from "react-router";
+// Backtest → Replay → Dashboard: start something new, how you have been doing across sessions, and
+// the sessions themselves.
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import type { Route } from "./+types/backtests";
+import { BarChart } from "../components/backtests/BarChart";
+import { SessionList } from "../components/backtests/SessionList";
+import { card, ErrorNote, Glyph, Heading } from "../components/backtests/ui";
+import { Skeleton } from "../components/ui/Skeleton";
 import { humanizeApiError } from "../lib/auth";
 import { listSessions } from "../lib/backtests/api";
-import { money, pct, rFmt, shortDate, symbolName, type ReplayPhase, type ReplaySession } from "../lib/backtests/stats";
+import { durationParts, fillMonths, getOverview, monthLabel, type Overview } from "../lib/backtests/history";
+import { pct, symbolName, type ReplaySession } from "../lib/backtests/stats";
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: "Backtest results — TradingGurukul" }];
+  return [{ title: "Backtest dashboard — TradingGurukul" }];
 }
 
-type SortKey = "updated" | "net" | "winRate" | "trades";
-const SORTS: { id: SortKey; label: string }[] = [
-  { id: "updated", label: "Recently used" },
-  { id: "net", label: "Net P&L" },
-  { id: "winRate", label: "Win rate" },
-  { id: "trades", label: "Trades" },
+const PERIODS = [
+  { id: "all", label: "Lifetime", days: 0 },
+  { id: "7", label: "Last 7 days", days: 7 },
+  { id: "30", label: "Last 30 days", days: 30 },
+  { id: "90", label: "Last 90 days", days: 90 },
+  { id: "365", label: "Last 12 months", days: 365 },
 ];
+const select = "h-9 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text";
 
-const winRate = (s: ReplaySession) => (s.stats && s.stats.trades ? (s.stats.wins / s.stats.trades) * 100 : null);
-/** Badge text and colour per lifecycle phase. */
-export const PHASE: Record<ReplayPhase, { label: string; dot: string; action: string }> = {
-  ready: { label: "Not started", dot: "bg-ex-muted", action: "Start" },
-  running: { label: "In progress", dot: "bg-ex-star", action: "Continue" },
-  finished: { label: "Finished", dot: "bg-ex-up", action: "Results" },
-};
-
-export const toneOf = (v: number | null | undefined) => (!v ? "text-ex-muted" : v > 0 ? "text-ex-up" : "text-ex-down");
-
-export default function BacktestsPage() {
-  const navigate = useNavigate();
+export default function DashboardPage() {
   const [sessions, setSessions] = useState<ReplaySession[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [sort, setSort] = useState<SortKey>("updated");
-  const [archived, setArchived] = useState(false);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [error, setError] = useState("");
+  const [mode, setMode] = useState("");
+  const [period, setPeriod] = useState("all");
 
-  const load = () => {
-    setError(null);
+  const load = useCallback(() => {
+    setError("");
     listSessions().then(setSessions).catch((e) => setError(humanizeApiError(e)));
-  };
-  useEffect(load, []);
+  }, []);
+  useEffect(load, [load]);
 
-  const rows = useMemo(() => {
-    const list = (sessions ?? []).filter((s) => archived || s.status !== "ARCHIVED");
-    const key: Record<SortKey, (s: ReplaySession) => number> = {
-      updated: (s) => s.updated_at,
-      net: (s) => s.stats?.net ?? -Infinity,
-      winRate: (s) => winRate(s) ?? -1,
-      trades: (s) => s.stats?.trades ?? 0,
+  // Reloaded when sessions change (a delete takes its trades with it).
+  useEffect(() => {
+    let alive = true;
+    const days = PERIODS.find((p) => p.id === period)!.days;
+    getOverview({ mode, from: days ? Date.now() - days * 86_400_000 : undefined })
+      .then((o) => alive && setOverview(o))
+      .catch((e) => alive && setError(humanizeApiError(e)));
+    return () => {
+      alive = false;
     };
-    return [...list].sort((a, b) => key[sort](b) - key[sort](a));
-  }, [sessions, sort, archived]);
+  }, [mode, period, sessions]);
 
   return (
-    <Page
-      title="Backtest"
-      subtitle="Set up a session, replay the market bar by bar, then review how you traded."
-      width="max-w-6xl"
-      actions={
-        <Link to="/backtests/new" className="press relative flex h-10 items-center rounded-full px-4 text-body font-medium text-ex-text lg lg--strong lg-hover lg-rim">
-            New session
-          </Link>
-      }
-    >
-      <Segmented
-        label="Backtest mode"
-        value="replay"
-        options={[
-          { id: "replay", label: "Replay" },
-          { id: "lab", label: "Strategy lab" },
-        ]}
-        onChange={(next) => next === "lab" && navigate("/backtest", { viewTransition: true })}
-      />
-
-      <div className="mt-5 flex flex-wrap items-center gap-3 text-body">
-        <label className="flex items-center gap-2 text-ex-muted">
-          Sort by
-          <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="h-8 rounded-full border border-ex-border bg-ex-panel px-3 text-ex-text outline-none focus:border-ex-accent">
-            {SORTS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-ex-muted">
-          <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} className="accent-[var(--color-ex-accent)]" />
-          Show archived
-        </label>
+    <>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ActionCard to="/backtests/new" icon="plus" title="Backtesting session" text="Start a session" highlight />
+        <ActionCard to="/backtests/new?mode=prop" icon="trophy" title="Prop firm session" text="Start a challenge" />
+        <ActionCard to="/backtest" icon="flask" title="Strategy lab" text="Test rules on history" />
       </div>
 
-      <div className="mt-4">
-        {error && (
-          <p role="alert" className="text-body text-ex-down">
-            {error}{" "}
-            <button type="button" onClick={load} className="underline">
-              Retry
-            </button>
-          </p>
-        )}
-        {!error && !sessions && <p className="text-body text-ex-muted">Loading…</p>}
-        {sessions && !rows.length && (
-          <div className="rounded-lg border border-dashed border-ex-border-strong p-8 text-center">
-            <p className="text-control text-ex-text">No backtesting sessions yet.</p>
-            <p className="mt-1 text-body text-ex-muted">Choose symbols, a date range and a balance, then replay the market bar by bar.</p>
-            <Link to="/backtests/new" className="press relative mt-4 inline-flex h-10 items-center rounded-full px-4 text-body font-medium text-ex-text lg lg--strong lg-hover lg-rim">
-              New session
-            </Link>
-          </div>
-        )}
-        {rows.length > 0 && (
-          <div className="overflow-x-auto rounded-2xl border border-ex-border bg-ex-panel shadow-card">
-            <table className="w-full min-w-[760px] text-body tabular-nums">
-              <thead>
-                <tr className="border-b border-ex-border text-micro uppercase tracking-wide text-ex-muted">
-                  <th className="px-3 py-2 text-left font-medium">Session</th>
-                  <th className="px-3 py-2 text-left font-medium">Range</th>
-                  <th className="px-3 py-2 text-right font-medium">Trades</th>
-                  <th className="px-3 py-2 text-right font-medium">Win rate</th>
-                  <th className="px-3 py-2 text-right font-medium">Avg R</th>
-                  <th className="px-3 py-2 text-right font-medium">Net P&amp;L</th>
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((s) => (
-                  <tr key={s.id} onClick={() => navigate(`/backtests/${s.id}`)} className="cursor-pointer border-t border-ex-border hover:bg-ex-panel-2/60">
-                    <td className="px-3 py-3">
-                      <Link to={`/backtests/${s.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-ex-text hover:text-ex-accent-soft">
-                        {s.name}
-                      </Link>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-micro text-ex-muted">
-                        <span>{s.symbols.map(symbolName).join(", ")}</span>
-                        <span className="inline-flex items-center gap-1 rounded bg-ex-panel-2 px-1.5 py-px">
-                          <span className={`inline-block size-1.5 rounded-full ${PHASE[s.phase].dot}`} />
-                          {PHASE[s.phase].label}
-                        </span>
-                        {s.attempt_no > 1 && <span className="rounded bg-ex-panel-2 px-1.5 py-px">Attempt {s.attempt_no}</span>}
-                        {s.mode === "prop" && <span className="rounded bg-ex-panel-2 px-1.5 py-px">Prop</span>}
-                        {s.status !== "ACTIVE" && <span className="rounded bg-ex-panel-2 px-1.5 py-px">{s.status.toLowerCase()}</span>}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 text-ex-muted">{shortDate(s.range_start)} – {shortDate(s.range_end)}</td>
-                    <td className="px-3 py-3 text-right">{s.stats?.trades ?? 0}</td>
-                    <td className="px-3 py-3 text-right">{pct(winRate(s), 0)}</td>
-                    <td className="px-3 py-3 text-right">{rFmt(s.stats?.avg_r ?? null)}</td>
-                    <td className={`px-3 py-3 text-right font-semibold ${toneOf(s.stats?.net)}`}>{money(s.stats?.net ?? 0, s.currency, true)}</td>
-                    <td className="px-3 py-3 text-right">
-                      <Link to={`/backtests/${s.id}`} onClick={(e) => e.stopPropagation()} className="rounded-full border border-ex-border px-3 py-1 text-label text-ex-text hover:bg-ex-hover">
-                        {PHASE[s.phase].action}
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <div className="relative z-20 mt-7 flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto text-control font-semibold text-ex-text">Performance</h2>
+        <select aria-label="Session type" value={mode} onChange={(e) => setMode(e.target.value)} className={select}>
+          <option value="">All sessions</option>
+          <option value="practice">Backtesting</option>
+          <option value="prop">Prop firm</option>
+        </select>
+        <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value)} className={select}>
+          {PERIODS.map((p) => (
+            <option key={p.id} value={p.id}>{p.label}</option>
+          ))}
+        </select>
       </div>
-    </Page>
+      {error && <div className="mt-3"><ErrorNote message={error} onRetry={load} /></div>}
+      {overview ? <Performance o={overview} /> : !error && <Skeleton className="mt-3 h-[360px] w-full rounded-2xl" />}
+
+      {sessions ? <SessionList sessions={sessions} onChanged={load} /> : !error && <Skeleton className="mt-8 h-40 w-full rounded-2xl" />}
+    </>
+  );
+}
+
+function ActionCard({ to, icon, title, text, highlight = false }: { to: string; icon: "plus" | "trophy" | "flask"; title: string; text: string; highlight?: boolean }) {
+  return (
+    <Link to={to} className={`${card} press lg-hover flex items-center gap-4 p-4 ${highlight ? "!border-ex-accent-soft" : ""}`}>
+      <span className="text-ex-accent-soft"><Glyph name={icon} size={22} /></span>
+      <span>
+        <span className="block text-control font-semibold text-ex-text">{title}</span>
+        <span className="mt-0.5 block text-body text-ex-muted">{text}</span>
+      </span>
+    </Link>
+  );
+}
+
+function Figure({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <section className={`${card} p-5`}>
+      <h3 className="text-control text-ex-text">{title}</h3>
+      <div className="mt-2 text-[28px] font-semibold tabular-nums leading-tight text-ex-text">{children}</div>
+      {note && <div className="mt-2 text-label text-ex-muted">{note}</div>}
+    </section>
+  );
+}
+
+const Duration = ({ ms }: { ms: number }) => (
+  <>
+    {durationParts(ms).map(([n, unit]) => (
+      <span key={unit} className="mr-2.5">
+        {n}
+        <span className="ml-0.5 text-body font-normal text-ex-muted">{unit}</span>
+      </span>
+    ))}
+  </>
+);
+
+function Performance({ o }: { o: Overview }) {
+  const months = useMemo(() => fillMonths(o.months, (month) => ({ month, active_ms: 0, trades: 0, wins: 0 })), [o.months]);
+  const longest = Math.max(0, ...months.map((m) => m.active_ms));
+  const unit = longest >= 3 * 3_600_000 ? { ms: 3_600_000, name: "h" } : { ms: 60_000, name: "m" };
+  const buys = o.trades ? (o.buys / o.trades) * 100 : 0;
+  return (
+    <div className="mt-3 grid gap-4 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
+        <Figure title="Time invested" note={o.tracked_since ? `Recorded since ${new Date(`${o.tracked_since}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Recorded from your next replay"}>
+          <Duration ms={o.time_invested_ms} />
+        </Figure>
+        <Figure title="Historical time replayed">
+          <Duration ms={o.historical_ms} />
+        </Figure>
+        <Figure
+          title="Trades taken"
+          note={
+            o.trades > 0 && (
+              <>
+                <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+                  <span className="bg-ex-up" style={{ width: `${buys}%` }} />
+                  <span className="flex-1 bg-ex-down" />
+                </div>
+                <p className="mt-1.5">
+                  <span className="text-ex-up">{pct(buys, 1)} buys</span> · <span className="text-ex-down">{pct(100 - buys, 1)} sells</span>
+                </p>
+              </>
+            )
+          }
+        >
+          {o.trades.toLocaleString("en-US")}
+        </Figure>
+        <Figure title="Overall win rate" note={o.trades ? `${o.wins} of ${o.trades} trades won` : undefined}>
+          {o.win_rate == null ? "—" : pct(o.win_rate * 100, 2)}
+        </Figure>
+      </div>
+      <section className={`${card} p-5 lg:col-span-2`}>
+        <Heading>Time invested by month</Heading>
+        <div className="mt-4">
+          <BarChart label="Time invested by month" data={months.map((m) => ({ label: monthLabel(m.month), value: m.active_ms / unit.ms }))} format={(v) => `${+v.toFixed(1)}${unit.name}`} />
+        </div>
+      </section>
+      <section className={`${card} p-5 lg:col-span-2`}>
+        <Heading>Win rate by month</Heading>
+        <div className="mt-4">
+          <BarChart
+            label="Win rate by month"
+            max={100}
+            format={(v) => `${Math.round(v)}%`}
+            data={months.map((m) => ({ label: monthLabel(m.month), value: m.trades ? (m.wins / m.trades) * 100 : 0, detail: `${monthLabel(m.month)}: ${m.trades ? `${Math.round((m.wins / m.trades) * 100)}% of ${m.trades} trades` : "no trades"}` }))}
+          />
+        </div>
+      </section>
+      <section className={`${card} p-5 lg:col-span-2`}>
+        <Heading>Trades by symbol</Heading>
+        <div className="mt-4">
+          <BarChart label="Trades by symbol" horizontal format={(v) => String(Math.round(v))} data={o.symbols.map((s) => ({ label: symbolName(s.key), value: s.trades }))} />
+        </div>
+      </section>
+    </div>
   );
 }
