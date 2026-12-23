@@ -55,7 +55,7 @@ const seed = async (over: Record<string, unknown> = {}) => {
 };
 
 const TRADE_KEYS = [
-  'charges', 'checklist', 'created_at', 'entry_price', 'entry_time', 'exit_price', 'exit_reason', 'exit_time',
+  'charges', 'checklist', 'created_at', 'entry_price', 'entry_time', 'entry_type', 'exit_price', 'exit_reason', 'exit_time',
   'gross', 'id', 'initial_risk', 'legs', 'mae', 'mfe', 'net', 'notes', 'playbook_id', 'qty', 'r_multiple',
   'seq', 'side', 'symbol_key', 'tags', 'updated_at', 'voided_at',
 ];

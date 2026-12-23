@@ -15,6 +15,8 @@ export const replaySessions = pgTable(
     id: id(),
     userId: uuid().notNull().references(() => users.id, { onDelete: 'cascade' }),
     name: varchar({ length: 100 }).notNull(),
+    /** The trader's own note about what this session tests. */
+    description: text(),
     mode: replayMode().notNull().default('practice'),
     status: replayStatus().notNull().default('ACTIVE'),
     currency: varchar({ length: 10 }).notNull().default('USD'),
@@ -49,6 +51,7 @@ export const replaySessions = pgTable(
     check('replay_sessions_range_chk', sql`${t.rangeStart} < ${t.rangeEnd}`),
     check('replay_sessions_balance_chk', sql`${t.startingBalance} > 0`),
     check('replay_sessions_symbols_chk', sql`jsonb_array_length(${t.symbols}) BETWEEN 1 AND 6`),
+    check('replay_sessions_description_chk', sql`length(coalesce(${t.description}, '')) <= 2000`),
     index('replay_sessions_user_idx').on(t.userId, t.updatedAt),
     index('replay_sessions_attempt_idx').on(t.attemptOf),
   ],

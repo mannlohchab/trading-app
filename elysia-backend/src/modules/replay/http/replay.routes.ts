@@ -10,6 +10,7 @@ import type { ReplayTradeService } from '../application/replay-trade.service';
 import type { ReplayAnalyticsService } from '../application/replay-analytics.service';
 import { parseFilter } from '../application/replay-analytics.service';
 import type { ReplayPlaybookService } from '../application/replay-playbook.service';
+import type { ReplayHistoryService } from '../application/replay-history.service';
 import type { ReplayEventsService } from '../application/replay-events.service';
 import { notFound, ReplayError, type ReplayErrorCode } from '../domain/errors';
 
@@ -31,9 +32,10 @@ export function replayRoutes(deps: {
   events: ReplayEventsService;
   playbooks: ReplayPlaybookService;
   analytics: ReplayAnalyticsService;
+  history: ReplayHistoryService;
   requireActiveUser: UserGuard;
 }) {
-  const { sessions, trades, events, playbooks, analytics } = deps;
+  const { sessions, trades, events, playbooks, analytics, history } = deps;
   const routes = new Elysia({ prefix: PREFIX })
     .onError(({ error, code, set }) => {
       if (error instanceof ReplayError) {
@@ -90,6 +92,21 @@ export function replayRoutes(deps: {
 
   routes.patch('/sessions/:id/trades/:tradeId', async ({ user, params, body }) =>
     await trades.patch(user.id, id(params.id), id(params.tradeId), body));
+
+  // ---- across sessions: dashboard, all trades, analytics
+  routes.get('/overview', async ({ user, query }) => await history.overview(user.id, query));
+  routes.get('/analytics', async ({ user, query }) => await history.analytics(user.id, query));
+  const csv = (body: string, file: string) =>
+    new Response(body, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file}.csv"` } });
+  routes.get('/analytics/export.csv', async ({ user, query }) => csv(await history.exportAnalytics(user.id, query), 'backtest-analytics'));
+  routes.get('/trades', async ({ user, query }) => await history.trades(user.id, query));
+  routes.get('/trades/export.csv', async ({ user, query }) =>
+    csv(await history.exportCsv(user.id, query), 'backtest-trades'));
+  routes.patch('/trades', async ({ user, body }) => await history.tag(user.id, body));
+
+  // ---- what the terminal reports besides trades
+  routes.post('/sessions/:id/orders', async ({ user, params, body }) => await history.addOrders(user.id, id(params.id), body));
+  routes.post('/sessions/:id/activity', async ({ user, params, body }) => await history.addActivity(user.id, id(params.id), body));
 
   // ---- journal playbooks (per user)
   routes.get('/playbooks', async ({ user }) => await playbooks.list(user.id));

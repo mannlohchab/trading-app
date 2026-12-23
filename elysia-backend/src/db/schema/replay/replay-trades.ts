@@ -36,6 +36,8 @@ export const replayTrades = pgTable(
     mae: amount(),
     mfe: amount(),
     exitReason: varchar({ length: 100 }),
+    /** How the entry was placed: market, limit, stop or stop_limit; null for trades saved before it was recorded. */
+    entryType: varchar({ length: 12 }),
     /** Entry/exit legs (partials, scale-ins): one JSON object per fill. */
     legs: jsonb().notNull().default([]),
     voidedAt: timestamptz(),
@@ -54,6 +56,7 @@ export const replayTrades = pgTable(
     check('replay_trades_notes_chk', sql`length(coalesce(${t.notes}, '')) <= 5000`),
     uniqueIndex('replay_trades_session_seq_uq').on(t.sessionId, t.seq),
     index('replay_trades_session_idx').on(t.sessionId, t.createdAt),
+    index('replay_trades_user_idx').on(t.userId, t.createdAt),
   ],
 );
 

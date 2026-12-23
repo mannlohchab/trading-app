@@ -1,5 +1,6 @@
 // What the application layer needs from the database, as plain types and interfaces. The
 // implementation lives in infrastructure/ (Drizzle); this file imports nothing from it.
+import type { ActivityDay, EntryType, HistoryOrder, HistorySession, HistoryTrade } from '../domain/history';
 import type { ReplayCosts, ReplayMode, ReplayPropRules, ReplayRisk, ReplayStatus, ReplayTradeSide } from '../domain/replay-session';
 
 /** A replay_sessions row as Drizzle returns it (NUMERIC stays a string). */
@@ -7,6 +8,7 @@ export type ReplaySessionRecord = {
   id: string;
   userId: string;
   name: string;
+  description: string | null;
   mode: ReplayMode;
   status: ReplayStatus;
   currency: string;
@@ -31,6 +33,7 @@ export type ReplaySessionRecord = {
 /** Fields PATCH may change; status can only become ARCHIVED. */
 export type ReplaySessionPatch = {
   name?: string;
+  description?: string | null;
   status?: 'ARCHIVED';
   costs?: ReplayCosts;
   risk?: ReplayRisk;
@@ -54,6 +57,7 @@ export type ReplayTradeUpsert = {
   mae?: number | null;
   mfe?: number | null;
   exitReason?: string | null;
+  entryType?: EntryType | null;
   legs: unknown[];
   notes?: string | null;
   tags: string[];
@@ -129,6 +133,7 @@ export type ReplayTradeRecord = {
   mae: string | null;
   mfe: string | null;
   exitReason: string | null;
+  entryType: string | null;
   legs: unknown;
   voidedAt: Date | null;
   notes: string | null;
@@ -180,4 +185,29 @@ export type ReplayPlaybookRepository = {
   update(userId: string, id: string, patch: { name?: string; description?: string | null; checklist?: string[] }): Promise<ReplayPlaybookRecord | null>;
   /** False when nothing was deleted. Trades keep the dangling id; the UI shows it as "deleted playbook". */
   delete(userId: string, id: string): Promise<boolean>;
+};
+
+export type ReplayOrderUpsert = {
+  orderId: number;
+  symbolKey: string;
+  side: 'BUY' | 'SELL';
+  orderType: EntryType;
+  qty: number;
+  price: number | null;
+  placedTime: number;
+  cancelledTime: number;
+};
+
+/** Everything that spans a user's sessions. Every method is scoped to the owner. */
+export type ReplayHistoryRepository = {
+  sessions(userId: string): Promise<HistorySession[]>;
+  /** Non-voided trades of every session. */
+  trades(userId: string): Promise<HistoryTrade[]>;
+  orders(userId: string): Promise<HistoryOrder[]>;
+  activity(userId: string): Promise<ActivityDay[]>;
+  /** Idempotent by (session, symbol, order id). Returns rows written. */
+  upsertOrders(input: { sessionId: string; userId: string; orders: ReplayOrderUpsert[] }): Promise<number>;
+  addActivity(input: { sessionId: string; userId: string; day: string; activeMs: number }): Promise<void>;
+  /** Adds and removes tags on the user's trades among `ids` (20 tags at most). Returns trades changed. */
+  tagTrades(input: { userId: string; ids: string[]; add: string[]; remove: string[] }): Promise<number>;
 };

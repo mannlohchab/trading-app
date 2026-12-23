@@ -9,6 +9,8 @@ import { ReplayPlaybookService } from './application/replay-playbook.service';
 import { ReplayEventsService } from './application/replay-events.service';
 import { ReplaySessionService } from './application/replay-session.service';
 import { ReplayTradeService } from './application/replay-trade.service';
+import { ReplayHistoryService } from './application/replay-history.service';
+import { DrizzleReplayHistoryRepository } from './infrastructure/drizzle-replay-history.repository';
 import { replayRoutes } from './http/replay.routes';
 import { DrizzleReplayPlaybookRepository, DrizzleReplaySessionRepository, DrizzleReplayTradeRepository } from './infrastructure/drizzle-replay.repository';
 
@@ -21,9 +23,10 @@ export function createReplayModule(deps: { db: AppDatabase; requireActiveUser: U
   const playbooks = new ReplayPlaybookService(playbookRepo);
   const analytics = new ReplayAnalyticsService(sessionRepo, tradeRepo);
   const events = new ReplayEventsService(deps.events);
+  const history = new ReplayHistoryService(sessionRepo, new DrizzleReplayHistoryRepository(deps.db));
   return {
-    services: { sessions, trades, events, playbooks, analytics },
-    routes: replayRoutes({ sessions, trades, events, playbooks, analytics, requireActiveUser: deps.requireActiveUser }),
+    services: { sessions, trades, events, playbooks, analytics, history },
+    routes: replayRoutes({ sessions, trades, events, playbooks, analytics, history, requireActiveUser: deps.requireActiveUser }),
   };
 }
 

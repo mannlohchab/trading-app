@@ -12,6 +12,8 @@ export type AnalyticsTrade = {
   r_multiple: number | null;
   tags: string[];
   playbook_id: string | null;
+  /** When the trade was taken in real time; orders trades that come from several sessions. */
+  taken_at?: number;
 };
 
 export type AnalyticsFilter = {
@@ -22,9 +24,21 @@ export type AnalyticsFilter = {
   /** Inclusive bounds on the exit time. */
   from?: number;
   to?: number;
+  /** Any of these (cross-session filters). */
+  symbols?: string[];
+  tags?: string[];
+  outcome?: 'win' | 'loss';
+  /** Weekdays of the entry, 0 = Sunday, in `timezone`. */
+  weekdays?: number[];
+  /** Entry time of day in minutes after midnight in `timezone`, inclusive; from > to wraps midnight. */
+  timeFrom?: number;
+  timeTo?: number;
+  /** IANA zone for weekdays, hours, days and months. UTC when absent. */
+  timezone?: string;
 };
 
-export type BreakdownRow = { key: string; trades: number; wins: number; net: number; win_rate: number };
+/** `profit` is the sum of the winning trades, `loss` of the losing ones (zero or below); net is both. */
+export type BreakdownRow = { key: string; trades: number; wins: number; net: number; win_rate: number; profit: number; loss: number };
 
 export type Analytics = {
   summary: {
@@ -67,8 +81,42 @@ export function tradingSession(entryTime: number): string {
 
 const round = (n: number, dp = 6) => Math.round(n * 10 ** dp) / 10 ** dp;
 
+export type LocalTime = { date: string; month: string; weekday: number; hour: number; minute: number };
+
+/** Calendar parts of an instant in a zone (UTC by default). The returned function reuses one formatter. */
+export function localClock(timezone?: string): (ms: number) => LocalTime {
+  if (!timezone || timezone === 'UTC') {
+    return ms => {
+      const d = new Date(ms);
+      const date = d.toISOString().slice(0, 10);
+      return { date, month: date.slice(0, 7), weekday: d.getUTCDay(), hour: d.getUTCHours(), minute: d.getUTCMinutes() };
+    };
+  }
+  const format = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, hourCycle: 'h23', weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
+  return ms => {
+    const parts = Object.fromEntries(format.formatToParts(ms).map(p => [p.type, p.value]));
+    const month = `${parts.year}-${parts.month}`;
+    return { date: `${month}-${parts.day}`, month, weekday: WEEKDAYS.indexOf(parts.weekday!), hour: Number(parts.hour), minute: Number(parts.minute) };
+  };
+}
+
 export function filterTrades<T extends AnalyticsTrade>(trades: T[], f: AnalyticsFilter): T[] {
+  const byClock = f.weekdays?.length || f.timeFrom !== undefined || f.timeTo !== undefined;
+  const clock = byClock ? localClock(f.timezone) : null;
+  const inClock = (t: AnalyticsTrade) => {
+    if (!clock) return true;
+    const at = clock(t.entry_time);
+    if (f.weekdays?.length && !f.weekdays.includes(at.weekday)) return false;
+    const minutes = at.hour * 60 + at.minute, from = f.timeFrom ?? 0, to = f.timeTo ?? 1439;
+    return from <= to ? minutes >= from && minutes <= to : minutes >= from || minutes <= to;
+  };
   return trades.filter(t =>
+    (!f.symbols?.length || f.symbols.includes(t.symbol_key)) &&
+    (!f.tags?.length || f.tags.some(tag => t.tags.includes(tag))) &&
+    (!f.outcome || (f.outcome === 'win' ? t.net > 0 : t.net < 0)) &&
+    inClock(t) &&
     (!f.symbol || t.symbol_key === f.symbol) &&
     (!f.side || t.side === f.side) &&
     (!f.tag || t.tags.includes(f.tag)) &&
@@ -78,25 +126,36 @@ export function filterTrades<T extends AnalyticsTrade>(trades: T[], f: Analytics
 }
 
 function breakdown(trades: AnalyticsTrade[], keysOf: (t: AnalyticsTrade) => string[], order?: string[]): BreakdownRow[] {
-  const map = new Map<string, { trades: number; wins: number; net: number }>();
+  const map = new Map<string, { trades: number; wins: number; net: number; profit: number; loss: number }>();
   for (const t of trades) {
     for (const key of keysOf(t)) {
-      const row = map.get(key) ?? { trades: 0, wins: 0, net: 0 };
+      const row = map.get(key) ?? { trades: 0, wins: 0, net: 0, profit: 0, loss: 0 };
       row.trades += 1;
       if (t.net > 0) row.wins += 1;
       row.net += t.net;
+      if (t.net > 0) row.profit += t.net;
+      else row.loss += t.net;
       map.set(key, row);
     }
   }
   const rows = [...map].map(([key, r]) => ({
     key, trades: r.trades, wins: r.wins, net: round(r.net, 4), win_rate: round(r.wins / r.trades, 4),
+    profit: round(r.profit, 4), loss: round(r.loss, 4),
   }));
   if (order) return rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   return rows.sort((a, b) => a.key.localeCompare(b.key));
 }
 
-export function computeAnalytics(allTrades: AnalyticsTrade[], startingBalance: number, filter: AnalyticsFilter = {}): Analytics {
-  const trades = filterTrades(allTrades, filter).sort((a, b) => a.exit_time - b.exit_time);
+export function computeAnalytics(
+  allTrades: AnalyticsTrade[],
+  startingBalance: number,
+  filter: AnalyticsFilter = {},
+  /** 'taken' orders the equity curve by when trades were taken: sessions can replay the same dates. */
+  order: 'chart' | 'taken' = 'chart',
+): Analytics {
+  const at = (t: AnalyticsTrade) => (order === 'taken' ? t.taken_at ?? t.exit_time : t.exit_time);
+  const trades = filterTrades(allTrades, filter).sort((a, b) => at(a) - at(b) || a.exit_time - b.exit_time);
+  const clock = localClock(filter.timezone);
   const wins = trades.filter(t => t.net > 0);
   const losses = trades.filter(t => t.net < 0);
   const grossProfit = wins.reduce((s, t) => s + t.net, 0);
@@ -109,10 +168,10 @@ export function computeAnalytics(allTrades: AnalyticsTrade[], startingBalance: n
   let peak = startingBalance;
   let maxDd = 0;
   let maxDdPct = 0;
-  const equity = [{ t: trades[0]?.entry_time ?? 0, balance: startingBalance }];
+  const equity = [{ t: trades[0] ? (order === 'taken' ? at(trades[0]) : trades[0].entry_time) : 0, balance: startingBalance }];
   for (const t of trades) {
     balance += t.net;
-    equity.push({ t: t.exit_time, balance: round(balance, 4) });
+    equity.push({ t: at(t), balance: round(balance, 4) });
     peak = Math.max(peak, balance);
     const dd = peak - balance;
     if (dd > maxDd) { maxDd = dd; maxDdPct = peak > 0 ? dd / peak : 0; }
@@ -127,7 +186,7 @@ export function computeAnalytics(allTrades: AnalyticsTrade[], startingBalance: n
 
   const dailyMap = new Map<string, { net: number; trades: number }>();
   for (const t of trades) {
-    const date = new Date(t.exit_time).toISOString().slice(0, 10);
+    const date = clock(t.exit_time).date;
     const d = dailyMap.get(date) ?? { net: 0, trades: 0 };
     d.net += t.net;
     d.trades += 1;
@@ -161,9 +220,9 @@ export function computeAnalytics(allTrades: AnalyticsTrade[], startingBalance: n
     equity,
     daily: [...dailyMap].sort(([a], [b]) => a.localeCompare(b)).map(([date, d]) => ({ date, net: round(d.net, 4), trades: d.trades })),
     breakdowns: {
-      weekday: breakdown(trades, t => [WEEKDAYS[new Date(t.exit_time).getUTCDay()]!], WEEKDAYS),
-      hour: breakdown(trades, t => [String(new Date(t.entry_time).getUTCHours()).padStart(2, '0')]),
-      month: breakdown(trades, t => [new Date(t.exit_time).toISOString().slice(0, 7)]),
+      weekday: breakdown(trades, t => [WEEKDAYS[clock(t.exit_time).weekday]!], WEEKDAYS),
+      hour: breakdown(trades, t => [String(clock(t.entry_time).hour).padStart(2, '0')]),
+      month: breakdown(trades, t => [clock(t.exit_time).month]),
       session: breakdown(trades, t => [tradingSession(t.entry_time)], sessionOrder),
       symbol: breakdown(trades, t => [t.symbol_key]),
       side: breakdown(trades, t => [t.side]),
@@ -173,7 +232,7 @@ export function computeAnalytics(allTrades: AnalyticsTrade[], startingBalance: n
   };
 }
 
-const csvCell = (v: unknown) => {
+export const csvCell = (v: unknown) => {
   let s = v === null || v === undefined ? '' : String(v);
   // Neutralise spreadsheet formulas in user-written text.
   if (/^[=+\-@\t\r]/.test(s) && typeof v === 'string') s = `'${s}`;

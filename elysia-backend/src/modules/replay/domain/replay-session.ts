@@ -23,6 +23,9 @@ export const MAX_STATE_BYTES = 512 * 1024;
 export const MAX_TRADES_PER_CALL = 200;
 export const MAX_TRADE_NOTES = 5_000;
 export const MAX_SESSION_SYMBOLS = 6;
+export const MAX_DESCRIPTION = 2_000;
+/** The most active time one heartbeat may report. */
+export const MAX_ACTIVITY_MS = 120_000;
 
 const costsSchema = z.strictObject({
   spread: z.number().finite().min(0).optional(),
@@ -71,6 +74,7 @@ export const createReplaySessionSchema = z
 export const patchReplaySessionSchema = z
   .strictObject({
     name: z.string().trim().min(1, 'Name is required.').max(100, 'Name must be at most 100 characters.'),
+    description: z.string().trim().max(MAX_DESCRIPTION, `Description must be at most ${MAX_DESCRIPTION} characters.`).nullable(),
     status: z.literal('ARCHIVED'),
     costs: costsSchema,
     risk: riskSchema,
@@ -106,6 +110,7 @@ const tradeSchema = z
     mae: z.number().finite().nullish(),
     mfe: z.number().finite().nullish(),
     exit_reason: z.string().max(100).nullish(),
+    entry_type: z.enum(['market', 'limit', 'stop', 'stop_limit']).nullish(),
     legs: z.array(z.unknown()).default([]),
     notes: z.string().max(MAX_TRADE_NOTES, `Notes must be at most ${MAX_TRADE_NOTES} characters.`).nullish(),
     tags: z.array(z.string().min(1).max(40)).max(20).default([]),
@@ -123,6 +128,38 @@ export const addReplayTradesSchema = z.strictObject({
     .min(1, 'Provide at least one trade.')
     .max(MAX_TRADES_PER_CALL, `At most ${MAX_TRADES_PER_CALL} trades per request.`),
 });
+
+const orderSchema = z
+  .strictObject({
+    order_id: z.number().int().min(0).max(2_147_483_647),
+    symbol_key: z.string().min(1).max(40),
+    side: z.enum(['BUY', 'SELL']),
+    order_type: z.enum(['market', 'limit', 'stop', 'stop_limit']),
+    qty: z.number().finite().positive(),
+    price: z.number().finite().positive().nullish(),
+    placed_time: z.number().int(),
+    cancelled_time: z.number().int(),
+  })
+  .refine(o => o.cancelled_time >= o.placed_time, { message: 'cancelled_time must not be before placed_time.', path: ['cancelled_time'] });
+
+export const addReplayOrdersSchema = z.strictObject({
+  orders: z
+    .array(orderSchema)
+    .min(1, 'Provide at least one order.')
+    .max(MAX_TRADES_PER_CALL, `At most ${MAX_TRADES_PER_CALL} orders per request.`),
+});
+
+export const addReplayActivitySchema = z.strictObject({
+  active_ms: z.number().int().min(1).max(MAX_ACTIVITY_MS),
+});
+
+export const bulkTagSchema = z
+  .strictObject({
+    ids: z.array(z.uuid()).min(1).max(MAX_TRADES_PER_CALL),
+    add: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+    remove: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  })
+  .refine(b => b.add.length + b.remove.length > 0, 'Choose a tag to add or remove.');
 
 /** Journal fields of a stored trade; only these can change after the trade is saved. */
 export const patchReplayTradeSchema = z

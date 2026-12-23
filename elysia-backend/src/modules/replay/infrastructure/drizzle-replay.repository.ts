@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, gte, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { replayPlaybooks, replaySessions, replayTrades, type NewReplaySessionRow } from '../../../db/schema';
+import { replayOrders, replayPlaybooks, replaySessions, replayTrades, type NewReplaySessionRow } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type {
   ReplayPlaybookRecord,
@@ -103,6 +103,7 @@ export class DrizzleReplaySessionRepository implements ReplaySessionRepository {
   async update(userId: string, id: string, patch: ReplaySessionPatch) {
     const changes: Partial<NewReplaySessionRow> = {};
     if (patch.name !== undefined) changes.name = patch.name;
+    if (patch.description !== undefined) changes.description = patch.description;
     if (patch.status !== undefined) changes.status = patch.status;
     if (patch.costs !== undefined) changes.costs = patch.costs;
     if (patch.risk !== undefined) changes.risk = patch.risk;
@@ -152,6 +153,8 @@ export class DrizzleReplaySessionRepository implements ReplaySessionRepository {
         .set({ voidedAt: new Date() })
         .where(and(eq(replayTrades.sessionId, id), gt(replayTrades.exitTime, to), isNull(replayTrades.voidedAt)))
         .returning({ id: replayTrades.id });
+      // Cancellations from that point on are undone; the client sends again any that still stand.
+      await tx.delete(replayOrders).where(and(eq(replayOrders.sessionId, id), gte(replayOrders.cancelledTime, to)));
       return { clockTime: to, voided: voided.length };
     });
   }
@@ -239,6 +242,7 @@ export class DrizzleReplayTradeRepository implements ReplayTradeRepository {
       mae: decimal(trade.mae),
       mfe: decimal(trade.mfe),
       exitReason: trade.exitReason ?? null,
+      entryType: trade.entryType ?? null,
       legs: trade.legs,
       notes: trade.notes ?? null,
       tags: trade.tags,
@@ -267,6 +271,9 @@ export class DrizzleReplayTradeRepository implements ReplayTradeRepository {
           mae: sql`excluded.mae`,
           mfe: sql`excluded.mfe`,
           exitReason: sql`excluded.exit_reason`,
+          entryType: sql`excluded.entry_type`,
+          // A trade re-taken after a rewind was taken now, not when the voided one was.
+          createdAt: sql`case when ${replayTrades.voidedAt} is null then ${replayTrades.createdAt} else now() end`,
           legs: sql`excluded.legs`,
           notes: sql`excluded.notes`,
           tags: sql`excluded.tags`,

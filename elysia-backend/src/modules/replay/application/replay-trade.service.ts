@@ -23,6 +23,7 @@ const toUpsert = (trade: ReplayTradeInput): ReplayTradeUpsert => ({
   mae: trade.mae ?? null,
   mfe: trade.mfe ?? null,
   exitReason: trade.exit_reason ?? null,
+  entryType: trade.entry_type ?? null,
   legs: trade.legs,
   notes: trade.notes ?? null,
   tags: trade.tags,
@@ -119,6 +120,7 @@ export const tradeView = (row: ReplayTradeRecord) => ({
   mae: num(row.mae),
   mfe: num(row.mfe),
   exit_reason: row.exitReason,
+  entry_type: row.entryType ?? null,
   legs: row.legs ?? [],
   /** Unix ms of the rewind that voided it, or null for a live trade. */
   voided_at: row.voidedAt ? row.voidedAt.getTime() : null,

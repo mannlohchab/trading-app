@@ -16,6 +16,7 @@ import type { ReplaySessionPatch, ReplaySessionRecord, ReplaySessionRepository }
 const summary = (row: ReplaySessionRecord) => ({
   id: row.id,
   name: row.name,
+  description: row.description ?? null,
   mode: row.mode,
   status: row.status,
   currency: row.currency,
@@ -153,6 +154,7 @@ export class ReplaySessionService {
     const input = parseBody(patchReplaySessionSchema, body);
     const patch: ReplaySessionPatch = {};
     if (input.name !== undefined) patch.name = input.name;
+    if (input.description !== undefined) patch.description = input.description || null;
     if (input.status !== undefined) patch.status = input.status;
     if (input.costs !== undefined) patch.costs = input.costs;
     if (input.risk !== undefined) patch.risk = input.risk;

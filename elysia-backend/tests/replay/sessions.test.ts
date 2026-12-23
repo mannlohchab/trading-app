@@ -42,7 +42,7 @@ const tradeBody = (seq: number, over: Record<string, unknown> = {}) => ({
 });
 
 const SESSION_KEYS = [
-  'clock_time', 'costs', 'created_at', 'currency', 'id', 'mode', 'name', 'prop_rules',
+  'description', 'clock_time', 'costs', 'created_at', 'currency', 'id', 'mode', 'name', 'prop_rules',
   'range_end', 'range_start', 'risk', 'share_token', 'starting_balance', 'status', 'symbols', 'updated_at',
   'phase', 'started_at', 'finished_at', 'attempt_of', 'attempt_no',
 ].sort();
