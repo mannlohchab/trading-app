@@ -96,6 +96,8 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
   });
   const ai = createAiModule({
     journal: journal.service,
+    // Read when a reply is written, long after `replay` below exists.
+    practice: { practiceStats: (userId, since) => replay.services.trades.practiceStats(userId, since) },
     db,
     requireActiveUser: identity.requireActiveUser,
     // MiMo is the only chat model when its key is set, unless free Nemotron is made first (config.ai.nemotronFirst);

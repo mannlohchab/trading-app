@@ -2,7 +2,7 @@
 // short deadline: a slow or failing source is left out instead of delaying or failing the turn.
 // Holdings come from the stored table only (no price lookups), so this stays cheap.
 import type { UserSnapshotSource } from '../application/ports';
-import { SNAPSHOT_LIMITS, type UserSnapshot } from '../domain/turn-context';
+import { ACTIVITY_DAYS, SNAPSHOT_LIMITS, type ChatActivity, type PracticeActivity, type UserSnapshot } from '../domain/turn-context';
 
 type Named = { name?: unknown } | null | undefined;
 const nameOf = (s: Named) => (s && typeof s.name === 'string' ? s.name : null);
@@ -14,6 +14,10 @@ export type UserSnapshotDeps = {
   liveTests?: { list(userId: string, raw: { status: 'CREATED' | 'RUNNING' | 'PAUSED'; limit: number }): Promise<{ strategies: { status: string; strategy: Named; symbol: string | null; timeframe: string | null }[] }> };
   holdings?: { list(userId: string): Promise<{ holdings: { asset: string }[] }> };
   memories?: { list(userId: string): Promise<{ id: string; content: string }[]> };
+  chats?: { recentActivity(userId: string, options: { since: Date; except?: string }): Promise<ChatActivity> };
+  practice?: { practiceStats(userId: string, since: Date): Promise<PracticeActivity> };
+  journals?: { list(userId: string): Promise<{ title: string; entryCount: number }[]> };
+  now?: () => Date;
   timeoutMs?: number;
   log?: (message: string, error?: unknown) => void;
 };
@@ -37,9 +41,10 @@ export function userSnapshotSource(deps: UserSnapshotDeps): UserSnapshotSource {
   };
 
   return {
-    async forUser(userId) {
-      const { strategies, backtests, liveTests, holdings, memories } = deps;
-      const [s, b, l, h, m] = await Promise.all([
+    async forUser(userId, conversationId) {
+      const { strategies, backtests, liveTests, holdings, memories, chats, practice, journals } = deps;
+      const since = new Date((deps.now?.() ?? new Date()).getTime() - ACTIVITY_DAYS * 86_400_000);
+      const [s, b, l, h, m, c, p, j] = await Promise.all([
         section('strategies', strategies && (async () => {
           const page = await strategies.list(userId, SNAPSHOT_LIMITS.strategies, 0);
           return { total: page.total, recent: page.items.map(i => ({ name: i.name })) };
@@ -65,6 +70,10 @@ export function userSnapshotSource(deps: UserSnapshotDeps): UserSnapshotSource {
           return { lots: rows.length, assets: [...new Set(rows.map(r => r.asset))].slice(0, SNAPSHOT_LIMITS.assets) };
         })),
         section('memories', memories && (async () => (await memories.list(userId)).map(r => ({ id: r.id, content: r.content })))),
+        section('chats', chats && (() => chats.recentActivity(userId, { since, ...(conversationId && { except: conversationId }) }))),
+        section('practice trades', practice && (() => practice.practiceStats(userId, since))),
+        section('journals', journals && (async () => (await journals.list(userId)).filter(r => r.entryCount > 0)
+          .sort((x, y) => y.entryCount - x.entryCount).slice(0, SNAPSHOT_LIMITS.journals).map(r => ({ title: r.title, rows: r.entryCount })))),
       ]);
       const snapshot: UserSnapshot = {};
       if (s) snapshot.strategies = s;
@@ -72,6 +81,9 @@ export function userSnapshotSource(deps: UserSnapshotDeps): UserSnapshotSource {
       if (l) snapshot.liveTests = l;
       if (h) snapshot.holdings = h;
       if (m) snapshot.memories = m;
+      if (c) snapshot.chats = c;
+      if (p) snapshot.practice = p;
+      if (j) snapshot.journals = j;
       return snapshot;
     },
   };

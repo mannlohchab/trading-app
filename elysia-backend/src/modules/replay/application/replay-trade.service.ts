@@ -37,6 +37,11 @@ export class ReplayTradeService {
     private readonly playbooks?: ReplayPlaybookRepository,
   ) {}
 
+  /** How the user's practice trades went since `since`, grouped (for the assistant's context). */
+  practiceStats(userId: string, since: Date) {
+    return this.trades.practiceStats(userId, since);
+  }
+
   /** Journal edit: notes, tags, playbook and checklist of one stored trade. */
   async patch(userId: string, sessionId: string, tradeId: string, body: unknown) {
     const input = parseBody(patchReplayTradeSchema, body);

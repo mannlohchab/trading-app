@@ -139,7 +139,13 @@ export type ReplayTradeRecord = {
   updatedAt: Date;
 };
 
+/** Practice results of one user since a date, grouped. `avgR` is null when no trade was sized by risk. */
+export type PracticeGroup = { key: string; trades: number; wins: number; avgR: number | null };
+export type PracticeStats = { symbols: PracticeGroup[]; sides: PracticeGroup[]; tags: PracticeGroup[] };
+
 export type ReplayTradeRepository = {
+  /** Non-voided trades saved since `since`, by symbol, side and tag; most traded first. */
+  practiceStats(userId: string, since: Date): Promise<PracticeStats>;
   /**
    * Inserts every trade, updating the existing row when (session_id, seq) is already there.
    * A seq repeated inside one call is applied once, last write wins. Returns rows written.

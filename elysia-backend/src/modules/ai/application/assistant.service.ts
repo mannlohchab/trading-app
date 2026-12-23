@@ -242,7 +242,7 @@ export class AssistantService {
 
       const turnId = this.deps.newId ? this.deps.newId() : crypto.randomUUID();
       const snapshotPromise: Promise<UserSnapshot> = this.deps.snapshot
-        ? this.deps.snapshot.forUser(input.userId).catch((error): UserSnapshot => { this.deps.log?.('User snapshot failed', error); return {}; })
+        ? this.deps.snapshot.forUser(input.userId, conversation.id).catch((error): UserSnapshot => { this.deps.log?.('User snapshot failed', error); return {}; })
         : Promise.resolve({});
       const uploadsPromise = this.deps.attachments
         ? this.deps.attachments.recent(input.userId, ATTACHMENT_LIMITS.recentInPrompt, files.map(f => f.id)).catch(error => { this.deps.log?.('Listing earlier uploads failed', error); return []; })

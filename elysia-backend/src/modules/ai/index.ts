@@ -33,6 +33,7 @@ import { FirecrawlClient } from './infrastructure/firecrawl-client';
 import { WebResearchAgent } from './application/web-research-agent';
 import { MimoResearchModel, MimoScriptLlm } from './infrastructure/mimo';
 import { userSnapshotSource } from './infrastructure/user-snapshot';
+import type { PracticeActivity } from './domain/turn-context';
 import { DrizzleMemoryRepository } from './infrastructure/drizzle-memory.repository';
 import { Mem0MemoryRepository } from './infrastructure/mem0-memory.repository';
 import { createMemoryTools } from './application/memory-tools';
@@ -94,6 +95,8 @@ export function createAiModule(deps: {
   mem0?: { apiKey: string; baseUrl?: string };
   /** The user's trading journals: the assistant can read their rows and look at their screenshots. */
   journal?: JournalService;
+  /** Results of the user's replay (manual backtest) trades. */
+  practice?: { practiceStats(userId: string, since: Date): Promise<PracticeActivity> };
   /** Writes the note on each uploaded file. Defaults to the chat models; `false` for none. */
   attachmentDescriber?: AttachmentDescriber | false;
 }) {
@@ -142,6 +145,10 @@ export function createAiModule(deps: {
       holdings: deps.portfolio,
       // Mem0 fills the prompt from search in the turn. Listing every fact here would be a second call.
       memories: mem0 ? undefined : memories,
+      chats: conversationsRepo,
+      practice: deps.practice,
+      journals: deps.journal,
+      now: () => clock.now(),
       log,
     }),
     tools: (userId, turn) => [

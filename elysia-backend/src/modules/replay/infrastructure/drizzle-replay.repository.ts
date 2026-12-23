@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { replayPlaybooks, replaySessions, replayTrades, type NewReplaySessionRow } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type {
@@ -7,6 +7,7 @@ import type {
   ReplaySessionPatch,
   ReplaySessionRecord,
   ReplaySessionRepository,
+  PracticeStats,
   ReplayTradeRecord,
   ReplayTradeRepository,
   ReplayTradeUpsert,
@@ -191,6 +192,31 @@ export class DrizzleReplayPlaybookRepository implements ReplayPlaybookRepository
 
 export class DrizzleReplayTradeRepository implements ReplayTradeRepository {
   constructor(private readonly db: AppDatabase) {}
+
+  async practiceStats(userId: string, since: Date): Promise<PracticeStats> {
+    const where = and(eq(replayTrades.userId, userId), isNull(replayTrades.voidedAt), gte(replayTrades.createdAt, since));
+    const grouped = async (key: SQL<string>) => {
+      const rows = await this.db
+        .select({
+          key,
+          trades: sql<number>`count(*)::int`,
+          wins: sql<number>`count(*) filter (where ${replayTrades.net} > 0)::int`,
+          avgR: sql<string | null>`avg(${replayTrades.rMultiple})`,
+        })
+        .from(replayTrades)
+        .where(where)
+        .groupBy(sql`1`)
+        .orderBy(sql`2 desc`, sql`1`)
+        .limit(5);
+      return rows.map(r => ({ ...r, avgR: r.avgR == null ? null : Number(r.avgR) }));
+    };
+    const [symbols, sides, tags] = await Promise.all([
+      grouped(sql<string>`${replayTrades.symbolKey}`),
+      grouped(sql<string>`${replayTrades.side}::text`),
+      grouped(sql<string>`unnest(${replayTrades.tags})`),
+    ]);
+    return { symbols, sides, tags };
+  }
 
   async upsertMany({ sessionId, userId, trades }: { sessionId: string; userId: string; trades: ReplayTradeUpsert[] }) {
     if (!trades.length) return 0;

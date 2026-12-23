@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, ne, not, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, not, notLike, or, sql } from 'drizzle-orm';
 import { conversations, messages } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import { historyReferences, stripReferenceEcho } from '../domain/tool-context';
@@ -19,6 +19,25 @@ const earlierThan = (m: Pick<StoredMessage, 'id' | 'createdAt'>) =>
 
 export class DrizzleConversationRepository implements ConversationRepository {
   constructor(private readonly db: AppDatabase) {}
+
+  async recentActivity(userId: string, { since, except }: { since: Date; except?: string }) {
+    const mine = and(eq(conversations.userId, userId), ne(conversations.status, 'DELETED'));
+    const symbol = sql<string>`upper(call->'arguments'->>'symbol')`;
+    const timeframe = sql<string | null>`call->'arguments'->>'timeframe'`;
+    const [topics, markets] = await Promise.all([
+      this.db.select({ title: conversations.title, at: conversations.updatedAt }).from(conversations)
+        // Messages sent by the tracking button are not something the user asked.
+        .where(and(mine, gte(conversations.updatedAt, since), isNotNull(conversations.title), notLike(conversations.title, 'Active tracking:%'), except ? ne(conversations.id, except) : undefined))
+        .orderBy(desc(conversations.updatedAt)).limit(4),
+      this.db.select({ symbol, timeframe, uses: sql<number>`count(*)::int` })
+        .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+        .innerJoin(sql`jsonb_array_elements(case when jsonb_typeof(${messages.metadata}->'toolCalls') = 'array' then ${messages.metadata}->'toolCalls' else '[]'::jsonb end) as call`, sql`true`)
+        .where(and(mine, eq(messages.role, 'ASSISTANT'), gte(messages.createdAt, since), sql`call->>'ok' = 'true'`, sql`${symbol} ~ '^[A-Z0-9]{2,30}$'`))
+        .groupBy(symbol, timeframe).orderBy(sql`3 desc`, sql`1`).limit(5),
+    ]);
+    return { topics: topics.map(t => ({ title: t.title!, at: t.at })), markets };
+  }
 
   async create(userId: string, title: string | null, page: string | null = null) {
     const [row] = await this.db.insert(conversations).values({ userId, title, page }).returning();

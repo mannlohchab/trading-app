@@ -2,7 +2,7 @@
 import type { ResponseBlock } from '../domain/blocks';
 import type { HistoryMessage } from '../domain/conversation';
 import type { AiPersona } from '../domain/prompt';
-import type { UserSnapshot } from '../domain/turn-context';
+import type { ChatActivity, UserSnapshot } from '../domain/turn-context';
 import type { Memory } from '../domain/memory';
 import type { Lesson, LessonInput, LessonSource } from '../domain/lessons';
 import type { UsageToday } from '../domain/usage-policy';
@@ -100,6 +100,8 @@ export type StoredMessage = {
 };
 
 export interface ConversationRepository {
+  /** What the user has been asking about since `since`: chat titles (newest first) and the markets looked up for them (most used first). */
+  recentActivity(userId: string, options: { since: Date; except?: string }): Promise<ChatActivity>;
   create(userId: string, title: string | null, page?: string | null): Promise<Conversation>;
   /** Null when missing, deleted or owned by someone else. */
   find(userId: string, conversationId: string): Promise<Conversation | null>;
@@ -241,7 +243,8 @@ export interface LessonRepository {
 
 /** What the user has in the app right now, for the start of a turn. Never throws; omits what failed. */
 export interface UserSnapshotSource {
-  forUser(userId: string): Promise<UserSnapshot>;
+  /** `conversationId`: the chat being answered, left out of the recent topics. */
+  forUser(userId: string, conversationId?: string): Promise<UserSnapshot>;
 }
 
 export interface Clock {

@@ -106,6 +106,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   });
   const journal = createJournalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
   const ai = createAiModule({
+    practice: { practiceStats: (userId, since) => replay.services.trades.practiceStats(userId, since) },
     journal: journal.service, attachmentDescriber: options.attachmentDescriber ?? describer,
     db: database.appDb, requireActiveUser: identity.requireActiveUser,
     ...(options.chat
