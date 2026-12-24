@@ -1,3 +1,4 @@
+import { readToolResult } from '../helpers/tool-result';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { APP_GUIDE } from '../../src/modules/ai/domain/app-guide';
 import { renderTurnContext } from '../../src/modules/ai/domain/turn-context';
@@ -292,7 +293,7 @@ describe('assistant turns with context', () => {
     const guide = JSON.parse(toolMessages[0]!.content as string);
     expect(guide.topics.holdings).toEqual(APP_GUIDE.holdings);
     expect(guide.topics.not_available.notes.join(' ')).toContain('No watchlist');
-    const index = JSON.parse(toolMessages[1]!.content as string);
+    const index = readToolResult(toolMessages[1]!.content as string);
     expect(index.index).toContainEqual({ topic: 'backtests', title: 'Backtesting workspace' });
     expect(res.body.assistantMessage.metadata.toolCalls.map((c: any) => c.ok)).toEqual([true, true]);
   });

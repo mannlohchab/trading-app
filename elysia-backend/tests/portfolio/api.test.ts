@@ -1,3 +1,4 @@
+import { readToolResult } from '../helpers/tool-result';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { call, done, text, briefing } from '../helpers/fake-ai';
 import { candle } from '../helpers/fake-market';
@@ -96,7 +97,7 @@ describe('AI assistant', () => {
     expect(res.body.assistantMessage.metadata.toolCalls).toEqual([{ name: 'get_my_holdings', arguments: {}, ok: true, durationMs: expect.any(Number) }]);
 
     const toolMessage = t.model.requests[1]!.messages.find(m => m.role === 'tool')!;
-    const result = JSON.parse(toolMessage.content as string);
+    const result = readToolResult(toolMessage.content as string);
     expect(result).toMatchObject({ currency: 'USDT', lots: 3, concentration: { largestAsset: 'BTC' } });
     expect(result.positions.map((p: any) => p.asset)).toEqual(['BTC', 'ETH', 'RELIANCE']);
     expect(briefing(t.model.requests[0]!)).toContain('get_my_holdings');
@@ -107,6 +108,6 @@ describe('AI assistant', () => {
     t.model.script([call('get_my_holdings', {}), done()], [text('Add your holdings first.'), done()]);
     await ravi.c.post(`/api/v1/ai/conversations/${conversation.id}/messages`, { content: 'Review my portfolio', stream: false });
     const toolMessage = t.model.requests[1]!.messages.find(m => m.role === 'tool')!;
-    expect(JSON.parse(toolMessage.content as string)).toMatchObject({ holdings: 0, note: expect.stringContaining('Portfolio table') });
+    expect(readToolResult(toolMessage.content as string)).toMatchObject({ holdings: 0, note: expect.stringContaining('Portfolio table') });
   });
 });

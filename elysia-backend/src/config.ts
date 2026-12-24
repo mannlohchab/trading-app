@@ -140,6 +140,8 @@ export const config = {
         // MiMo first: free Nemotron on OpenRouter is the last resort.
         : [...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS), ...(env.OPENROUTER_API_KEY?.trim() ? ['nemotron-free'] : [])])
       : list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1'),
+    /** How tool results are written for the model: compact tables, or plain JSON with AI_CONTEXT_ENCODING=json. */
+    encoding: env.AI_CONTEXT_ENCODING?.trim() === 'json' ? 'json' as const : 'table' as const,
     limits: {
       turnsPerDay: Number(env.AI_DAILY_TURN_LIMIT ?? 50),
       tokensPerDay: Number(env.AI_DAILY_TOKEN_LIMIT ?? 250_000),

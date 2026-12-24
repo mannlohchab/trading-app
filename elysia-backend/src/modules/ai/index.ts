@@ -62,6 +62,8 @@ export function createAiModule(deps: {
   defaultModelId: string;
   fallbackModelIds?: string[];
   limits: UsageLimits;
+  /** How tool results are written for the model; tables unless `json`. */
+  encoding?: 'table' | 'json';
   market: MarketDataService;
   strategies: StrategyService;
   profiles: ProfileService;
@@ -168,6 +170,7 @@ export function createAiModule(deps: {
     attachments,
     lessons,
     limits: deps.limits,
+    encoding: deps.encoding,
     clock,
     webResearch: !!webResearch,
     ...(mem0 && { recall: mem0 }),

@@ -1,5 +1,6 @@
 // One assistant turn: user message → model ↔ tools loop → structured, persisted reply.
 import { assembleBlocks, type ResponseBlock } from '../domain/blocks';
+import type { ContextEncoding } from '../context/encode';
 import { liveNote, type ChartPicture } from '../context/layout';
 import { contextSizes } from '../context/report';
 import { renderHistoryReferences, stripReferenceEcho, toolResultContent } from '../domain/tool-context';
@@ -77,6 +78,8 @@ type Deps = {
   attachments?: TurnAttachments;
   /** What the user taught the assistant; every lesson goes into the prompt (domain/lessons). */
   lessons?: { list(userId: string): Promise<Lesson[]> };
+  /** How tool results are written for the model (context/encode); tables unless set to json. */
+  encoding?: ContextEncoding;
   newId?: () => string;
   log?: (message: string, error?: unknown) => void;
 };
@@ -596,7 +599,7 @@ export class AssistantService {
     if (!tool) return { ok: false, args, content: JSON.stringify({ error: `Unknown tool "${call.name}".` }), blocks: [], error: 'Unknown tool' };
     try {
       const outcome = await tool.run(args);
-      return { ok: true, args, content: toolResultContent(outcome.result), blocks: outcome.blocks ?? [], ...(outcome.images?.length && { images: outcome.images }) };
+      return { ok: true, args, content: toolResultContent(outcome.result, undefined, { encoding: this.deps.encoding, tool: call.name }), blocks: outcome.blocks ?? [], ...(outcome.images?.length && { images: outcome.images }) };
     } catch (error) {
       const expected = error instanceof ToolInputError || (error instanceof Error && error.name === 'MarketError');
       if (!expected) this.deps.log?.(`Tool ${call.name} failed`, error);

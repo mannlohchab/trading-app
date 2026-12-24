@@ -1,4 +1,5 @@
 import type { MessageMetadata } from '../application/ports';
+import { encodeToolResult, type ContextEncoding } from '../context/encode';
 
 const REFERENCES_MARKER = '[Application references';
 
@@ -78,10 +79,13 @@ export function stripReferenceEcho(text: string): string {
   return out === text ? text : out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Tool messages must remain parseable JSON when a report exceeds the model context budget. */
-export function toolResultContent(value: unknown, maxChars = 24_000): string {
-  const original = JSON.stringify(value) ?? 'null';
-  if (original.length <= maxChars) return original;
+/**
+ * A tool result as the model gets it, in the short form of context/encode. One that is still over the
+ * budget becomes a bounded preview, which stays parseable JSON.
+ */
+export function toolResultContent(value: unknown, maxChars = 24_000, options: { encoding?: ContextEncoding; tool?: string } = {}): string {
+  const encoded = encodeToolResult(value, options);
+  if (encoded.length <= maxChars) return encoded;
   const priority = ['id', 'status', 'kind', 'simulated', 'executionMode', 'error', 'warnings', 'notice', 'assumptions', 'market', 'range', 'settings', 'summary', 'metrics', 'result'];
   for (let budget = Math.floor(maxChars * 0.7); budget > 200; budget = Math.floor(budget / 2)) {
     let remaining = budget;

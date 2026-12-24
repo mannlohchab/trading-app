@@ -129,6 +129,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     defaultModelId: config.ai.defaultModel,
     fallbackModelIds: config.ai.fallbackModels,
     limits: config.ai.limits,
+    encoding: config.ai.encoding,
     events: createLogger('ai'),
     market: market.service,
     strategies: strategies.service,

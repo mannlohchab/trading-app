@@ -1,3 +1,4 @@
+import { readToolResult } from '../helpers/tool-result';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { aiUsageEvents, messages, strategies } from '../../src/db/schema';
@@ -116,7 +117,7 @@ describe('assistant turns', () => {
     t.model.script(
       [call('show_chart', { symbol: 'ethusdt', timeframe: '1h', candles: 40, overlays: ['SMA20', 'SUPPORT_RESISTANCE'] }), done()],
       req => {
-        const result = JSON.parse((req.messages.at(-1) as any).content);
+        const result = readToolResult((req.messages.at(-1) as any).content);
         expect(result).toMatchObject({ shownToUser: true, symbol: 'ETHUSDT', candles: 40, lastClose: 219 });
         expect(result.candles).toBe(40);
         return [text('ETH has climbed steadily; see the chart below.'), done()];
@@ -143,7 +144,7 @@ describe('assistant turns', () => {
     t.model.script(
       [call('show_chart', chart, 'a'), call('show_chart', chart, 'b'), call('show_chart', chart, 'c'), done()],
       req => {
-        expect(JSON.parse((req.messages.at(-1) as any).content).error).toContain('At most 2 charts');
+        expect(readToolResult((req.messages.at(-1) as any).content).error).toContain('At most 2 charts');
         return [text('Here are the charts.'), done()];
       },
     );
@@ -174,7 +175,7 @@ describe('assistant turns', () => {
     t.model.script(
       [call('get_tickers', { symbols: ['NOPEUSDT'] }), done()],
       req => {
-        expect(JSON.parse((req.messages.at(-1) as any).content).error).toContain('NOPEUSDT');
+        expect(readToolResult((req.messages.at(-1) as any).content).error).toContain('NOPEUSDT');
         return [call('search_symbols', { query: 'sol' }), done()];
       },
       [text('Did you mean SOLUSDT?'), done()],
@@ -214,7 +215,7 @@ describe('strategy drafts', () => {
     t.model.script(
       [call('draft_strategy', strategyDraft('NOPEUSDT')), done()],
       req => {
-        expect(JSON.parse((req.messages.at(-1) as any).content).error).toContain('not an active market');
+        expect(readToolResult((req.messages.at(-1) as any).content).error).toContain('not an active market');
         return [call('draft_strategy', strategyDraft()), done()];
       },
       [text('Here is a dip-buying strategy with a 5% stop.'), done()],
@@ -556,13 +557,13 @@ describe('run_backtest tool', () => {
     t.model.script(
       [call('draft_strategy', emaDraft()), done(100, 20, 'tool_calls')],
       req => {
-        const payload = JSON.parse((req.messages.at(-1) as any).content);
+        const payload = readToolResult((req.messages.at(-1) as any).content);
         expect(payload.draftId).toMatch(/^draft-/);
         expect(payload.error).toBeUndefined();
         return [call('run_backtest', { mode: 'preview', draftId: payload.draftId, candles: 500 }), done(100, 20, 'tool_calls')];
       },
       req => {
-        const payload = JSON.parse((req.messages.at(-1) as any).content);
+        const payload = readToolResult((req.messages.at(-1) as any).content);
         expect(payload.error).toBeUndefined();
         expect(payload.metrics?.totalTrades).toBeGreaterThan(0);
         return [text('The engine backtested the EMA cross on BTCUSDT.'), done()];
@@ -600,7 +601,7 @@ describe('run_backtest tool', () => {
     t.model.script(
       [call('run_backtest', { mode: 'preview', name: 'Thin', definition: ethDef, candles: 200 }), done(100, 20, 'tool_calls')],
       req => {
-        const payload = JSON.parse((req.messages.at(-1) as any).content);
+        const payload = readToolResult((req.messages.at(-1) as any).content);
         expect(payload.error).toMatch(/INSUFFICIENT_DATA/);
         return [text('Not enough candle history to backtest that.'), done()];
       },
