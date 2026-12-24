@@ -6,6 +6,7 @@ import { useLocation } from "react-router";
 import type { AiBlock, AnalysisData, AppPage, BacktestAnalysisData, ChartCommandData, NavigateData, TerminalCommandData, TickerData } from "../../lib/api/ai";
 import { LESSON_KIND_LABEL } from "../../lib/api/ai";
 import { CustomizeAiDialog } from "./CustomizeAi";
+import { DisclaimerInfo } from "./DisclaimerInfo";
 import { formatCompact, formatPct, formatPrice } from "../../lib/format";
 import { ChartBlockChart, ChartCommandChart } from "./ChatChart";
 import { Markdown } from "./Markdown";
@@ -500,11 +501,7 @@ export function AiBlocks({ blocks, actions, skipMarkdown }: { blocks: AiBlock[];
           case "lesson":
             return <LessonNote key={i} data={b.data} />;
           case "disclaimer":
-            return (
-              <p key={i} className="text-micro text-ex-muted">
-                {b.text}
-              </p>
-            );
+            return <DisclaimerInfo key={i} text={b.text} />;
           default:
             return null;
         }
