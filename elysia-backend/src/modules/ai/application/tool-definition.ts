@@ -20,12 +20,13 @@ export type AssistantTool = {
   run(args: unknown): Promise<ToolOutcome>;
 };
 
-export function defineTool<S extends z.ZodType>(name: string, description: string, schema: S, run: (args: z.infer<S>) => Promise<ToolOutcome>, options?: { terminal?: boolean }): AssistantTool {
+/** `brief` shortens what the model is told about the arguments; they are still checked in full. */
+export function defineTool<S extends z.ZodType>(name: string, description: string, schema: S, run: (args: z.infer<S>) => Promise<ToolOutcome>, options?: { terminal?: boolean; brief?: (parameters: Record<string, unknown>) => Record<string, unknown> }): AssistantTool {
   // Inline (no $ref): every parameter states its own type, which providers need to convert
   // text-written arguments ("200") into JSON values (200).
   const parameters = z.toJSONSchema(schema, { io: 'input', target: 'draft-7', reused: 'inline' }) as Record<string, unknown>;
   return {
-    spec: { name, description, parameters },
+    spec: { name, description, parameters: options?.brief ? options.brief(parameters) : parameters },
     ...(options?.terminal && { terminal: true }),
     async run(raw) {
       const input = coerceToSchema(raw, parameters);

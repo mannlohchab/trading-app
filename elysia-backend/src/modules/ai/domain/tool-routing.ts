@@ -38,12 +38,16 @@ export const GROUP_LABEL: Record<ToolGroup, string> = {
   files: 'files and pictures: what the user uploaded before (charts, screenshots, PDFs, CSVs) and their trading journals with trade screenshots',
 };
 
-/** Words that call for a group, looked for in the user's message and the last few messages before it. */
+/**
+ * Words that call for a group, looked for in what the user wrote (this message and the few before
+ * it), never in the assistant's replies. Everyday chart talk (entry, stop loss, previous high) is
+ * left out: it loaded thousands of tokens of tools that the question did not need.
+ */
 const WORDS: Record<ToolGroup, RegExp> = {
   terminal: /\b(order|orders|buy|sell|sold|bought|position|positions|holding|alert|alerts|notify|watch ?list|star|panel|order ?book|depth|time (and|&) sales|flow radar|journal|layout|grid|side by side|charts? (on|in)|theme|dark mode|light mode|paper (account|trade|trading|order)|ticket|terminal|close (my|the|it|out)|cancel|equity|balance|agent)\b/i,
-  strategy: /\b(back ?test\w*|back-test\w*|strateg\w+|test (it|this|that|the|my|a|an)\b|tested|rule|rules|entry|entries|exit|exits|win rate|drawdown|sharpe|sortino|profit factor|expectancy|monte carlo|robust\w*|replay|equity curve|trades? (list|of the run)|crossover|crosses|stop ?loss|take ?profit|trailing)\b/i,
+  strategy: /\b(back ?test\w*|back-test\w*|strateg\w+|test (it|this|that|the|my|a|an)\b|tested|win rate|drawdown|sharpe|sortino|profit factor|expectancy|monte carlo|robust\w*|replay|equity curve|trades? (list|of the run)|crossover|crosses|trailing)\b/i,
   research: /\b(research run|walk[- ]?forward|out[- ]of[- ]sample|in[- ]sample|parameter\w*|sweep|optimi[sz]\w*|experiment\w*|dataset\w*|import\w*|csv|grid search|overfit\w*)\b/i,
-  files: /\b(upload\w*|attach\w*|screen ?shot\w*|pdf\w*|document\w*|files?|pictures?|images?|photos?|snapshots?|earlier|previous\w*|last (time|week|month)|journal\w*|compare\w*|my (notes|plan|trades|setups?)|trading plan|statement)\b/i,
+  files: /\b(upload\w*|attach\w*|screen ?shot\w*|pdf\w*|document\w*|files?|pictures?|images?|photos?|snapshots?|last (time|week|month)|journal\w*|my (notes|plan|trades|setups?)|trading plan|statement)\b/i,
   live: /\b(live (test|run|trading|forward)|(?<!walk[- ])forward[- ]?test\w*|paper (test|strategy|strategies)|virtual account|run it live|go live|deploy\w*|automat\w+|running strateg\w+|pause|resume)\b/i,
 };
 
@@ -51,7 +55,7 @@ export type RoutingInput = {
   context?: ClientTurnContext;
   /** The message being answered. */
   message: string;
-  /** The last few messages of the conversation, newest last (user and assistant text). */
+  /** What the user wrote in the last few messages, newest last. */
   recent?: string[];
   /** Whether earlier replies in this conversation left run or strategy cards. */
   hasRunCards?: boolean;

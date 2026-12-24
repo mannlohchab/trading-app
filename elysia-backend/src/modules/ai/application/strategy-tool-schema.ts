@@ -82,3 +82,20 @@ export function normalizeDraft(draft: z.infer<typeof looseDraft>): unknown {
     },
   };
 }
+
+const BRIEF_DEFINITION = 'A strategy definition, in exactly the shape of `definition` in draft_strategy: {market, direction, entry: {conditions, pyramiding?}, exit: {conditions, stopLossPercent?, takeProfitPercent?, trailingStop?, partialTakeProfits?}, risk: {positionSizePercent}}. Give every parameter of each indicator, and write a number on the right side of a condition as {"type":"VALUE","value":30}.';
+
+/**
+ * The tool's parameters with every full strategy format replaced by a pointer to draft_strategy's,
+ * which is always loaded beside it. The same long format three times over was most of these tools.
+ */
+export function briefStrategy(parameters: Record<string, unknown>): Record<string, unknown> {
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!node || typeof node !== 'object') return node;
+    const properties = (node as { properties?: Record<string, unknown> }).properties;
+    if (properties?.entry && properties.exit && properties.market) return { type: 'object', description: BRIEF_DEFINITION };
+    return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, walk(value)]));
+  };
+  return walk(parameters) as Record<string, unknown>;
+}

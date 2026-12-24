@@ -1,3 +1,4 @@
+import { createResearchTools } from '../../src/modules/ai/application/research-tools';
 import { describe, expect, test } from 'bun:test';
 import { createTools, ToolInputError, type BacktestGateway, type MarketGateway, type StrategyDraftChecker, type ToolOutcome } from '../../src/modules/ai/application/tools';
 import { validateStrategyDraft } from '../../src/modules/strategies/domain/definition';
@@ -130,4 +131,17 @@ describe('AI strategy normalization', () => {
     await expect(draft.run({ ...requested, definition: { ...requested.definition, entry: { ...requested.definition.entry, pyramiding: 1.5 } } })).rejects.toThrow(ToolInputError);
     await expect(draft.run({ ...requested, definition: { ...requested.definition, exit: { ...requested.definition.exit, trailingStop: { activationPercent: 0, offsetPercent: 0 } } } })).rejects.toThrow(ToolInputError);
   });
+});
+
+test('the long strategy format is told to the model once; the other tools still check it in full', async () => {
+  const unused = { gateway: {} as never, userId: 'u' };
+  const tools = createResearchTools({ research: unused, liveTesting: unused, drafts: new Map() });
+  for (const name of ['run_backtest', 'start_live_test', 'run_research']) {
+    const tool = tools.find(t => t.spec.name === name)!;
+    const sent = JSON.stringify(tool.spec.parameters);
+    expect(sent).toContain('in draft_strategy');
+    expect(sent).not.toContain('stopLossPercent"');
+  }
+  const run = tools.find(t => t.spec.name === 'run_backtest')!;
+  await expect(run.run({ definition: { market: {}, entry: {} } })).rejects.toThrow('Invalid arguments');
 });

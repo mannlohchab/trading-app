@@ -51,6 +51,13 @@ describe('which tool groups a turn starts with', () => {
     expect(missingGroups(new Set<ToolGroup>(['terminal']))).toEqual(['strategy', 'research', 'live', 'files']);
   });
 
+  test('everyday chart talk does not load the strategy or file tools', () => {
+    expect(groups({ message: 'where should my stop loss and take profit go?' })).toEqual([]);
+    expect(groups({ message: 'is this a good entry, or should I exit?' })).toEqual([]);
+    expect(groups({ message: 'mark the previous day high and compare it with today' })).toEqual([]);
+    expect(groups({ message: 'backtest this' })).toEqual(['strategy']);
+  });
+
   test('files load with attached files, with files earlier in the chat, and when the words call for them', () => {
     expect(groups({ message: 'Explain this.', hasFiles: true })).toEqual(['files']);
     expect(groups({ message: 'Compare it with the screenshot I uploaded last week' })).toEqual(['files']);
@@ -120,7 +127,6 @@ describe('what is actually sent to the model', () => {
     await ask('Build a strategy, backtest it, optimise the parameters and run it live, and buy some BTC on my paper account, like the screenshot I uploaded');
     const everything = t.model.requests[0]!;
     expect(names(everything)).toEqual(expect.arrayContaining(['run_backtest', 'run_research', 'start_live_test', 'place_paper_order']));
-    expect(names(everything)).not.toContain('load_tools');
     expect(plainSize).toBeLessThan(size(everything) * 0.4);
   });
 

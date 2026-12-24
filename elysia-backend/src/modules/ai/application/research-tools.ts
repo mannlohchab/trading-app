@@ -7,7 +7,7 @@ import { liveStartSchema, liveAccountSchema, livePageSchema, liveListSchema, liv
 import type { ResponseBlock } from '../domain/blocks';
 import type { BacktestGateway } from './tools';
 import { defineTool, ToolInputError, type AssistantTool, type ToolOutcome } from './tool-definition';
-import { looseDraft, normalizeDraft } from './strategy-tool-schema';
+import { briefStrategy, looseDraft, normalizeDraft } from './strategy-tool-schema';
 import { resolveResearchPeriod } from '../domain/research-period';
 import { summarizeAnalysis, type BacktestAnalysis } from '../../backtesting/research/analysis';
 
@@ -102,7 +102,7 @@ export function createResearchTools(deps: {
         if (error instanceof Error && ('code' in error || error.name === 'PaperError')) throw new ToolInputError(`${'code' in error ? `${error.code}: ` : ''}${error.message}`);
         throw error;
       }
-    }));
+    }, { brief: briefStrategy }));
   };
   add('get_backtesting_capabilities', 'Discover actual available data sources, supported strategy rules, historical/research/live test modes and limits. Call before attempting an unfamiliar strategy; never silently simplify unsupported rules.', z.strictObject({}), async () => ({ result: {
     historical: !!deps.research, livePaper: !!deps.liveTesting,

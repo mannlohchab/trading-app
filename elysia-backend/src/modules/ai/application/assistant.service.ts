@@ -7,7 +7,7 @@ import { CODE_REMOVED_FALLBACK, createCodeFilter } from '../domain/code-filter';
 import { createToolMarkupFilter, stripToolMarkup } from '../domain/tool-markup';
 import { CONVERSATION_LIMITS, selectHistory, titleFromMessage, type HistoryMessage } from '../domain/conversation';
 import { buildSystemPrompt, groupGuidance } from '../domain/prompt';
-import { groupOfTool, groupsForTurn, missingGroups } from '../domain/tool-routing';
+import { groupOfTool, groupsForTurn, TOOL_GROUPS } from '../domain/tool-routing';
 import { LOAD_TOOLS, loadToolsTool } from './load-tools';
 import { decideQuota, startOfUtcDay, type UsageLimits } from '../domain/usage-policy';
 import { AiProviderError } from './errors';
@@ -266,19 +266,22 @@ export class AssistantService {
       }
       // Only the tool groups this turn seems to need are offered (and their prompt sections sent):
       // the full set is most of every request and made each step slow. load_tools adds a group.
-      const loaded = groupsForTurn({
+      const needed = groupsForTurn({
         context: input.context,
         message: content,
-        recent: history.slice(-4).map(m => m.content),
+        recent: history.filter(m => m.role === 'USER').slice(-3).map(m => m.content),
         hasRunCards: history.some(m => m.role === 'ASSISTANT' && (m.references?.length ?? 0) > 0),
         hasFiles: files.length > 0 || history.some(m => (m.attachments?.length ?? 0) > 0),
       });
+      // Always in the same order; a group loaded during the reply goes on the end.
+      const loaded = new Set(TOOL_GROUPS.filter(group => needed.has(group)));
       const tools = [...this.deps.tools(input.userId, { files: files.map(f => f.id) }), loadToolsTool(loaded, group => groupGuidance(group, persona))];
-      const offered = () => tools.filter(t => {
-        if (t.spec.name === LOAD_TOOLS) return missingGroups(loaded).length > 0;
-        const group = groupOfTool(t.spec.name);
-        return !group || loaded.has(group);
-      });
+      // The everyday tools first, then each group in the order it was loaded: the list a provider has
+      // already seen stays its beginning.
+      const offered = () => [
+        ...tools.filter(t => !groupOfTool(t.spec.name)),
+        ...[...loaded].flatMap(group => tools.filter(t => groupOfTool(t.spec.name) === group)),
+      ];
       // The instructions stay the same for the whole reply, and between messages (context/layout).
       const system = buildSystemPrompt(persona, {
         webResearch: this.deps.webResearch,
