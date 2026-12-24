@@ -1,5 +1,5 @@
 import { assertFreeNemotronModel, FREE_NEMOTRON_MODEL } from './modules/ai/domain/free-nemotron';
-import { MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS } from './modules/ai/infrastructure/model-registry';
+import { MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS, MIMO_MODELS } from './modules/ai/infrastructure/model-registry';
 import { clientIdFromToken, tokenExpiry } from './modules/market/infrastructure/dhan/dhan-http';
 
 const env = process.env;
@@ -127,7 +127,10 @@ export const config = {
     nemotronFirst: Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free',
     defaultModel: Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
       ? 'nemotron-free'
-      : mimoConfig ? MIMO_DEFAULT_MODEL : env.AI_DEFAULT_MODEL?.trim() || 'nemotron-free',
+      : mimoConfig
+        // A plan may not include the usual default; AI_DEFAULT_MODEL can name another MiMo profile.
+        ? MIMO_MODELS.find(m => m.id === env.AI_DEFAULT_MODEL?.trim())?.id ?? MIMO_DEFAULT_MODEL
+        : env.AI_DEFAULT_MODEL?.trim() || 'nemotron-free',
     openRouter: (() => {
       const apiKey = env.OPENROUTER_API_KEY?.trim();
       if (!apiKey) return undefined;
