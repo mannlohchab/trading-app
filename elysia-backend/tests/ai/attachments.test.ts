@@ -8,7 +8,7 @@ import {
 } from '../../src/modules/ai/domain/attachments';
 import { DrizzleAttachmentRepository } from '../../src/modules/ai/infrastructure/drizzle-attachment.repository';
 import { pdfText } from '../../src/modules/ai/infrastructure/pdf-text';
-import { call, done, FakeDescriber, text } from '../helpers/fake-ai';
+import { call, done, FakeDescriber, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -46,7 +46,7 @@ const newConversation = async (http = c) => (await http.post('/api/v1/ai/convers
 const ask = (id: string, content: string, extra: object = {}, http = c) =>
   http.post(`/api/v1/ai/conversations/${id}/messages`, { content, stream: false, ...extra });
 const lastUser = (i: number) => t.model.requests[i]!.messages.filter(m => m.role === 'user').at(-1) as any;
-const system = (i: number) => (t.model.requests[i]!.messages[0] as any).content as string;
+const system = (i: number) => briefing(t.model.requests[i]!);
 
 describe('what files are taken', () => {
   test('pictures, PDFs and text files by their bytes, not by the name or type claimed', () => {

@@ -1,3 +1,4 @@
+import { liveNote } from '../../src/modules/ai/context/layout';
 import { describe, expect, test } from 'bun:test';
 import {
   checkBody, cleanText, decodeCursor, decodeImageDataUrl, displayName, encodeCursor, normalizeTicker, parseReportReason, safeImageUrl, sniffImageType,

@@ -61,31 +61,32 @@ describe('which tool groups a turn starts with', () => {
 
 describe('the prompt follows the loaded groups', () => {
   test('sections for groups that are not loaded are left out, and the model is told how to load them', () => {
-    const none = buildSystemPrompt(persona, NOW, { groups: new Set() });
+    const none = buildSystemPrompt(persona, { groups: new Set() });
     for (const title of ['## The trading terminal', '## Strategies', '## Historical backtesting and research', '## Live forward testing']) expect(none).not.toContain(title);
     expect(none).toContain('## Tools not loaded yet');
     expect(none).toContain('call load_tools with that group first');
     expect(none).toContain('## Charts and the app');
-    expect(none.trimEnd().split('\n').at(-1)).toContain('Current time: 2026-12-15T12:00:00.000Z');
+    // Nothing that changes between messages, so providers can cache it.
+    expect(none).not.toContain('Current time:');
 
-    const chart = buildSystemPrompt(persona, NOW, { groups: new Set<ToolGroup>(['terminal']) });
+    const chart = buildSystemPrompt(persona, { groups: new Set<ToolGroup>(['terminal']) });
     expect(chart).toContain('## The trading terminal');
     expect(chart).not.toContain('## Strategies');
     expect(chart).toContain('Not loaded: strategy (');
   });
 
   test('with every group loaded the prompt is the full one, with no loading note', () => {
-    const all = buildSystemPrompt(persona, NOW, { groups: new Set<ToolGroup>(['terminal', 'strategy', 'research', 'live', 'files']) });
-    expect(all).toBe(buildSystemPrompt(persona, NOW));
+    const all = buildSystemPrompt(persona, { groups: new Set<ToolGroup>(['terminal', 'strategy', 'research', 'live', 'files']) });
+    expect(all).toBe(buildSystemPrompt(persona));
     expect(all).not.toContain('Tools not loaded yet');
-    expect(buildSystemPrompt(persona, NOW, { groups: new Set() }).length).toBeLessThan(all.length * 0.55);
+    expect(buildSystemPrompt(persona, { groups: new Set() }).length).toBeLessThan(all.length * 0.55);
   });
 
   test('a group loaded mid-answer brings its instructions with it', () => {
-    expect(groupGuidance('strategy', persona, NOW)).toContain('## Strategies');
-    expect(groupGuidance('strategy', persona, NOW)).toContain('## Historical backtesting and research');
-    expect(groupGuidance('live', persona, NOW)).toContain('start_live_test');
-    expect(groupGuidance('terminal', persona, NOW)).toContain('place_paper_order');
+    expect(groupGuidance('strategy', persona)).toContain('## Strategies');
+    expect(groupGuidance('strategy', persona)).toContain('## Historical backtesting and research');
+    expect(groupGuidance('live', persona)).toContain('start_live_test');
+    expect(groupGuidance('terminal', persona)).toContain('place_paper_order');
   });
 });
 

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { aiUsageEvents, messages, strategies } from '../../src/db/schema';
 import { AiProviderError } from '../../src/modules/ai';
 import { CONVERSATION_LIMITS } from '../../src/modules/ai/domain/conversation';
-import { call, done, FAKE_MODELS, FakeChatModel, text } from '../helpers/fake-ai';
+import { call, done, FAKE_MODELS, FakeChatModel, text, briefing, withoutNote } from '../helpers/fake-ai';
 import { candle } from '../helpers/fake-market';
 import { client, createTestApp, TEST_ORIGIN } from '../helpers/test-app';
 import { activeUser, pendingUser } from '../helpers/users';
@@ -190,7 +190,7 @@ describe('assistant turns', () => {
     await ask(id, 'First question');
     await ask(id, 'Second question');
     const second = t.model.requests[1]!;
-    expect(second.messages.map(m => [m.role, (m as any).content]).slice(1)).toEqual([
+    expect(withoutNote(second).map(m => [m.role, (m as any).content]).slice(1)).toEqual([
       ['user', 'First question'], ['assistant', 'First answer.'], ['user', 'Second question'],
     ]);
     expect((second.messages[0] as any).content).toContain('under 120 words');
@@ -299,7 +299,7 @@ describe('edit, regenerate and custom instructions', () => {
     await ask(id, 'Q3');
     const res = await ask(id, 'Q2 edited', { replaceFrom: await userMessageId(id, 'Q2') });
     expect(res.status).toBe(201);
-    expect(t.model.requests[3]!.messages.slice(1).map(m => [m.role, (m as any).content])).toEqual([['user', 'Q1'], ['assistant', 'A1.'], ['user', 'Q2 edited']]);
+    expect(withoutNote(t.model.requests[3]!).slice(1).map(m => [m.role, (m as any).content])).toEqual([['user', 'Q1'], ['assistant', 'A1.'], ['user', 'Q2 edited']]);
     expect(await thread(id)).toEqual([['USER', 'Q1'], ['ASSISTANT', 'A1.'], ['USER', 'Q2 edited'], ['ASSISTANT', 'A2 again.']]);
   });
 
@@ -354,7 +354,7 @@ describe('edit, regenerate and custom instructions', () => {
     const id = (await me.post('/api/v1/ai/conversations', {})).body.id;
     t.model.script([text('OK.'), done()]);
     await ask(id, 'hi', {}, me);
-    const system = (t.model.requests[0]!.messages[0] as any).content as string;
+    const system = briefing(t.model.requests[0]!);
     expect(system).toContain("## The user's own instructions");
     expect(system).toContain('I trade Nifty options.\nKeep it short.');
 
@@ -362,7 +362,7 @@ describe('edit, regenerate and custom instructions', () => {
     expect((await me.patch('/api/v1/me/preferences', { ai: { customInstructions: '   ' } })).body.ai.customInstructions).toBeNull();
     t.model.script([text('OK.'), done()]);
     await ask(id, 'hi again', {}, me);
-    expect((t.model.requests[0]!.messages[0] as any).content).not.toContain("## The user's own instructions");
+    expect(briefing(t.model.requests[0]!)).not.toContain("## The user's own instructions");
   });
 });
 
@@ -376,7 +376,7 @@ describe('the chart picture', () => {
     const res = await ask(id, 'Can you see my trendline?', { chartImage: picture });
     expect(res.status).toBe(201);
     expect(lastUser(0)).toEqual({ role: 'user', content: 'Can you see my trendline?', images: [picture] });
-    const system = (t.model.requests[0]!.messages[0] as any).content as string;
+    const system = briefing(t.model.requests[0]!);
     expect(system).toContain('A picture of their chart exactly as it looks now comes with their message');
     expect(system).toContain('Never say you cannot see their chart');
     expect(system).not.toContain('No picture of the chart comes with this message');
@@ -398,7 +398,7 @@ describe('the chart picture', () => {
     expect(lastUser(1)).toEqual({ role: 'user', content: 'What is on my chart?' });
     expect(res.body.assistantMessage.content).toBe('From the drawings list: one trendline.');
     // Without the picture the model is told it cannot see the candles, not to claim it can.
-    const retried = (t.model.requests[1]!.messages[0] as any).content as string;
+    const retried = briefing(t.model.requests[1]!);
     expect(retried).toContain('No picture of the chart comes with this message');
     expect(retried).not.toContain('Never say you cannot see their chart');
     expect(retried).not.toContain('A picture of their chart exactly as it looks now comes with their message');
@@ -408,7 +408,7 @@ describe('the chart picture', () => {
     const id = await newConversation();
     t.model.script([text('OK.'), done()]);
     await ask(id, 'What is on my chart?');
-    const system = (t.model.requests[0]!.messages[0] as any).content as string;
+    const system = briefing(t.model.requests[0]!);
     expect(system).toContain('No picture of the chart comes with this message');
     expect(system).not.toContain('Never say you cannot see their chart');
   });

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { conversations, messages, replaySessions, replayTrades } from '../../src/db/schema';
 import { renderTurnContext } from '../../src/modules/ai/domain/turn-context';
-import { done, text } from '../helpers/fake-ai';
+import { done, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -67,7 +67,7 @@ describe('activity in a real turn', () => {
     const id = (await a.c.post('/api/v1/ai/conversations', {})).body.id as string;
     t.model.script([text('Ok.'), done()]);
     expect((await a.c.post(`/api/v1/ai/conversations/${id}/messages`, { stream: false, content: 'Any setups?' })).status).toBe(201);
-    const prompt = t.model.requests[0]!.messages[0]!.content as string;
+    const prompt = briefing(t.model.requests[0]!);
     // Two successful EURUSD look-ups; the failed, deleted and 60-day-old ones do not count.
     expect(prompt).toContain('in the last 30 days: EURUSD 15m (2x).');
     expect(prompt).toContain('"mine levels"');

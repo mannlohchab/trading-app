@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { checkLesson, LESSON_LIMITS, looksLikeTeaching, renderLessons, sameLesson, type Lesson } from '../../src/modules/ai/domain/lessons';
 import { buildSystemPrompt } from '../../src/modules/ai/domain/prompt';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -45,15 +45,15 @@ describe('lesson rules', () => {
 
   test('the prompt carries the persona and lessons only when there are some', () => {
     const persona = { responseStyle: 'BALANCED' as const, explanationLevel: 'INTERMEDIATE' as const, language: null, timezone: 'UTC' };
-    const none = buildSystemPrompt(persona, new Date(), { lessons: [] });
+    const none = buildSystemPrompt(persona, { lessons: [] });
     expect(none).toContain('## Learning from the user');
     expect(none).not.toContain('## What this trader taught you');
-    const some = buildSystemPrompt(persona, new Date(), { lessons: [lesson({ title: 'London breakout', content: 'Enter on the retest.' })] });
+    const some = buildSystemPrompt(persona, { lessons: [lesson({ title: 'London breakout', content: 'Enter on the retest.' })] });
     expect(some).toContain("this trader's own assistant");
     expect(some).toContain('## What this trader taught you');
     expect(some).toContain('- [l1] London breakout');
     // Without a lesson store (older setups) nothing about lessons is said.
-    expect(buildSystemPrompt(persona, new Date())).not.toContain('Learning from the user');
+    expect(buildSystemPrompt(persona)).not.toContain('Learning from the user');
   });
 });
 
@@ -89,7 +89,7 @@ describe('assistant lessons', () => {
 
     t.model.script([text('Hi.'), done()]);
     await ask('Look at EURUSD for me');
-    const prompt = t.model.requests[0]!.messages[0]!.content as string;
+    const prompt = briefing(t.model.requests[0]!);
     expect(prompt).toContain('## What this trader taught you');
     expect(prompt).toContain(`- [${saved.id}] London breakout retest`);
     expect(prompt).toContain('Enter on a 15m close back inside');

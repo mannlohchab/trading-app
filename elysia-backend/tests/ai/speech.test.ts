@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { SPEECH_LIMIT, SPEECH_MAX_CHARS } from '../../src/modules/ai/http/ai.routes';
-import { done, text } from '../helpers/fake-ai';
+import { done, text, briefing } from '../helpers/fake-ai';
 import { client, createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -81,7 +81,7 @@ describe('voice and tracking without a speech provider', () => {
     });
     expect(res.status).toBe(201);
     const request = t.model.requests.at(-1)!;
-    const prompt = request.messages[0]!.content as string;
+    const prompt = briefing(request);
     expect(prompt).toContain('watching the range 64000 to 65500');
     expect(prompt).toContain('Voice chat: this reply is read aloud');
     expect(prompt).toContain('a message that starts with "Active tracking:" comes from the app\'s tracking button');
@@ -95,7 +95,7 @@ describe('voice and tracking without a speech provider', () => {
       stream: false, content: 'hi', context: { from: 'instrument', tracking: { low: -5, high: 'x' }, voice: 'yes' },
     });
     expect(res.status).toBe(201);
-    const prompt = t.model.requests.at(-1)!.messages[0]!.content as string;
+    const prompt = briefing(t.model.requests.at(-1)!);
     expect(prompt).not.toContain('Active tracking is on');
     expect(prompt).not.toContain('Voice chat: this reply');
   });

@@ -1,3 +1,4 @@
+import { liveNote } from '../../src/modules/ai/context/layout';
 import { buildChart } from '../../src/modules/ai/domain/chart';
 import { createCodeFilter } from '../../src/modules/ai/domain/code-filter';
 import { describe, expect, test } from 'bun:test';
@@ -31,16 +32,18 @@ test('daily quota resets at 00:00 UTC', () => {
 });
 
 test('the system prompt reflects the user\'s AI preferences', () => {
-  const p = buildSystemPrompt({ responseStyle: 'CONCISE', explanationLevel: 'ADVANCED', language: 'hi-IN', timezone: 'Asia/Kolkata' }, new Date('2026-11-09T08:00:00Z'));
+  const p = buildSystemPrompt({ responseStyle: 'CONCISE', explanationLevel: 'ADVANCED', language: 'hi-IN', timezone: 'Asia/Kolkata' });
   expect(p).toContain('under 120 words');
   expect(p).toContain('experienced');
   expect(p).toContain('"hi-IN"');
-  expect(p).toContain('Asia/Kolkata');
+  // The clock and time zone travel with each message, not in the instructions.
+  expect(p).not.toContain('Asia/Kolkata');
+  expect(liveNote({ persona: { responseStyle: 'CONCISE', explanationLevel: 'ADVANCED', language: null, timezone: 'Asia/Kolkata' }, now: new Date('2026-11-09T08:00:00Z'), picture: 'none' })).toContain('9 Nov 2026, 13:30, Asia/Kolkata');
   expect(p).toContain('Never invent');
 });
 
 test('the system prompt makes the assistant clarify before proposing a strategy and stay on topic', () => {
-  const p = buildSystemPrompt({ responseStyle: 'BALANCED', explanationLevel: 'BEGINNER', language: null, timezone: 'UTC' }, new Date('2026-11-27T08:00:00Z'));
+  const p = buildSystemPrompt({ responseStyle: 'BALANCED', explanationLevel: 'BEGINNER', language: null, timezone: 'UTC' });
   expect(p).toContain('Do not propose a strategy until you understand what the user wants');
   expect(p).toContain('ask before doing anything else');
   expect(p).toContain('Never present an assumption as something the user said');

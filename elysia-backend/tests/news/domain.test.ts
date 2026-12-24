@@ -1,3 +1,4 @@
+import { liveNote } from '../../src/modules/ai/context/layout';
 import { describe, expect, test } from 'bun:test';
 import {
   canonicalUrl, decodeEntities, mentionsCrypto, nextPollDelayMs, normalizeBatch, normalizeItem, plainText, publisherKey, safeUrl, summarize,

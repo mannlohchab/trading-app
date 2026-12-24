@@ -5,7 +5,7 @@ import { coerceToSchema } from '../../src/modules/ai/application/tool-arguments'
 import { defineTool } from '../../src/modules/ai/application/tool-definition';
 import { createTools } from '../../src/modules/ai/application/tools';
 import { CONVERSATION_LIMITS } from '../../src/modules/ai/domain/conversation';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, withoutNote } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -125,7 +125,7 @@ describe('assistant turns', () => {
     const last = t.model.requests.at(-1)!;
     expect(last.tools).toBeUndefined();
     expect(last.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('All tool steps for this reply are used up') });
-    expect(t.model.requests[0]!.messages.some(m => m.role === 'user' && String(m.content).includes('Note from the app'))).toBe(false);
+    expect(withoutNote(t.model.requests[0]!).some(m => m.role === 'user' && String(m.content).includes('Note from the app'))).toBe(false);
     expect(reply.content).toBe('I ran out of steps before I could finish this. Ask me to continue and I will pick up from the results above.');
     expect(reply.metadata.toolCalls).toHaveLength(CONVERSATION_LIMITS.maxToolRounds);
   });

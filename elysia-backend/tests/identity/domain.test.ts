@@ -1,3 +1,4 @@
+import { liveNote } from '../../src/modules/ai/context/layout';
 import { describe, expect, test } from 'bun:test';
 import { appAccessDenial, canSignIn, statusAfterPhoneVerified, verificationTimestamps } from '../../src/modules/identity/domain/account';
 import { decideOtpAttempt, decideOtpSend, isE164, OTP_POLICY } from '../../src/modules/identity/domain/phone-otp';

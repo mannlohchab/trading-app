@@ -1,5 +1,6 @@
 // One assistant turn: user message → model ↔ tools loop → structured, persisted reply.
 import { assembleBlocks, type ResponseBlock } from '../domain/blocks';
+import { liveNote, type ChartPicture } from '../context/layout';
 import { contextSizes } from '../context/report';
 import { renderHistoryReferences, stripReferenceEcho, toolResultContent } from '../domain/tool-context';
 import { CODE_REMOVED_FALLBACK, createCodeFilter } from '../domain/code-filter';
@@ -272,52 +273,44 @@ export class AssistantService {
         hasRunCards: history.some(m => m.role === 'ASSISTANT' && (m.references?.length ?? 0) > 0),
         hasFiles: files.length > 0 || history.some(m => (m.attachments?.length ?? 0) > 0),
       });
-      const tools = [...this.deps.tools(input.userId, { files: files.map(f => f.id) }), loadToolsTool(loaded, group => groupGuidance(group, persona, clock.now()))];
+      const tools = [...this.deps.tools(input.userId, { files: files.map(f => f.id) }), loadToolsTool(loaded, group => groupGuidance(group, persona))];
       const offered = () => tools.filter(t => {
         if (t.spec.name === LOAD_TOOLS) return missingGroups(loaded).length > 0;
         const group = groupOfTool(t.spec.name);
         return !group || loaded.has(group);
       });
-      // Two versions of the instructions: with the chart picture, and without it (no picture sent,
-      // a model that takes none, or one that refused it), so the model never claims to see candles
-      // it was not shown.
-      const prompts = new Map<boolean, string>();
-      const systemPrompt = (chartPicture: boolean) => {
-        const cached = prompts.get(chartPicture);
-        if (cached) return cached;
-        const built = buildSystemPrompt(persona, clock.now(), {
-          webResearch: this.deps.webResearch,
-          automaticMemory: !!this.deps.recall,
-          ...(lessons && { lessons }),
-          chartPicture,
-          userContext: [
-            ...renderTurnContext(snapshot, input.context),
-            ...(chartPicture ? ['- A picture of their chart exactly as it looks now comes with their message: candles, indicators, drawings (theirs and yours), the price scale and the time axis. Look at it for anything about what is on the chart.'] : []),
-            ...(refs.length ? [attachedNowLine(refs)] : []),
-            ...renderRecentUploads(uploads),
-          ],
-          historyReferences: renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? [])),
-          groups: new Set(loaded),
-        });
-        prompts.set(chartPicture, built);
-        return built;
-      };
+      // The instructions stay the same for the whole reply, and between messages (context/layout).
+      const system = buildSystemPrompt(persona, {
+        webResearch: this.deps.webResearch,
+        automaticMemory: !!this.deps.recall,
+        ...(lessons && { lessons }),
+        groups: new Set(loaded),
+      });
+      const userContext = [
+        ...renderTurnContext(snapshot, input.context),
+        ...(refs.length ? [attachedNowLine(refs)] : []),
+        ...renderRecentUploads(uploads),
+      ];
+      const historyReferences = renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? []));
+      // Says what the model can see of the chart, so it never claims candles it was not shown.
+      const note = (picture: ChartPicture): ChatMessage => ({ role: 'user', content: liveNote({ persona, now, picture, userContext, historyReferences }) });
       // Only for the model, next to what it is about; the stored message stays as typed.
       const teaching = !!lessons && !content.startsWith('Active tracking:') && looksLikeTeaching(content);
       const base: ChatMessage[] = [
-        { role: 'system', content: systemPrompt(!!input.chartImage) },
+        { role: 'system', content: system },
         ...history.filter(m => m.content).map(m => m.role === 'USER' ? { role: 'user' as const, content: m.content } : { role: 'assistant' as const, content: stripToolMarkup(m.content) }),
+        note(input.chartImage ? 'attached' : 'none'),
         userTurnMessage(input.rework ? reworkMessage(content, input.rework, previousAnswer) : teaching ? `${content}\n\n${TEACHING_NOTE}` : content, input.chartImage, files),
       ];
       // Pictures go only to a model that takes pictures, and are dropped if the model refuses them.
       let picturesOk = true;
       const refusedPictures = new Set<string>();
       const hasPictures = (messages: ChatMessage[]) => messages.some(x => x.role === 'user' && x.images?.length);
+      const noteAt = base.length - 2;
       const forModel = (messages: ChatMessage[], m: ModelProfile): ChatMessage[] => {
         const pictures = picturesOk && !!m.supportsImages;
-        const system = systemPrompt(pictures && !!input.chartImage);
         return messages.map((x, i) => {
-          if (i === 0 && x.role === 'system') return { role: 'system', content: system };
+          if (i === noteAt) return note(pictures && input.chartImage ? 'attached' : 'none');
           if (!pictures && x.role === 'user' && x.images) {
             // The chart picture is sent by the app, not by the user: the instructions already say it is
             // missing, so there is nothing to apologise for. Only their own pictures get the note.

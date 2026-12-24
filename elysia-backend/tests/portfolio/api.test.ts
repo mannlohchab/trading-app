@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, briefing } from '../helpers/fake-ai';
 import { candle } from '../helpers/fake-market';
 import { client, createTestApp } from '../helpers/test-app';
 import { activeUser, pendingUser } from '../helpers/users';
@@ -99,7 +99,7 @@ describe('AI assistant', () => {
     const result = JSON.parse(toolMessage.content as string);
     expect(result).toMatchObject({ currency: 'USDT', lots: 3, concentration: { largestAsset: 'BTC' } });
     expect(result.positions.map((p: any) => p.asset)).toEqual(['BTC', 'ETH', 'RELIANCE']);
-    expect(t.model.requests[0]!.messages[0]!.content).toContain('get_my_holdings');
+    expect(briefing(t.model.requests[0]!)).toContain('get_my_holdings');
   });
 
   test('tells the model when the user has no holdings yet', async () => {

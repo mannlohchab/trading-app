@@ -1,3 +1,4 @@
+import { liveNote } from '../../src/modules/ai/context/layout';
 import { describe, expect, test } from 'bun:test';
 import { pricingSymbol, trimDecimal, validateHoldings, valuePortfolio, type PricedLot } from '../../src/modules/portfolio/domain/holdings';
 

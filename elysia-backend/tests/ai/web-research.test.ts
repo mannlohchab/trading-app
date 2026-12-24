@@ -197,6 +197,6 @@ describe('research_web tool', () => {
 });
 
 test('the assistant prompt mentions web research only when the sub-agent is configured', () => {
-  expect(buildSystemPrompt(persona, new Date('2026-11-24T00:00:00Z'))).not.toContain('research_web');
-  expect(buildSystemPrompt(persona, new Date('2026-11-24T00:00:00Z'), { webResearch: true })).toContain('call research_web once');
+  expect(buildSystemPrompt(persona)).not.toContain('research_web');
+  expect(buildSystemPrompt(persona, { webResearch: true })).toContain('call research_web once');
 });

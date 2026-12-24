@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { checkMemory, containsSensitive, MEMORY_LIMITS, sameMemory } from '../../src/modules/ai/domain/memory';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -56,7 +56,7 @@ describe('assistant memory', () => {
 
     t.model.script([text('Hi.'), done()]);
     await ask('Any ideas today?');
-    const prompt = t.model.requests[0]!.messages[0]!.content as string;
+    const prompt = briefing(t.model.requests[0]!);
     expect(prompt).toContain('What you remember');
     expect(prompt).toContain(`  - [${first.id}] Only trades BTC and ETH on the 4h timeframe`);
   });

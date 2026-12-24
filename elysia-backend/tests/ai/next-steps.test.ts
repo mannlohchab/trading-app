@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 import { definition, recentWalk, seedCandles } from '../backtesting/fixtures';
@@ -49,7 +49,7 @@ describe('suggest_next_steps', () => {
       { kind: 'ask', label: 'Try it on ETH', prompt: 'Backtest the same strategy on ETHUSDT' },
     ]);
     // The snapshot now knows about the queued run.
-    expect(t.model.requests[0]!.messages[0]!.content).toContain('- Recent backtests: "EMA cross" on BTCUSDT 1h, pending.');
+    expect(briefing(t.model.requests[0]!)).toContain('- Recent backtests: "EMA cross" on BTCUSDT 1h, pending.');
   });
 
   test('called before the answer, the model still gets a round to write it', async () => {

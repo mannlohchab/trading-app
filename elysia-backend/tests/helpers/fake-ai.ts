@@ -1,3 +1,4 @@
+import { LIVE_NOTE_PREFIX } from '../../src/modules/ai/context/layout';
 import type { ChatModelProvider, ChatRequest, ChatStreamEvent, ModelProfile } from '../../src/modules/ai';
 import type { AttachmentDescriber } from '../../src/modules/ai/application/ports';
 
@@ -47,3 +48,10 @@ export class FakeDescriber implements AttachmentDescriber {
     return this.notes.shift() ?? `A note about ${input.fileName}.`;
   }
 }
+
+/** Everything the app told the model besides the conversation: the instructions and the note about this moment. */
+export const briefing = (request: ChatRequest): string => request.messages
+  .filter(m => m.role === 'system' || (m.role === 'user' && m.content.startsWith(LIVE_NOTE_PREFIX)))
+  .map(m => m.content).join('\n');
+/** The messages without that note: the instructions, then the conversation. */
+export const withoutNote = (request: ChatRequest) => request.messages.filter(m => !(m.role === 'user' && m.content.startsWith(LIVE_NOTE_PREFIX)));

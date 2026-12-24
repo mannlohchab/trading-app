@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { AiProviderError } from '../../src/modules/ai';
 import { assertFreeChatModel, assertFreeNemotronModel, FREE_VISION_MODEL, isRequestedModel } from '../../src/modules/ai/domain/free-nemotron';
 import { modelDescriber } from '../../src/modules/ai/infrastructure/model-describer';
-import { FAKE_MODELS, FakeChatModel, call, done, text } from '../helpers/fake-ai';
+import { FAKE_MODELS, FakeChatModel, call, done, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -32,7 +32,7 @@ describe('a picture the first model does not take', () => {
       const res = await ask('What is on my chart?');
       expect(res.body.assistantMessage.content).toBe('I see your line.');
       expect(used()).toEqual([['fake/main', true], ['fake/eyes', true], ['fake/eyes', true]]);
-      expect((model.requests[1]!.messages[0] as any).content).toContain('A picture of their chart exactly as it looks now comes with their message');
+      expect(briefing(model.requests[1]!)).toContain('A picture of their chart exactly as it looks now comes with their message');
     });
   }
 

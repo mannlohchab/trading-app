@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { APP_GUIDE } from '../../src/modules/ai/domain/app-guide';
 import { renderTurnContext } from '../../src/modules/ai/domain/turn-context';
 import { userSnapshotSource } from '../../src/modules/ai/infrastructure/user-snapshot';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 
@@ -72,7 +72,7 @@ describe('assistant turns with context', () => {
     const id = (await u.c.post('/api/v1/ai/conversations', {})).body.id as string;
     return u.c.post(`/api/v1/ai/conversations/${id}/messages`, { stream: false, ...body });
   };
-  const systemPrompt = () => t.model.requests[0]!.messages[0]!.content as string;
+  const systemPrompt = () => briefing(t.model.requests[0]!);
 
   test('a new user gets a first-step hint; the client context reaches the prompt', async () => {
     t.model.script([text('Sure.'), done()]);

@@ -7,7 +7,7 @@ import { QUEUE } from '../../src/modules/backtesting/backtesting.constants';
 import { JobRunner } from '../../src/modules/system/jobs';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, briefing } from '../helpers/fake-ai';
 import { definition, recentWalk, seedCandles } from '../backtesting/fixtures';
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
@@ -60,7 +60,7 @@ test('chat queues one saved dated run despite duplicate model calls, then expose
   t.model.script(req => {
     // Earlier cards reach the model through the system prompt, never inside its own reply text.
     expect(req.messages[0]!.role).toBe('system');
-    expect(req.messages[0]!.content).toContain(runId);
+    expect(briefing(req)).toContain(runId);
     expect(req.messages.filter(m => m.role === 'assistant').some(m => m.content?.includes('Application references'))).toBe(false);
     return [call('get_backtest', { id: runId }), done()];
   }, req => {

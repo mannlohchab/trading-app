@@ -8,7 +8,7 @@ import type { MarketGateway } from '../../src/modules/ai/application/tools';
 import { derivePlan, fibSwing, positionDrawing, positionPlanIssue, rewardToRisk, type AnnotationCandle } from '../../src/modules/ai/domain/chart-annotations';
 import { renderTurnContext, type TerminalState } from '../../src/modules/ai/domain/turn-context';
 import { createLiveTestingGateway } from '../../src/modules/ai/infrastructure/live-testing.gateway';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, text, briefing } from '../helpers/fake-ai';
 import { createTestApp } from '../helpers/test-app';
 import { activeUser } from '../helpers/users';
 import { tick } from '../paper-trading/fixtures';
@@ -336,7 +336,7 @@ describe('the terminal in the assistant\'s context', () => {
         const id = (await u.c.post('/api/v1/ai/conversations', {})).body.id as string;
         t.model.script([text('Ok.'), done()]);
         expect((await u.c.post(`/api/v1/ai/conversations/${id}/messages`, { stream: false, content: 'What do I hold?', context })).status).toBe(201);
-        return t.model.requests[0]!.messages[0]!.content as string;
+        return briefing(t.model.requests[0]!);
       };
       const prompt = await ask({ mode: 'analysis', symbol: 'BTCUSDT', exchange: 'BINANCE', timeframe: '1h', terminal });
       expect(prompt).toContain('open positions: BTCUSDT 0.01 from 45819.35 (+12.5)');
