@@ -10,7 +10,8 @@ import type { ResearchMessage, ResearchModel, ResearchTurn } from '../applicatio
 export const MIMO_DEFAULT_BASE_URL = 'https://token-plan-sgp.xiaomimimo.com/v1';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
-export type MimoOptions = { apiKey: string; baseUrl?: string; fetch?: Fetcher; timeoutMs?: number };
+/** `stallMs`: how long a chat may send nothing at all (thinking included) before another model takes over. */
+export type MimoOptions = { apiKey: string; baseUrl?: string; fetch?: Fetcher; timeoutMs?: number; stallMs?: number };
 type WireToolCall = { index?: number; id?: string; function?: { name?: string; arguments?: unknown } };
 
 function requestHeaders(baseUrl: string, apiKey: string, sessionId?: string): Record<string, string> {
@@ -138,6 +139,21 @@ export class MimoChatProvider implements ChatModelProvider {
   constructor(private readonly options: MimoOptions) {}
 
   async *stream(request: ChatRequest): AsyncIterable<ChatStreamEvent> {
+    const stall = new AbortController();
+    const stalled = () => new AiProviderError('AI_TIMEOUT', 'MiMo did not start replying.', true);
+    const timer = setTimeout(() => stall.abort(), this.options.stallMs ?? 25_000);
+    try {
+      yield* this.chat(request, stall.signal, () => clearTimeout(timer));
+    } catch (error) {
+      if (stall.signal.aborted && !request.signal?.aborted) throw stalled();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async *chat(request: ChatRequest, stall: AbortSignal, heard: () => void): AsyncIterable<ChatStreamEvent> {
+    const signal = request.signal ? AbortSignal.any([request.signal, stall]) : stall;
     const { response, timeout } = await post(this.options, {
       model: request.model,
       messages: request.messages.map(toWire),
@@ -150,7 +166,7 @@ export class MimoChatProvider implements ChatModelProvider {
       ...wireTools(request.tools),
       stream: true,
       stream_options: { include_usage: true },
-    }, request.signal, 90_000, 'reply', request.sessionId);
+    }, signal, 90_000, 'reply', request.sessionId);
     if (!response.body) throw new AiProviderError('AI_PROVIDER_ERROR', 'MiMo returned an empty response.', true);
 
     const calls: { id: string; name: string; arguments: string }[] = [];
@@ -159,6 +175,7 @@ export class MimoChatProvider implements ChatModelProvider {
     let finish: string | undefined;
     try {
       for await (const data of sseData(response.body)) {
+        heard();
         if (data === '[DONE]') break;
         let chunk: any;
         try { chunk = JSON.parse(data); } catch { continue; }
@@ -177,7 +194,7 @@ export class MimoChatProvider implements ChatModelProvider {
         }
       }
     } catch (error) {
-      if (error instanceof AiProviderError || request.signal?.aborted) throw error;
+      if (error instanceof AiProviderError || signal.aborted) throw error;
       if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', 'MiMo took too long to reply.', true);
       throw new AiProviderError('AI_PROVIDER_ERROR', 'The connection to MiMo was interrupted.', true);
     }

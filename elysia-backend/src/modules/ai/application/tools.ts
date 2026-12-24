@@ -107,7 +107,7 @@ export function createTools(
   let webResearchCount = 0;
   /** Drafts produced earlier in this turn, so run_backtest can reference draftId. */
   const drafts = new Map<string, { name: string; definition: unknown; summary: string[] }>();
-  return [
+  const tools: AssistantTool[] = [
     // Drive the web app: change the live chart (indicators, marks) and open pages.
     ...createAppControlTools(market),
     // Operate the trading terminal: panels, alerts, watchlist, layouts, and the paper account's orders.
@@ -390,4 +390,7 @@ export function createTools(
       },
     )] : []),
   ];
+  // Tools that only read: the model often asks for several at once.
+  const reads = new Set(['get_app_guide', 'search_symbols', 'get_tickers', 'get_top_movers', 'analyze_market', 'research_web', 'get_my_holdings']);
+  return tools.map(tool => (reads.has(tool.spec.name) ? { ...tool, parallel: true } : tool));
 }

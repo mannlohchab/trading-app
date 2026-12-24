@@ -17,6 +17,8 @@ export type AssistantTool = {
    * already wrote its answer in that step, the turn ends without another model round.
    */
   terminal?: boolean;
+  /** Only reads, so calls next to each other in one step can run at the same time. */
+  parallel?: boolean;
   run(args: unknown): Promise<ToolOutcome>;
 };
 

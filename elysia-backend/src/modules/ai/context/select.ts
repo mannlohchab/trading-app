@@ -15,3 +15,18 @@ export function needsChartPicture(input: { message: string; teaching?: boolean; 
   if (input.teaching || input.hasFiles || VISUAL.test(input.message)) return true;
   return !NO_PICTURE.test(input.message.trim());
 }
+
+/** A request with one obvious answer: a figure, opening something, where to find something, small talk. */
+const SIMPLE = /\b(price of|price\?|how much is|quote)\b|^(open|switch to|go to|take me to)\b|\b(how do i|where (is|can i find))\b|^(hi|hello|hey|thanks|thank you)[\s!.]*$/i;
+/** Anything that asks for judgement, an action on the account or more than one thing. */
+const NEEDS_THOUGHT = /\b(analy[sz]\w*|why|should|plan\w*|trades?|buy|sell|orders?|strateg\w+|back ?test\w*|test\w*|compare|review\w*|setups?|stop|target|risk\w*|draw\w*|mark\w*|explain|learn|remember|rules?|if|then)\b/i;
+
+/**
+ * Whether the reply can go out without hidden thinking first. Only for short messages that are
+ * plainly simple; anything in doubt keeps it.
+ */
+export function isSimpleRequest(input: { message: string; teaching?: boolean; hasFiles?: boolean; rework?: boolean }): boolean {
+  const message = input.message.trim();
+  if (input.teaching || input.hasFiles || input.rework || message.length > 120 || message.startsWith('Active tracking:')) return false;
+  return SIMPLE.test(message) && !NEEDS_THOUGHT.test(message);
+}

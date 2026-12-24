@@ -10,7 +10,7 @@ import { buildSystemPrompt, groupGuidance } from '../domain/prompt';
 import { groupOfTool, groupsForTurn, TOOL_GROUPS } from '../domain/tool-routing';
 import { loadToolsTool } from './load-tools';
 import { VIEW_CHART, viewChartTool } from './chart-view-tool';
-import { needsChartPicture } from '../context/select';
+import { isSimpleRequest, needsChartPicture } from '../context/select';
 import { decideQuota, startOfUtcDay, type UsageLimits } from '../domain/usage-policy';
 import { AiProviderError } from './errors';
 import type {
@@ -99,8 +99,8 @@ export function reworkMessage(question: string, rework: Rework, previous: string
   ].join('\n');
 }
 
-/** Search can be slower than the rest of the snapshot; past this the prompt goes out without it. */
-const RECALL_MS = 4_000;
+/** Search can be slower than the rest of the snapshot; past this (search and list together) the reply goes out without memories. */
+const RECALL_MS = 1_500;
 
 /** Sent with the last model call of a turn, when no tools are offered any more. */
 /** The question when files come without one. */
@@ -133,6 +133,7 @@ export class AssistantService {
   private async recallForTurn(userId: string, content: string): Promise<{ id: string; content: string }[] | undefined> {
     const recall = this.deps.recall;
     if (!recall) return undefined;
+    const deadline = Date.now() + RECALL_MS;
     const within = async <T>(work: Promise<T>): Promise<T | undefined> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       // Swallow a late rejection so a timed-out request cannot surface as unhandled.
@@ -143,7 +144,7 @@ export class AssistantService {
       try {
         const result = await Promise.race([
           settled,
-          new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), RECALL_MS); }),
+          new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - Date.now())); }),
         ]);
         if (!result) return undefined;
         if (!result.ok) throw result.error;
@@ -256,16 +257,14 @@ export class AssistantService {
       const lessonsPromise: Promise<Lesson[] | undefined> = this.deps.lessons
         ? this.deps.lessons.list(input.userId).catch(error => { this.deps.log?.('Listing lessons failed', error); return undefined; })
         : Promise.resolve(undefined);
-      const [persona, snapshot, uploads, lessons] = await Promise.all([
+      const [persona, snapshot, uploads, lessons, memories] = await Promise.all([
         this.deps.persona.forUser(input.userId),
         snapshotPromise,
         uploadsPromise,
         lessonsPromise,
+        this.recallForTurn(input.userId, content),
       ]);
-      if (this.deps.recall) {
-        const memories = await this.recallForTurn(input.userId, content);
-        if (memories) snapshot.memories = memories;
-      }
+      if (memories) snapshot.memories = memories;
       // Only the tool groups this turn seems to need are offered (and their prompt sections sent):
       // the full set is most of every request and made each step slow. load_tools adds a group.
       const needed = groupsForTurn({
@@ -282,6 +281,9 @@ export class AssistantService {
       // The chart's picture goes with the question only when the words suggest it matters; otherwise
       // the model can still ask for it.
       const attachChart = !!input.chartImage && needsChartPicture({ message: content, teaching, hasFiles: files.length > 0 });
+      // A plain request is answered without hidden thinking first; loading more tools brings it back.
+      const simple = isSimpleRequest({ message: content, teaching, hasFiles: files.length > 0, rework: !!input.rework });
+      const startingGroups = loaded.size;
       const tools = [
         ...this.deps.tools(input.userId, { files: files.map(f => f.id) }),
         loadToolsTool(loaded, group => groupGuidance(group, persona)),
@@ -370,7 +372,7 @@ export class AssistantService {
               maxOutputTokens: model.maxOutputTokens,
               temperature: 0.3,
               ...(model.reasoningEffort && { reasoningEffort: model.reasoningEffort }),
-              ...(thinkingOff && { disableThinking: true }),
+              ...((thinkingOff || (simple && loaded.size === startingGroups)) && { disableThinking: true }),
               signal: input.signal,
             })) {
               firstOutputMs ??= Date.now() - started;
@@ -458,21 +460,32 @@ export class AssistantService {
           ...(round.reasoningDetails && { reasoningDetails: round.reasoningDetails }),
         });
         const opened: string[] = [];
-        for (const [index, call] of round.calls.entries()) {
-          if (index >= CONVERSATION_LIMITS.maxToolCallsPerRound) {
-            turn.push({ role: 'tool', toolCallId: call.id, content: JSON.stringify({ error: 'Too many tool calls in one step; call fewer at a time.' }) });
-            continue;
-          }
-          yield { type: 'status', stage: 'tool', tool: call.name, callId: call.id, arguments: this.typedArguments(tools, call.name, parseArguments(call.arguments)) };
-          const started = Date.now();
+        // Neighbouring calls that only read run together; anything that changes something runs on its
+        // own, in the order asked. Results go back in that order either way.
+        const together = (call: ToolCall) => !!tools.find(t => t.spec.name === call.name)?.parallel;
+        const allowed = round.calls.slice(0, CONVERSATION_LIMITS.maxToolCallsPerRound);
+        for (let at = 0; at < allowed.length;) {
+          let end = at + 1;
+          if (together(allowed[at]!)) while (end < allowed.length && together(allowed[end]!)) end++;
+          const batch = allowed.slice(at, end);
+          at = end;
+          for (const call of batch) yield { type: 'status', stage: 'tool', tool: call.name, callId: call.id, arguments: this.typedArguments(tools, call.name, parseArguments(call.arguments)) };
           if (input.signal?.aborted) throw new Error('Assistant turn cancelled before tool execution.');
-          const outcome = await this.runTool(tools, call);
-          const durationMs = Date.now() - started;
-          toolLog.push({ name: call.name, arguments: outcome.args, ok: outcome.ok, durationMs, ...(outcome.error && { error: outcome.error }) });
-          yield { type: 'tool_result', callId: call.id, tool: call.name, ok: outcome.ok, durationMs, ...(outcome.error && { error: outcome.error }) };
-          for (const block of outcome.blocks) { blocks.push(block); yield { type: 'block', block }; }
-          turn.push({ role: 'tool', toolCallId: call.id, content: outcome.content });
-          if (outcome.images?.length) opened.push(...outcome.images);
+          const outcomes = await Promise.all(batch.map(async call => {
+            const started = Date.now();
+            const outcome = await this.runTool(tools, call);
+            return { call, outcome, durationMs: Date.now() - started };
+          }));
+          for (const { call, outcome, durationMs } of outcomes) {
+            toolLog.push({ name: call.name, arguments: outcome.args, ok: outcome.ok, durationMs, ...(outcome.error && { error: outcome.error }) });
+            yield { type: 'tool_result', callId: call.id, tool: call.name, ok: outcome.ok, durationMs, ...(outcome.error && { error: outcome.error }) };
+            for (const block of outcome.blocks) { blocks.push(block); yield { type: 'block', block }; }
+            turn.push({ role: 'tool', toolCallId: call.id, content: outcome.content });
+            if (outcome.images?.length) opened.push(...outcome.images);
+          }
+        }
+        for (const call of round.calls.slice(CONVERSATION_LIMITS.maxToolCallsPerRound)) {
+          turn.push({ role: 'tool', toolCallId: call.id, content: JSON.stringify({ error: 'Too many tool calls in one step; call fewer at a time.' }) });
         }
         // Tool results are text; pictures a tool opened follow them as one message from the app.
         if (opened.length) turn.push({ role: 'user', content: TOOL_PICTURES_NOTE, images: opened });

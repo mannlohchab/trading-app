@@ -121,3 +121,30 @@ test('reasoning effort is sent; a no-thinking retry switches thinking off instea
   expect(bodies[1]).toMatchObject({ thinking: { type: 'disabled' } });
   expect(bodies[1]).not.toHaveProperty('reasoning_effort');
 });
+
+test('a reply that never starts is given up as retryable; one that has started is not cut', async () => {
+  const silent = new MimoChatProvider({
+    apiKey: 'k', stallMs: 20,
+    fetch: (_u, init) => new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(new Error('aborted')))),
+  });
+  const read = async (provider: MimoChatProvider) => {
+    const events: ChatStreamEvent[] = [];
+    for await (const event of provider.stream({ model: 'm', messages: [{ role: 'user', content: 'hi' }], maxOutputTokens: 10 })) events.push(event);
+    return events;
+  };
+  await expect(read(silent)).rejects.toMatchObject({ code: 'AI_TIMEOUT', retryable: true });
+
+  const slow = new MimoChatProvider({
+    apiKey: 'k', stallMs: 30,
+    fetch: async () => new Response(new ReadableStream({
+      async start(controller) {
+        const send = (line: string) => controller.enqueue(new TextEncoder().encode(line));
+        send('data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n');
+        await Bun.sleep(80);
+        send('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\ndata: [DONE]\n');
+        controller.close();
+      },
+    })),
+  });
+  expect((await read(slow)).map(e => e.type)).toEqual(['text', 'done']);
+});
