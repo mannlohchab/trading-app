@@ -144,7 +144,7 @@ export class ReplayBook {
     if (x.side !== 'BUY' && x.side !== 'SELL') return 'Side must be BUY or SELL';
     if (!['MARKET', 'LIMIT', 'SL', 'SL-M'].includes(x.otype)) return 'Order type must be MARKET, LIMIT, STOP or STOP LIMIT';
     if (!(x.qty > 0)) return 'Quantity must be positive';
-    if (!['BINANCE', 'KRAKEN', 'MT5'].includes(this.ins.exch) && Math.abs(x.qty - Math.round(x.qty)) > 1e-9) return 'Quantity must be a whole number';
+    if (qtyStep(this.ins) >= 1 && Math.abs(x.qty - Math.round(x.qty)) > 1e-9) return 'Quantity must be a whole number';
     if ((x.otype === 'LIMIT' || x.otype === 'SL') && !(x.price > 0)) return 'Limit price required';
     if ((x.otype === 'SL' || x.otype === 'SL-M') && !(x.trigger > 0)) return 'Stop price required';
     const buy = x.side === 'BUY';

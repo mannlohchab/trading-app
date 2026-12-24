@@ -37,11 +37,20 @@ export class Cell extends Emitter {
       app.emit('tick', this, t);
     });
     this.feed.on('data', (bars, fresh, added) => {
-      if (fresh) { this.chart.setData(bars, { tf: this.tf, tfSec: tfSeconds(this.tf), instrument: this.ins, reset: true }); this.showNote(this.feed.info?.note); }
-      else { this.chart.view.end += added || 0; this.chart.setData(bars, {}); }
+      if (fresh) {
+        if (this._at != null) {                                // replay: nothing after the replay moment is ever drawn
+          let k = bars.time.length - 1; while (k >= 0 && bars.time[k] + tfSeconds(this.tf) > this._at) k--;
+          this.chart.replayCut = k; this.chart.replayBar = null;
+        }
+        this.chart.setData(bars, { tf: this.tf, tfSec: tfSeconds(this.tf), instrument: this.ins, reset: true }); this.showNote(this.feed.info?.note);
+      } else {
+        this.chart.view.end += added || 0;
+        if (added && this.chart.replayCut != null) this.chart.replayCut += added;   // older bars went in front of the cut
+        this.chart.setData(bars, {});
+      }
       this.emit('bars'); app.emit('bars', this);
     });
-    this.chart.on('viewport', vr => { if (vr.from < 40 && this.chart.replayCut == null) this.feed.loadMore(); });
+    this.chart.on('viewport', vr => { if (vr.from < 40 && (this.chart.replayCut == null || this.feed.anchored)) this.feed.loadMore(); });
     this.chart.on('focus', () => app.setActive(this));
     this.chart.on('legend', (act, id) => app.onLegend(this, act, id));
     this.chart.on('contextmenu', (h, e) => app.chartMenu(this, h, e));
@@ -68,10 +77,11 @@ export class Cell extends Emitter {
     this.el.querySelector('.cell-error')?.remove();
     this.chart.meta.instrument = ins; this.chart.meta.source = null;
     this.events.load(ins);                                   // on demand; server caches news 5 min, events 6 h
-    if (this.chart.replayCut != null) this.chart.setReplay(null);
+    const at = this._at = this.app.anchorTime?.() ?? null;       // a backtesting session: load around its clock
+    if (this.chart.replayCut != null && at == null) this.chart.setReplay(null);
     try {
       for (let attempt = 0; ; attempt++) {
-        try { await this.feed.load(ins, tf); break; }
+        try { await this.feed.load(ins, tf, at); break; }
         catch (e) {
           // the data provider's rate limit is shared: wait and retry quietly
           if (e.status !== 429 || attempt >= 5 || req !== this._req) throw e;

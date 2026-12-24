@@ -39,11 +39,29 @@ export function bucket(t, tf, exch = 'NSE', tzoff = 0) {
   return Date.UTC(Math.floor(idx / 12), idx % 12, 1) / 1000 - IST;
 }
 
+// ------------------------------------------------------------------ history around a replay moment
+/** Bars the server returns per page: one provider request. */
+const PAGE_BARS = 1000;
+const FORWARD_BARS = 500;
+/** Calendar seconds that hold about `bars` candles: markets that close need more clock time than they have bars. */
+export function calendarSpan(exch, tfSec, bars) {
+  const open = exch === 'BINANCE' || exch === 'KRAKEN' ? 1 : GLOBAL.includes(exch) ? 1.4 : tfSec >= 86400 ? 1.45 : 5.4;   // NSE: 375 min a day, 5 days
+  return Math.ceil(bars * tfSec * open);
+}
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+/** Two history pages (rows ascending by time) as one, the later page replacing the candles it also has. */
+export function joinPages(older, newer) {
+  return newer.length ? older.filter(b => b[0] < newer[0][0]).concat(newer) : older;
+}
+
 export class Feed extends Emitter {
   constructor() { super(); this.key = null; this.tf = null; this.bars = null; this.loading = false; this.noMore = false; this.lastVol = null; }
 
-  async load(instrument, tf) {
+  /** `at` (unix seconds, a replay moment): load the candles around it instead of the newest ones. */
+  async load(instrument, tf, at = null) {
     this.detach();
+    this.anchored = at != null; this.windowed = false; this._newer = null;
     this.ins = instrument; this.key = instrument.key; this.tf = tf; this.noMore = false; this.lastVol = null; this.barStartVol = null;
     this.tfSec = tfSeconds(tf);
     // seconds: Binance has real 1-second klines; other sources have no seconds history, so the server builds
@@ -53,7 +71,7 @@ export class Feed extends Emitter {
     this.loading = true; this.emit('loading', true);
     try {
       let r;
-      try { r = await get(`/api/history?key=${encodeURIComponent(this.key)}&tf=${tf}`); }
+      try { r = at != null ? await this._around(at) : await get(`/api/history?key=${encodeURIComponent(this.key)}&tf=${tf}`); }
       catch (e) { if (!recorded || e.status === 429) throw e; r = { bars: [], source: 'Seconds bars built from live ticks (no recorded history)', recorded_since: null }; }
       if (this.key !== instrument.key || this.tf !== tf) return; // superseded
       this.bars = toArrays(r.bars);
@@ -71,6 +89,48 @@ export class Feed extends Emitter {
     return this.bars;
   }
 
+  _history(from, to) { return get(`/api/history?key=${encodeURIComponent(this.key)}&tf=${this.tf}${from == null ? '' : '&start=' + from}&end=${to}`); }
+  /** One page ending at `at` and a short stretch after it, asked for together. The two overlap: a candle cut off by a
+   *  request's end can be missing or partial (forex candles are built from minutes), so the later page wins. */
+  async _around(at) {
+    at = Math.floor(at);
+    const ahead = at + calendarSpan(this.ins.exch, this.tfSec, FORWARD_BARS), toPresent = ahead >= nowSec();
+    const [before, after] = await Promise.all([this._history(null, at), this._history(at - 3 * this.tfSec, Math.min(ahead, nowSec()))]);
+    this.windowed = !toPresent;
+    return { ...before, bars: joinPages(before.bars, after.bars) };
+  }
+  /** Windowed (replay) charts: append the candles after the loaded ones. Resolves to how many were added. */
+  loadNewer() {
+    if (!this.windowed || !this.bars?.time.length) return Promise.resolve(0);
+    if (this._newer) return this._newer;
+    const key = this.key, tf = this.tf;
+    const job = (async () => {
+      let from = this.bars.time[this.bars.time.length - 1];            // the last candle again: it may have been cut off
+      try {
+        for (let widen = 1; widen <= 16; widen *= 2) {           // a weekend or holiday: keep looking forward
+          const to = from + calendarSpan(this.ins.exch, this.tfSec, FORWARD_BARS) * Math.min(widen, 2);
+          const r = await this._history(from, Math.min(to, nowSec()));
+          if (this.key !== key || this.tf !== tf) return 0;
+          const last = this.bars.time[this.bars.time.length - 1], newer = r.bars.filter(b => b[0] > last);
+          const same = r.bars.find(b => b[0] === last), i = this.bars.time.length - 1;
+          if (same) [this.bars.open[i], this.bars.high[i], this.bars.low[i], this.bars.close[i], this.bars.volume[i]] = same.slice(1);
+          if (to >= nowSec()) this.windowed = false;             // reached the present
+          if (newer.length) {
+            const n = toArrays(newer);
+            for (const k of Object.keys(this.bars)) this.bars[k] = this.bars[k].concat(n[k]);
+            this.emit('data', this.bars, false, 0);
+            return newer.length;
+          }
+          if (!this.windowed) return 0;
+          from = Math.max(from, to - 2 * this.tfSec);
+        }
+        return 0;
+      } catch (_) { return 0; }                                  // rate limit / network: the replay asks again
+      finally { if (this._newer === job) this._newer = null; }
+    })();
+    return (this._newer = job);
+  }
+
   async loadMore() {
     if (this.loading || this.noMore || !this.bars?.time.length) return 0;
     if (this.info?.note && (this.info.recordedSince == null || this.bars.time[0] <= this.info.recordedSince + 1)) { this.noMore = true; return 0; }   // recorded seconds: nothing before recording began
@@ -81,9 +141,11 @@ export class Feed extends Emitter {
       // one broker request per scroll: the largest range the server returns per call for this interval
       const s = this.tfSec, days = s < 60 ? (this.info?.note ? 15 : 1) : s <= 60 ? 30 : s <= 180 ? 60 : s <= 600 ? 100 : s <= 1800 ? 200 : s < 86400 ? 400 : 2000;
       const first = this.bars.time[0];
+      // A replay chart asks for one page at a time, so a step back is one quick request.
+      const reach = this.anchored ? calendarSpan(this.ins.exch, s, PAGE_BARS) : days * 86400;
       for (let widen = 1; widen <= 9; widen *= 3) {             // a long holiday/suspension gap: look further back before giving up
-        const span = days * 86400 * widen;
-        const r = await get(`/api/history?key=${encodeURIComponent(key)}&tf=${tf}&start=${first - span}&end=${first - 1}`);
+        const span = reach * widen;
+        const r = await get(`/api/history?key=${encodeURIComponent(key)}&tf=${tf}${this.anchored ? '' : '&start=' + (first - span)}&end=${first - 1}`);
         if (this.key !== key || this.tf !== tf) return 0;       // symbol changed meanwhile
         const older = r.bars.filter(b => b[0] < first);
         if (!older.length) continue;
@@ -137,7 +199,7 @@ export class Feed extends Emitter {
     if (t.key && t.key !== this.key) return;                  // never apply another instrument's tick
     if (t.src && this.info?.src && t.src !== this.info.src) return;   // forex: never mix sources (different data sources) in one chart
     this.lastTick = t; this.emit('tick', t);
-    if (!this.bars || t.ltp == null || !t.t) return;
+    if (!this.bars || t.ltp == null || !t.t || this.anchored) return;   // a replay chart never takes today's prices into its candles
     // Only build bars from ticks that are fresh (exchange time close to receive time) and inside the trading
     // session. A snapshot tick replayed after hours or on a holiday must never create or alter a candle.
     if (t.rx && Math.abs(t.rx - t.t) > 180) return;

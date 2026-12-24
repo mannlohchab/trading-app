@@ -20,6 +20,8 @@ export class TradingOverlay {
     const s = chart.settings;
     for (const k of ['tradePositions', 'tradeOrders', 'tradeExecutions']) if (s[k] === undefined) s[k] = true;
   }
+  /** The order being planned in the session's order panel: {side, type, entry, sl, tp, qty}. `actions`: move, clear, place. */
+  setDraft(draft, actions) { this.draft = draft; if (actions) this.draftActions = actions; this.chart.invalidate(); }
   setData(d) { if (this.mode === 'replay') { this._saved = d; return; } this.data = d; this.chart.invalidate(); }
   /** Bar Replay: draw the replay account instead of the paper account (d = {pos, orders, fills, meta, fmtMoney}); null restores paper. */
   setReplayData(d, actions) {
@@ -54,6 +56,11 @@ export class TradingOverlay {
         out.push(ghost);
       }
     }
+    const P = this.draft;
+    if (P) {
+      const line = (field, price, color) => price > 0 && out.push({ id: 'draft:' + field, kind: 'draft', field, price, color, qty: P.qty, drag: true });
+      line('entry', P.entry, P.side === 'BUY' ? C.buy : C.sell); line('sl', P.sl, C.sl); line('tp', P.tp, C.tp);
+    }
     if (d && d.kind === 'handle') out.push({ id: 'new', kind: 'n' + d.field, from: d.line, field: d.field, price: d.price, qty: d.line.qty, color: d.field === 'tp' ? C.tp : C.sl });
     for (const L of out) if (L.id === (d?.line?.id) && d.kind === 'move') L.price = d.price;
     return out;
@@ -67,6 +74,12 @@ export class TradingOverlay {
   }
   _text(L) {
     const fmtMoney = this.data.fmtMoney || fmtMoneyINR;
+    if (L.kind === 'draft') {
+      const P = this.draft;
+      if (L.field === 'entry') return { t: `${P.side === 'BUY' ? 'Buy' : 'Sell'} ${P.type === 'MARKET' ? 'market' : P.type.toLowerCase()} ${fmtPrice(L.price, this.dec)}` };
+      const v = projected(P.side, P.entry, L.price, Math.abs(P.qty), this.k());
+      return { t: `${L.field.toUpperCase()} ${fmtMoney(v)} · ${fmtPrice(L.price, this.dec)}`, col: v > 0 ? C.up : v < 0 ? C.down : null };
+    }
     if (L.kind === 'pos') {
       const v = pnl(this.data.pos, this.ltp()), cost = Math.abs(L.qty) * L.price * this.k();
       return { t: `${fmtMoney(v)}${cost ? ` (${v >= 0 ? '+' : ''}${(v / cost * 100).toFixed(2)}%)` : ''}`, col: v > 0 ? C.up : v < 0 ? C.down : null };
@@ -85,6 +98,7 @@ export class TradingOverlay {
     const ch = this.chart, x0 = ch.plotX0, w = ch.plotW;
     c.save(); c.font = '11px ' + FONT; c.textBaseline = 'middle';
     if (ch.settings.tradeExecutions !== false && !ch.disp?.synthetic) this._renderFills(c, p);
+    if (this.draft) this._renderZones(c, p);
     const lines = this.lines = this._build(), placed = [];
     for (const L of lines) {
       const y = Math.round(ch.yOf(p, L.price)) + 0.5; L.y = y;
@@ -98,6 +112,17 @@ export class TradingOverlay {
     }
     c.restore();
   }
+  /** Risk and reward of the planned order, shaded to the right of the last candle. */
+  _renderZones(c, p) {
+    const ch = this.chart, P = this.draft, edge = ch.plotX0 + ch.plotW;
+    const x = Math.min(edge - 60, Math.max(ch.plotX0, ch.xOf(ch.n - 1))), w = Math.min(160, edge - x);
+    const y = ch.yOf(p, P.entry);
+    for (const [level, fill] of [[P.sl, 'rgba(242, 54, 69, .14)'], [P.tp, 'rgba(8, 153, 129, .16)']]) {
+      if (!(level > 0)) continue;
+      const y2 = ch.yOf(p, level);
+      c.fillStyle = fill; c.fillRect(x, Math.min(y, y2), w, Math.abs(y2 - y));
+    }
+  }
   _label(c, L, right, y) {
     const segs = [], tx = this._text(L), ro = !!this.data.readonly;   // readonly: a session review, nothing to edit
     const fixed = ro || !!this.data.fixed;   // fixed: lines close and cancel, but orders cannot be changed
@@ -106,6 +131,7 @@ export class TradingOverlay {
     const th = this.chart.theme;
     if (tx.t) segs.push({ t: tx.t, act: L.kind === 'pos' ? 'info' : 'body', bg: th.bg, fg: tx.col || th.textStrong, border: L.color });
     segs.push({ t: fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });
+    if (L.kind === 'draft' && L.field === 'entry') segs.unshift({ t: 'Place order', act: 'place', bg: '#2962ff', fg: '#fff', border: '#2962ff' });
     if (!L.kind.startsWith('n') && !ro) segs.push({ t: '×', act: 'x', bg: th.bg, fg: L.color, border: L.color });
     for (const s of segs) s.w = Math.ceil(c.measureText(s.t).width) + (s.t === '×' ? 12 : 12);
     let x = right - segs.reduce((a, s) => a + s.w, 0); const left = x;
@@ -154,7 +180,7 @@ export class TradingOverlay {
     if (!this.on) return null;
     if (this.drag) return 'ns-resize';
     const b = this._hitAt(h); if (!b) return null;
-    return b.act === 'x' || b.act === 'info' ? 'pointer' : (b.act === 'tp' || b.act === 'sl' || b.L.drag) ? 'ns-resize' : 'default';
+    return b.act === 'x' || b.act === 'info' || b.act === 'place' ? 'pointer' : (b.act === 'tp' || b.act === 'sl' || b.L.drag) ? 'ns-resize' : 'default';
   }
   pointerDown(h) {
     if (!this.on || h.pane?.id !== 'main') return false;
@@ -168,11 +194,20 @@ export class TradingOverlay {
   pointerMove(h) {
     const d = this.drag; if (!d) return;
     if (Math.abs(h.y - d.y0) > 2) d.moved = true;
-    if ((d.kind === 'move' || d.kind === 'handle') && d.moved && h.pane?.id === 'main' && h.price != null) { d.price = roundTick(h.price, this.tick); this.chart.invalidate(); }
+    if ((d.kind === 'move' || d.kind === 'handle') && d.moved && h.pane?.id === 'main' && h.price != null) {
+      d.price = roundTick(h.price, this.tick);
+      if (d.line.kind === 'draft') this.draftActions.move(d.line.field, d.price);   // the panel's figures follow the drag
+      this.chart.invalidate();
+    }
   }
   pointerUp() {
     const d = this.drag; this.drag = null; if (!d) return;
     const L = d.line, A = this.actions;
+    if (L.kind === 'draft') {
+      if (!d.moved && d.b.act === 'x') this.draftActions.clear(L.field);
+      else if (!d.moved && d.b.act === 'place') this.draftActions.place();
+      this.chart.invalidate(); return;
+    }
     if (!d.moved) {
       if (d.b.act === 'x') {
         if (L.kind === 'pos') A.closePosition(this.cell);

@@ -19,6 +19,7 @@ import { leg as chargeLeg } from './charges.js';
 import { orderTypeAt, roundTick, qtyStep, fmtQty, isGlobal } from './paper-math.js';
 import { scriptToIndicatorDef } from '../quant/script/interp.js';
 import { Replay } from './replay.js';
+import { sessionClock } from './replay-session.js';
 import { renderLeftBar, renderFavBarEl, setHidden } from './lefttoolbar.js';
 import { toolIcon } from '../drawings/icons.js';
 import { scrollArrows } from './scroll-arrows.js';
@@ -91,8 +92,10 @@ class App extends Emitter {
     this.drawingStore.on('change', () => { const c = this.activeCell, d = c?.drawings.selected(); if (!d) document.getElementById('drawbar')?.remove(); });
     this.on('symbol', alertLines); this.on('alerts', alertLines); this.on('alert', alertLines);
     this.initTrading();
+    // A session link: read its clock first, so the saved charts never draw candles from after it.
+    const linked = await this.linkedSession();
     await this.loadWorkspace();
-    await this.openFromUrl();
+    await this.openFromUrl(linked);
     setInterval(() => { this.renderStatus(); for (const c of this.cells) if (c.chart.meta.intraday) c.chart.invalidate(); }, 1000);
     const ds = me.data_source || {};
     if (ds.warning) toast(ds.warning, 'warn', 9000);
@@ -104,13 +107,23 @@ class App extends Emitter {
 
   /** Links from the web app: ?session=<id> opens a backtesting session (&review=1: replay a finished one read-only),
    *  ?symbol=<key> opens a symbol on the active chart (&tf=1H: on that timeframe). */
-  async openFromUrl() {
+  async linkedSession() {
+    const id = new URLSearchParams(location.search).get('session');
+    if (!id) return null;
+    try {
+      const session = await get('/api/replay/sessions/' + encodeURIComponent(id));
+      const review = new URLSearchParams(location.search).get('review') === '1' || session.phase === 'finished';
+      this._anchorAt = (review ? session.range_start : sessionClock(session)) / 1000;
+      return session;
+    } catch (e) { toast(e.message || 'Could not open that link', 'warn'); return null; }
+  }
+  async openFromUrl(linked = null) {
     const q = new URLSearchParams(location.search);
     const session = q.get('session'), symbol = q.get('symbol'), review = q.get('review') === '1';
     if (!session && !symbol) return;
     history.replaceState(null, '', location.pathname);
     try {
-      if (session) this.startSessionReplay(await get('/api/replay/sessions/' + encodeURIComponent(session)), { review });
+      if (session) { if (linked) this.startSessionReplay(linked, { review }); }
       else if (symbol) this.openSymbol(symbol, q.get('tf') || undefined);
     } catch (e) { toast(e.message || 'Could not open that link', 'warn'); }
   }
@@ -195,11 +208,12 @@ class App extends Emitter {
   renderStrip() {
     const el = document.getElementById('strip');
     const right = PANELS.filter(p => p.area === 'right' && !p.admin);
-    el.innerHTML = right.slice(0, 4).map(p => `<button class="lt${this.rightOpen === p.id ? ' on' : ''}" data-p="${p.id}" title="${esc(p.title)}">${p.icon}</button>`).join('')
+    const ticket = this.replay?.ticketUI;
+    el.innerHTML = (ticket ? `<button class="lt${ticket.visible ? ' on' : ''}" data-x="order" title="Order panel">${ICON.plusCircle}</button>` : '') + right.slice(0, 4).map(p => `<button class="lt${this.rightOpen === p.id ? ' on' : ''}" data-p="${p.id}" title="${esc(p.title)}">${p.icon}</button>`).join('')
       + `<button class="lt" data-b="screener" title="Screeners">${ICON.screener}</button><button class="lt" data-b="script" title="Script editor (Script)">${ICON.code}</button>`
       + right.slice(4).map(p => `<button class="lt${this.rightOpen === p.id ? ' on' : ''}" data-p="${p.id}" title="${esc(p.title)}">${p.icon}</button>`).join('')
       + `<div style="flex:1"></div><button class="lt" data-x="help" title="Help and shortcuts">${ICON.help}</button>`;
-    el.onclick = e => { const b = e.target.closest('[data-p],[data-b],[data-x]'); if (!b) return; if (b.dataset.b) return this.openBottom(b.dataset.b); if (b.dataset.x === 'help') return menu(b, [{ label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.dialogs.shortcuts() }, { label: 'Guided tour', action: () => this.tour() }, { label: 'Command palette', key: 'Ctrl K', action: () => this.dialogs.palette() }], { right: false }); this.openRight(this.rightOpen === b.dataset.p ? null : b.dataset.p); };
+    el.onclick = e => { const b = e.target.closest('[data-p],[data-b],[data-x]'); if (!b) return; if (b.dataset.b) return this.openBottom(b.dataset.b); if (b.dataset.x === 'order') { const t = this.replay.ticketUI, show = !t.visible; if (show) this.openRight(null); return t.show(show); } if (b.dataset.x === 'help') return menu(b, [{ label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.dialogs.shortcuts() }, { label: 'Guided tour', action: () => this.tour() }, { label: 'Command palette', key: 'Ctrl K', action: () => this.dialogs.palette() }], { right: false }); this.openRight(this.rightOpen === b.dataset.p ? null : b.dataset.p); };
     const bt = document.getElementById('bottom-tabs');
     const bottomEl = document.getElementById('bottom');
     const bottom = PANELS.filter(p => p.area === 'bottom' && !p.admin && !(this.embedded && HIDDEN_BOTTOM.has(p.id)));
@@ -229,6 +243,7 @@ class App extends Emitter {
   async openRight(id) {
     // Embedded, these panels are the page's (its order ticket, AI, watchlist…): it opens them.
     if (this.embedded && id && HOST_PANELS.has(id)) { this.emit('hostpanel', id); return; }
+    if (id && this.replay?.ticketUI?.visible) this.replay.ticketUI.show(false);   // one side panel at a time
     const r = document.getElementById('right');
     if (this.rightOpen && this.rightOpen !== id) this.panels[this.rightOpen]?.hooks?.hide?.();
     this.rightOpen = id; r.classList.toggle('open', !!id); this.renderStrip();
@@ -745,6 +760,8 @@ class App extends Emitter {
     toast('Bar replay: click a bar on the chart to start from there', 'info');
     this.renderTop();
   }
+  /** While a backtesting session is on the chart (or opening), the moment its candles are loaded around. */
+  anchorTime() { return this.replay?.session ? this.replay.anchor() : this._anchorAt ?? null; }
   /** Open a backtesting session: first symbol on the active chart, clock from the session. A finished session (or
    *  opts.review) opens as a read-only replay of its trades; one that was never started is marked started first. */
   async startSessionReplay(session, opts = {}) {
@@ -756,16 +773,21 @@ class App extends Emitter {
     }
     if (this.replay) this.replay.destroy();
     const c = this.activeCell; if (!c) return;
-    const key = session.symbols?.[0];
-    if (key && c.ins?.key !== key) {
-      try { await this._applySymbol(c, key, c.tf); } catch (_) { /* _applySymbol already toasted */ }
+    const key = session.symbols?.[0] || c.ins?.key;
+    // Every chart is (re)loaded around the session's clock, on the interval the session was last traded on.
+    this._anchorAt = (review ? session.range_start : sessionClock(session)) / 1000;
+    try {
+      const tf = session.state?.tf || '15m';
+      if (!(c.ins?.key === key && c.tf === tf && c.feed.anchored && c.chart.raw.time.length)) {
+        try { await this._applySymbol(c, key, tf); } catch (_) { /* _applySymbol already toasted */ }
+      }
       if (c.ins?.key !== key) return toast(`Could not load ${key} for this session`, 'error');
-    }
-    // Opened from a link, the chart may already show the symbol while its first history is still loading.
-    for (let i = 0; i < 150 && !c.chart.raw.time.length; i++) await new Promise(r => setTimeout(r, 100));
-    if (!c.chart.raw.time.length) return toast('No history is available for this session\'s symbol', 'warn');
-    this.replay = new Replay(this, c, session, { review });
-    this.renderTop();
+      await Promise.all(this.cells.filter(o => o !== c && o.ins && !o.feed.anchored).map(o => o.setSymbol(o.ins, o.tf)));
+      for (let i = 0; i < 150 && !c.chart.raw.time.length; i++) await new Promise(r => setTimeout(r, 100));
+      if (!c.chart.raw.time.length) return toast('No history is available for this session\'s symbol', 'warn');
+      this.replay = new Replay(this, c, session, { review });
+    } finally { this._anchorAt = null; }
+    this.renderTop(); this.renderStrip();
     await this.replay.startSession();
   }
   stopReplay() { this.replay?.destroy(); }

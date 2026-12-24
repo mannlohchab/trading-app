@@ -1,0 +1,61 @@
+/* The backtesting session screen: big chart, floating replay bar, order panel on the right, one-line account strip. */
+
+body.bt-session #bottom { display: none; }
+
+/* ---------- order panel */
+#bt-ticket { display: none; }
+body.bt-session.bt-ticket-on #app { grid-template-columns: var(--left) minmax(0, 1fr) 300px auto var(--strip); grid-template-areas: "top top top top top" "left main ticket right strip" "left bottom ticket right strip"; }
+body.bt-session.bt-ticket-on #bt-ticket { grid-area: ticket; display: flex; flex-direction: column; min-height: 0; border-radius: 4px; font-size: 13px; }
+#bt-ticket small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.tk-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.tk-head span { flex: 1; font-variant-numeric: tabular-nums; }
+.tk-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 12px; }
+.tk-seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.tk-seg button { flex: 1; height: 30px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.tk-seg button.on { background: var(--bg4); color: var(--text); font-weight: 600; }
+.tk-sides button.on[data-side="SELL"] { background: var(--down); color: #fff; }
+.tk-sides button.on[data-side="BUY"] { background: var(--accent); color: #fff; }
+.tk-basis { display: flex; gap: 14px; }
+.tk-basis label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+.tk-chips { display: flex; gap: 6px; }
+.tk-chips button { flex: 1; height: 28px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text); cursor: pointer; }
+.tk-chips button.on { border-color: var(--accent); color: var(--accent2); font-weight: 600; }
+.tk-est { display: flex; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--bg2); border: 1px solid var(--border); }
+.tk-est div:last-child { text-align: right; }
+.tk-est b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#bt-ticket .input { width: 100%; }
+#bt-ticket .input:disabled { opacity: .55; }
+.tk-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+.tk-switch { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.tk-sub { margin-top: 8px; }
+.tk-foot { padding: 8px 10px 10px; border-top: 1px solid var(--border); flex-shrink: 0; }
+.tk-err { margin: 0 0 6px; color: var(--down); font-size: 12px; }
+.tk-err:empty { display: none; }
+.tk-place { width: 100%; height: 38px; border: 0; border-radius: 8px; color: #fff; font-weight: 600; cursor: pointer; background: var(--accent); }
+.tk-place.sell { background: var(--down); }
+.tk-place:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- floating replay bar */
+body.bt-session #replaybar { height: 0; min-height: 0; padding: 0; border: 0; overflow: visible; position: relative; z-index: 8; }
+.rb-float { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px; max-width: calc(100% - 16px); white-space: nowrap; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.rb-float .rb-l, .rb-float .rb-m, .rb-float .rb-r { display: flex; align-items: center; gap: 4px; flex: none; }
+.rb-float .rb-sess, .rb-float .rb-src { display: none; }
+.rb-float .rb-clock { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 128px; }
+.rb-grip { cursor: grab; color: var(--muted); padding: 0 4px; touch-action: none; user-select: none; }
+.rb-grip:active { cursor: grabbing; }
+.rb-speed { width: 70px; accent-color: var(--accent); }
+@media (max-width: 1100px) { .rb-float .rb-l, .rb-speed { display: none; } }
+
+/* ---------- account strip: Buy / Sell / qty on the left, account figures on the right */
+body.bt-session #rtpanel .rt-head { gap: 12px; }
+body.bt-session #rtpanel .rt-btn.buy:not(.big) { order: -3; }
+body.bt-session #rtpanel .rt-btn.sell:not(.big) { order: -2; }
+body.bt-session #rtpanel .rt-head .rt-qty { order: -1; }
+body.bt-session #rtpanel .rt-head .rt-qty .input { width: 110px; }
+body.bt-session #rtpanel [data-a="ticket"] { display: none; }
+body.bt-session #rtpanel .rt-title { order: 0; }
+body.bt-session #rtpanel .rt-head > span[style] { order: 1; }
+body.bt-session #rtpanel .rt-kv { order: 2; }
+body.bt-session #rtpanel .rt-bal { order: 3; }
+body.bt-session #rtpanel .rt-win { order: 4; }

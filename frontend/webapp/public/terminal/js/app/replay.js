@@ -18,6 +18,7 @@ import { ActivityMeter } from './replay-activity.js';
 import { sessionBookOpts, sessionClock, pendingCancelled, resendCancelled, pendingTrades, chunkTrades, maxSeq, nextSessionOpen, newsCurrencies, rewindTarget } from './replay-session.js';
 import { SessionAccount, SnapshotRing } from './replay-session-account.js';
 import { SymbolTrack } from './replay-track.js';
+import { ReplayTicket } from './replay-ticket.js';
 import { liveTrades, reviewFills, openTradeAt, reviewSummary, closedBy, eventTimes, nextEventTime, prevEventTime } from './replay-review.js';
 
 const SV = (d, w = 18) => `<svg viewBox="0 0 18 18" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -89,8 +90,17 @@ export class Replay {
     if (session) this._offs.push(app.on('active', c => this.onActive(c)));
     this._offs.push(app.on('bars', c => { if (this.started && (c === this.cell || this.app.cells.includes(c))) this.apply(); }));
     if (this.session && !this.review) { this._unload = () => this._saveUnload(); window.addEventListener('beforeunload', this._unload); this._trackActivity(); }
+    if (session) {                                          // session screen: the chart, then the account on one line
+      document.body.classList.add('bt-session');
+      this.panelState = 'min';
+      app.openRight(null);
+    }
     this.buildUI(); this.bindPick();
+    if (session && !this.review) this.ticketUI = new ReplayTicket(this);
   }
+
+  /** The moment this session's charts load around (unix seconds). */
+  anchor() { return this._anchorT ?? this.T ?? (this.review ? this.session.range_start : sessionClock(this.session)) / 1000; }
 
   /** The active symbol's book: in a session, that symbol's book in the session account. */
   get book() { return this.account ? this.account.bookFor(this.ins) : this._book; }
@@ -179,7 +189,7 @@ export class Replay {
   _stateBody(lastSeq = this._lastSeq) {
     const s = this.session, raw = this.T != null ? Math.round(this.T * 1000) : sessionClock(s);
     const clock = Math.min(s.range_end, Math.max(s.range_start, raw));   // never outside the session
-    return { clock_time: clock, state: { account: this.account.toJSON(), v: 2, lastSeq } };
+    return { clock_time: clock, state: { account: this.account.toJSON(), v: 2, lastSeq, tf: this.tf } };
   }
   /** Uploads new round trips (idempotent by seq) then the clock + account. Failures toast and retry on the next save. */
   async _saveState() {
@@ -266,21 +276,27 @@ export class Replay {
   loadChunk() {
     if (this._loading) return this._loading;
     if (this.noMore || !this.started) return Promise.resolve();
-    const gen = this.gen, raw = this.cell.chart.raw;
-    const k0 = util.lowerBound(raw.time, this.loadedTo);
-    if (k0 >= raw.time.length) { this.noMore = true; return Promise.resolve(); }
-    const k1 = Math.min(raw.time.length, k0 + this.chunkBars());
-    const from = raw.time[k0], to = k1 < raw.time.length ? raw.time[k1] : raw.time[k1 - 1] + this.tfSec;
-    this.renderBar();
+    const gen = this.gen, feed = this.cell.feed;
     this._loading = (async () => {
       try {
+        let raw = this.cell.chart.raw, k0 = util.lowerBound(raw.time, this.loadedTo);
+        if (feed.windowed && raw.time.length - k0 <= this.chunkBars() + 60) {   // a session chart holds a window: extend it
+          const more = feed.loadNewer();
+          if (k0 >= raw.time.length) await more;                 // nothing left to play: wait for it
+          if (gen !== this.gen) return;
+          raw = this.cell.chart.raw; k0 = util.lowerBound(raw.time, this.loadedTo);
+        }
+        if (k0 >= raw.time.length) { if (!feed.windowed) this.noMore = true; return; }
+        const k1 = Math.min(raw.time.length, k0 + this.chunkBars());
+        const from = raw.time[k0], to = k1 < raw.time.length ? raw.time[k1] : raw.time[k1 - 1] + this.tfSec;
+        this.renderBar();
         const rows = await this.fetchRows(from, to);
         if (gen !== this.gen) return;
         const R = this.cell.chart.raw, a = util.lowerBound(R.time, from), b = util.lowerBound(R.time, to);
         const X = E.buildEntries(R, a, b, this.tfSec, rows, this.kind === 'real1s' ? 'real1s' : 'min', { key: this.ins.key, tick: this.ins.tick || 0 });
         E.appendStream(this.S, X);
         this.loadedTo = to;
-        if (b >= R.time.length) this.noMore = true;
+        if (b >= R.time.length && !feed.windowed) this.noMore = true;
       } finally { if (gen === this.gen) { this._loading = null; this.renderBar(); } }
     })();
     return this._loading;
@@ -294,7 +310,9 @@ export class Replay {
     return ids.includes(this.interval) ? this.interval : ids[ids.length - 1];
   }
   async startAt(i, resumeT = null) {
-    const ch = this.cell.chart, raw = ch.raw;
+    const ch = this.cell.chart;
+    if (this.cell.feed.windowed && i >= ch.raw.time.length - 2) await this.cell.feed.loadNewer();
+    const raw = ch.raw;
     if (!raw.time.length) return;
     i = util.clamp(Math.round(i), 0, raw.time.length - 1);
     if (i >= raw.time.length - 1) return toast('Pick an earlier bar: the replay needs bars after its starting point', 'warn');
@@ -423,6 +441,7 @@ export class Replay {
     const sync = this.app.ws?.sync || {};
     for (const c of this.app.cells) {
       if (c === this.cell || !c.chart.raw.time.length) continue;
+      if (c.feed.windowed && this.T > c.chart.raw.time[Math.max(0, c.chart.raw.time.length - 20)]) c.feed.loadNewer();
       const tr = this.session && c.ins ? this.tracks.get(c.ins.key) : null;
       if (tr) {                                               // another session symbol: its own track, same clock
         const r = c.chart.raw, sec = tfSeconds(c.tf), T = this.T, k = E.lastLE(r.time, T);
@@ -529,6 +548,7 @@ export class Replay {
   }
   async ticket(pre = {}) {
     if (!this.canTrade()) return;
+    if (this.ticketUI) return this.ticketUI.fill(pre);
     const dec = this.dec, px = pre.price ?? this.price;
     const riskPct = this.session ? Number(this.session.risk?.defaultRiskPct) : NaN;
     const withRisk = Number.isFinite(riskPct);                 // session mode: size the quantity from the risk %
@@ -581,7 +601,11 @@ export class Replay {
   // ---------------------------------------------------------------- start points
   async pickBar() { this.pause(); this.picking = true; this.bindPick(); toast('Click a bar on the chart to start the replay from there', 'info'); this.renderBar(); }
   async ensureHistory(t) {
-    const c = this.cell;
+    const c = this.cell, times = c.chart.raw.time;
+    if (c.feed.anchored && times.length && (t < times[0] || t > times[times.length - 1])) {   // far from the loaded window: load there
+      this.started = false; this._anchorT = t; this._switching = true;
+      try { await c.setSymbol(c.ins, c.tf); } finally { this._switching = false; this._anchorT = null; }
+    }
     for (let k = 0; k < 25 && c.chart.raw.time[0] > t && !c.feed.noMore; k++) { if (!(await c.feed.loadMore())) { if (c.feed.noMore) break; await new Promise(r => setTimeout(r, 1500)); } }
     return c.chart.raw.time[0] <= t;
   }
@@ -647,7 +671,7 @@ export class Replay {
       this._reposition(T); return;
     }
     if (c.ins?.key === this.ins.key && this.started) {                // interval changed: continue from the same moment
-      const T = this.T; this.tf = c.tf; this.tfSec = tfSeconds(c.tf); this._lastPos = null;
+      const T = this.T; this.tf = c.tf; this.tfSec = tfSeconds(c.tf); this._lastPos = null; this._scheduleSave();
       this.started = false;
       this.ensureHistory(T).then(() => { const raw = c.chart.raw, k = E.lastLE(raw.time, T); if (k < 1) return toast('Replay: that moment is not in this interval\'s history', 'warn'); this.startAt(k - 1, T); });
       return;
@@ -982,11 +1006,13 @@ export class Replay {
     document.removeEventListener('visibilitychange', this._vis);
     for (const off of this._offs) off(); this._offs = [];
     this.hidePick(); this._pickOff?.();
+    this.ticketUI?.destroy(); this.ticketUI = null; document.body.classList.remove('bt-session');
     this.bar?.remove(); this.panel?.remove();
     for (const c of this.app.cells) { if (c.chart.replayCut != null) { c.chart.setReplay(null); c.chart.scrollToEnd(); } }
     for (const c of this.app.cells) { if (c.chart.replayTrading) { c.chart.replayTrading = false; c.chart.invalidate(); } c.trading?.setReplayData(null); }
     if (this.app.replay === this) this.app.replay = null;
-    this.app.renderTop(); this.app.refreshTrading();
+    if (this.session) for (const c of this.app.cells) if (c.ins && c.feed.anchored) c.setSymbol(c.ins, c.tf);   // back to today's candles
+    this.app.renderTop(); this.app.renderStrip(); this.app.refreshTrading();
   }
 
   // ---------------------------------------------------------------- picking line
@@ -1027,6 +1053,7 @@ export class Replay {
       if (a === 'exit') return this.exit();
       if (a === 'finish') return this.finish();
     };
+    if (this.session) this._bindFloating();
     this.panel.onclick = e => this.onPanelClick(e);
     this.panel.onchange = e => {
       const a = e.target.dataset.a;
@@ -1034,6 +1061,31 @@ export class Replay {
       if (a === 'sym') this.switchSymbol(e.target.value);
     };
     this.renderAll();
+  }
+  /** The session's replay bar floats over the chart: drag it by its grip; the slider sets the speed. */
+  _bindFloating() {
+    this.barShift = { x: 0, y: 0 };
+    const place = () => { const f = this.bar.firstElementChild; if (f) f.style.translate = `${this.barShift.x}px ${this.barShift.y}px`; };
+    this._placeBar = place;
+    this.bar.onpointerdown = e => {
+      if (!e.target.closest('.rb-grip')) return;
+      e.preventDefault();
+      const from = { x: e.clientX - this.barShift.x, y: e.clientY - this.barShift.y };
+      const move = ev => { this.barShift = { x: ev.clientX - from.x, y: ev.clientY - from.y }; place(); };
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    };
+    this.bar.oninput = e => {
+      if (e.target.dataset.a !== 'speedslide') return;
+      const s = [...E.SPEEDS].sort((a, b) => a.x - b.x)[+e.target.value];
+      this.speed = s.x; lsSet('terminal.replay.speed', s.x);
+      if (this.playing) { this._t0 = performance.now(); this._n = 0; clearTimeout(this._timer); this._loop(); }
+      const label = this.bar.querySelector('[data-a="speed"]'); if (label) label.textContent = s.x + 'x';
+    };
+  }
+  _speedSlider() {
+    const at = [...E.SPEEDS].sort((a, b) => a.x - b.x).findIndex(s => s.x === this.speed);
+    return `<input class="rb-speed" type="range" data-a="speedslide" min="0" max="${E.SPEEDS.length - 1}" step="1" value="${at}" title="Replay speed" aria-label="Replay speed">`;
   }
   renderAll() { this.renderBar(); this.renderPanel(true); this.syncOverlay(); this.app.renderTop(); for (const c of this.app.cells) c.chart.resize(); }
   _up(el, anchor) {   // open a menu above its toolbar button (the toolbar sits at the bottom)
@@ -1073,7 +1125,7 @@ export class Replay {
     if (!this.bar) return;
     const live = this.started, iv = this.curInterval();
     const ivName = { tick: '1 tick', '1s': '1 second', '1m': '1 minute', bar: tfLabel(this.tf) }[iv];
-    this.bar.innerHTML = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="${this.review ? 'Replay of a finished session' : 'Backtesting session'}" style="font-weight:600;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis">${this.review ? 'Replay · ' : ''}${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
+    const html = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="${this.review ? 'Replay of a finished session' : 'Backtesting session'}" style="font-weight:600;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis">${this.review ? 'Replay · ' : ''}${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
       <div class="rb-m">
         ${this.session ? '' : `<button class="rb-btn rb-sel${this.picking ? ' on' : ''}" data-a="select" title="Select starting point">${IC.select}<span>Select bar</span>${IC.chev}</button>
         <span class="rb-sep"></span>`}
@@ -1083,12 +1135,15 @@ export class Replay {
         <button class="rb-btn" data-a="play" title="${this.playing ? 'Pause' : 'Play'} (Shift+↓)" ${live ? '' : 'disabled'}>${this.playing ? IC.pause : IC.play}</button>
         <button class="rb-btn" data-a="step" title="Forward (Shift+→)" ${live ? '' : 'disabled'}>${IC.step}</button>
         <span class="rb-sep"></span>
+        ${this.session ? this._speedSlider() : ''}
         <button class="rb-btn rb-txt" data-a="speed" title="Replay speed: ${esc(E.SPEEDS.find(s => s.x === this.speed)?.label || '')}">${this.speed}x</button>
         <button class="rb-btn rb-txt" data-a="interval" title="Update interval: ${esc(ivName)}${this.auto ? ' (auto)' : ''}">${this.ivShort(iv)}</button>
         <span class="rb-sep"></span>
         ${this.session ? `<button class="rb-btn rb-txt" data-a="goto" title="${this.review ? 'Go to the next or previous trade, or a date' : 'Go to the next session open, trade close, news event or a date'}" ${live ? '' : 'disabled'}>Go to</button>` : `<button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>`}
       </div>
       <div class="rb-r">${this.session && !this.review ? `<button class="rb-btn rb-txt" data-a="finish" title="Finish the session and see your results" ${live ? '' : 'disabled'} style="font-weight:600">Finish</button>` : ''}<button class="rb-btn${this.panelState !== 'hidden' ? ' on' : ''}" data-a="panel" title="${this.panelState === 'hidden' ? 'Show' : 'Hide'} the Replay Trading panel">${IC.panel}</button><button class="rb-btn" data-a="exit" title="${this.session ? 'Back to the session page' : 'Exit Bar Replay'}">${IC.close}</button></div>`;
+    this.bar.innerHTML = this.session ? `<div class="rb-float"><span class="rb-grip" title="Drag to move">⠿</span>${html}</div>` : html;
+    this._placeBar?.();
   }
   clockText() {
     if (this.picking && !this.started) return 'Click a bar to start';
@@ -1108,6 +1163,7 @@ export class Replay {
   renderPanelSoon() { if (this._panelT) return; this._panelT = setTimeout(() => { this._panelT = 0; this.renderPanel(); }, 200); }
   renderPanel(full = false) {
     const el = this.panel; if (!el) return;
+    this.ticketUI?.refresh();
     if (this.review) return this._renderReviewPanel();
     const s = this.session ? this.account.summary(this._prices()) : this.book.summary(this.price), col = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
     const nFills = this.session ? [...this.account.books.values()].reduce((n, b) => n + b.fills.length, 0) : this.book.fills.length;
