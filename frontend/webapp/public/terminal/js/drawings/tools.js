@@ -6,7 +6,7 @@ import { fmtPrice, fmtDateTime, hexA } from '../core/util.js';
 
 export const FIB_LEVELS = [
   { v: 0, c: '#9aa3b5' }, { v: 0.236, c: '#f0485b' }, { v: 0.382, c: '#f59e0b' }, { v: 0.5, c: '#22c55e' },
-  { v: 0.618, c: '#14b8a6' }, { v: 0.786, c: '#3b82f6' }, { v: 1, c: '#9aa3b5' }, { v: 1.618, c: '#7c5cff' },
+  { v: 0.618, c: '#14b8a6' }, { v: 0.786, c: '#ff9800' }, { v: 1, c: '#9aa3b5' }, { v: 1.618, c: '#7c5cff' },
   { v: 2.618, c: '#ec4899' }, { v: 3.618, c: '#f0485b' }, { v: 4.236, c: '#a855f7' }];
 const GANN_ANGLES = [[1, 8], [1, 4], [1, 3], [1, 2], [1, 1], [2, 1], [3, 1], [4, 1], [8, 1]];
 
@@ -290,7 +290,7 @@ export const TOOLS = {
     const [x, y] = P[0];
     return [L([x, y], [x, y - 40], { width: 1 }), { k: 'ellipse', cx: x, cy: y, rx: 3, ry: 3, fill: true }, T(x, y - 40, d.style.text || 'Signpost', { size: d.style.fontSize || 12, bg: d.style.color, color: '#fff', align: 'center', baseline: 'bottom', hitBox: true })];
   } },
-  flag: { name: 'Flag mark', group: 'Annotation', n: 1, defColor: '#2962ff', geom: (P, d) => {
+  flag: { name: 'Flag mark', group: 'Annotation', n: 1, defColor: '#ff9800', geom: (P, d) => {
     const [x, y] = P[0];
     return [L([x, y], [x, y - 24], { width: 1.5 }), { k: 'poly', pts: [[x, y - 24], [x + 14, y - 24], [x + 10, y - 19], [x + 14, y - 14], [x, y - 14]], closed: true, fill: d.style.color, solid: true }];
   } },
@@ -341,7 +341,7 @@ function measure(P, ch, price, time) {
   // live readout (also while creating): price change + %, bars + duration, volume over the span
   const pane = ch.mainPane, p0 = prOf(ch, P[0][1]), p1 = prOf(ch, P[1][1]);
   const i0 = Math.round(ch.indexAtX(P[0][0])), i1 = Math.round(ch.indexAtX(P[1][0])), t0 = ch.indexToTime(i0), t1 = ch.indexToTime(i1);
-  const up = price ? p1 >= p0 : i1 >= i0, col = up ? '#2962ff' : '#f23645';
+  const up = price ? p1 >= p0 : i1 >= i0, col = up ? '#ff9800' : '#f23645';
   const x0 = Math.min(P[0][0], P[1][0]), x1 = Math.max(P[0][0], P[1][0]), y0 = Math.min(P[0][1], P[1][1]), y1 = Math.max(P[0][1], P[1][1]);
   const out = [{ k: 'rect', x: x0, y: y0, w: x1 - x0, h: Math.max(1, y1 - y0), fill: hexA(col, 0.15), noStroke: true }];
   if (price) out.push(L([(x0 + x1) / 2, P[0][1]], [(x0 + x1) / 2, P[1][1]], { color: col, arrow: true, width: 1 }));

@@ -95,7 +95,7 @@ test('the indicator draws Tokyo, London and New York by default, each in its col
   const b = bars15('2026-01-15T00:00:00', '2026-01-16T00:00:00');
   const r = computeIndicator('sessions', b, {}, { tfSec: 900 });
   expect([...new Set(r.boxes.map((x) => x.name))]).toEqual(['Tokyo', 'London', 'New York']);
-  expect(r.boxes.find((x) => x.name === 'London').color).toBe('#3b82f6');
+  expect(r.boxes.find((x) => x.name === 'London').color).toBe('#ff9800');
   expect(r.hours.map((x) => x.name)).toEqual(['Tokyo', 'London', 'New York']);
   expect(r.hours.find((x) => x.name === 'London').text).toMatch(/^\d{2}:\d{2}–\d{2}:\d{2}$/);
   const custom = computeIndicator('sessions', b, { tokyo: false, newyork: false, india: true, londonColor: '#ff0000', londonTime: '09:00-10:00' }, { tfSec: 900 });

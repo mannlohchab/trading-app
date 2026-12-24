@@ -23,10 +23,10 @@ import { SESSION_PRESETS, sessionWindow, tradingSessions } from './sessions.js';
 // ---------------------------------------------------------------- palette
 
 const C = {
-  up: '#1fa187', down: '#e5484d', blue: '#3b6cf6', orange: '#f08a24', purple: '#8257e6',
+  up: '#1fa187', down: '#e5484d', main: '#ff9800', orange: '#f08a24', purple: '#8257e6',
   teal: '#14a3b8', gray: '#8a8f98', yellow: '#d9a400', pink: '#d6409f', green: '#3fa34d',
   upLight: '#9fdcca', downLight: '#f5b3b5',
-  fillBlue: 'rgba(59,108,246,0.08)', fillUp: 'rgba(31,161,135,0.12)', fillDown: 'rgba(229,72,77,0.12)',
+  fillMain: 'rgba(255,152,0,0.08)', fillUp: 'rgba(31,161,135,0.12)', fillDown: 'rgba(229,72,77,0.12)',
   fillGray: 'rgba(138,143,152,0.10)', level: 'rgba(138,143,152,0.6)',
 };
 
@@ -51,7 +51,7 @@ function maDef(id, name, fn, extraNote) {
   return {
     id, name, group: 'Moving averages', overlay: true,
     inputs: [lenIn(id === 'hma' ? 9 : 20), srcIn()],
-    plots: [line('ma', id.toUpperCase(), C.blue)],
+    plots: [line('ma', id.toUpperCase(), C.main)],
     ...(extraNote ? { notes: extraNote } : {}),
     calc(bars, p) {
       const s = source(bars, p.source);
@@ -247,7 +247,7 @@ export const INDICATORS = {
   stoch: {
     id: 'stoch', name: 'Stochastic', group: 'Momentum', overlay: false,
     inputs: [intIn('kLength', '%K length', 14), intIn('kSmooth', '%K smoothing', 1), intIn('dSmooth', '%D smoothing', 3)],
-    plots: [line('k', '%K', C.blue), line('d', '%D', C.orange)],
+    plots: [line('k', '%K', C.main), line('d', '%D', C.purple)],
     levels: [{ value: 80, color: C.level, dash: [4, 4] }, { value: 20, color: C.level, dash: [4, 4] }],
     range: [0, 100],
     notes: 'A window with highest high == lowest low gives NaN (undefined).',
@@ -280,14 +280,14 @@ export const INDICATORS = {
   roc: {
     id: 'roc', name: 'Rate of Change', group: 'Momentum', overlay: false,
     inputs: [lenIn(9), srcIn()],
-    plots: [line('roc', 'ROC %', C.blue)],
+    plots: [line('roc', 'ROC %', C.main)],
     levels: [{ value: 0, color: C.level, dash: [2, 4] }],
     calc: (bars, p) => ({ plots: { roc: roc(source(bars, p.source), p.length) } }),
   },
   mom: {
     id: 'mom', name: 'Momentum', group: 'Momentum', overlay: false,
     inputs: [lenIn(10), srcIn()],
-    plots: [line('mom', 'Momentum', C.blue)],
+    plots: [line('mom', 'Momentum', C.main)],
     levels: [{ value: 0, color: C.level, dash: [2, 4] }],
     calc: (bars, p) => ({ plots: { mom: change(source(bars, p.source), p.length) } }),
   },
@@ -380,7 +380,7 @@ export const INDICATORS = {
   psar: {
     id: 'psar', name: 'Parabolic SAR', group: 'Trend', overlay: true,
     inputs: [floatIn('start', 'Start', 0.02, 0.001, 1, 0.01), floatIn('increment', 'Increment', 0.02, 0.001, 1, 0.01), floatIn('maximum', 'Maximum', 0.2, 0.01, 1, 0.01)],
-    plots: [{ key: 'sar', title: 'SAR', type: 'dots', color: C.blue, lineWidth: 2 }],
+    plots: [{ key: 'sar', title: 'SAR', type: 'dots', color: C.main, lineWidth: 2 }],
     notes: "Wilder's SAR. Initial direction from close[1] vs close[0]. On a reversal bar the plotted SAR is the prior extreme point.",
     calc(bars, p) {
       const n = n_(bars), { high: H, low: L, close: Cl } = bars, sar = nanArray(n);
@@ -412,7 +412,7 @@ export const INDICATORS = {
     id: 'ichimoku', name: 'Ichimoku Cloud', group: 'Trend', overlay: true,
     inputs: [intIn('conversion', 'Conversion (Tenkan)', 9), intIn('base', 'Base (Kijun)', 26), intIn('spanB', 'Leading span B', 52), intIn('displacement', 'Displacement', 26, 1, 500)],
     plots: [
-      line('conversion', 'Conversion line', C.blue, { lineWidth: 1 }),
+      line('conversion', 'Conversion line', C.main, { lineWidth: 1 }),
       line('base', 'Base line', C.down, { lineWidth: 1 }),
       line('lagging', 'Lagging span', C.green, { lineWidth: 1, offset: -26 }),
       line('spanA', 'Leading span A', C.up, { lineWidth: 1, offset: 26 }),
@@ -445,8 +445,8 @@ export const INDICATORS = {
   bb: {
     id: 'bb', name: 'Bollinger Bands', group: 'Volatility', overlay: true,
     inputs: [lenIn(20), srcIn(), floatIn('mult', 'StdDev multiplier', 2, 0.01, 50, 0.1)],
-    plots: [line('basis', 'Basis', C.orange, { lineWidth: 1 }), line('upper', 'Upper', C.blue, { lineWidth: 1 }), line('lower', 'Lower', C.blue, { lineWidth: 1 })],
-    fills: [{ from: 'upper', to: 'lower', color: C.fillBlue }],
+    plots: [line('basis', 'Basis', C.purple, { lineWidth: 1 }), line('upper', 'Upper', C.main, { lineWidth: 1 }), line('lower', 'Lower', C.main, { lineWidth: 1 })],
+    fills: [{ from: 'upper', to: 'lower', color: C.fillMain }],
     notes: 'Population standard deviation (divide by N).',
     calc(bars, p) {
       const s = source(bars, p.source), b = sma(s, p.length), d = stdev(s, p.length), n = s.length;
@@ -456,8 +456,8 @@ export const INDICATORS = {
   kc: {
     id: 'kc', name: 'Keltner Channels', group: 'Volatility', overlay: true,
     inputs: [lenIn(20), floatIn('mult', 'Multiplier', 2, 0.01, 50, 0.1), srcIn(), boolIn('useEma', 'Use EMA', true), selIn('bandStyle', 'Bands style', ['Average True Range', 'True Range', 'Range'], 'Average True Range'), intIn('atrLength', 'ATR length', 10)],
-    plots: [line('basis', 'Basis', C.blue, { lineWidth: 1 }), line('upper', 'Upper', C.blue, { lineWidth: 1 }), line('lower', 'Lower', C.blue, { lineWidth: 1 })],
-    fills: [{ from: 'upper', to: 'lower', color: C.fillBlue }],
+    plots: [line('basis', 'Basis', C.main, { lineWidth: 1 }), line('upper', 'Upper', C.main, { lineWidth: 1 }), line('lower', 'Lower', C.main, { lineWidth: 1 })],
+    fills: [{ from: 'upper', to: 'lower', color: C.fillMain }],
     calc(bars, p) {
       const s = source(bars, p.source), n = s.length;
       const basis = p.useEma ? ema(s, p.length) : sma(s, p.length);
@@ -471,8 +471,8 @@ export const INDICATORS = {
   dc: {
     id: 'dc', name: 'Donchian Channels', group: 'Volatility', overlay: true,
     inputs: [lenIn(20)],
-    plots: [line('upper', 'Upper', C.blue, { lineWidth: 1 }), line('basis', 'Basis', C.orange, { lineWidth: 1 }), line('lower', 'Lower', C.blue, { lineWidth: 1 })],
-    fills: [{ from: 'upper', to: 'lower', color: C.fillBlue }],
+    plots: [line('upper', 'Upper', C.main, { lineWidth: 1 }), line('basis', 'Basis', C.purple, { lineWidth: 1 }), line('lower', 'Lower', C.main, { lineWidth: 1 })],
+    fills: [{ from: 'upper', to: 'lower', color: C.fillMain }],
     calc(bars, p) {
       const u = highest(bars.high, p.length), l = lowest(bars.low, p.length);
       return { plots: { upper: u, lower: l, basis: mapArr(u.length, (i) => (u[i] + l[i]) / 2) } };
@@ -481,7 +481,7 @@ export const INDICATORS = {
   stdev: {
     id: 'stdev', name: 'Standard Deviation', group: 'Volatility', overlay: false,
     inputs: [lenIn(20), srcIn()],
-    plots: [line('stdev', 'StdDev', C.blue)],
+    plots: [line('stdev', 'StdDev', C.main)],
     notes: 'Population standard deviation (divide by N).',
     calc: (bars, p) => ({ plots: { stdev: stdev(source(bars, p.source), p.length) } }),
   },
@@ -490,7 +490,7 @@ export const INDICATORS = {
   vol: {
     id: 'vol', name: 'Volume', group: 'Volume', overlay: false,
     inputs: [intIn('maLength', 'MA length (0 = off)', 20, 0, 1000)],
-    plots: [{ key: 'volume', title: 'Volume', type: 'columns', color: C.up }, line('ma', 'Volume MA', C.blue, { lineWidth: 1 })],
+    plots: [{ key: 'volume', title: 'Volume', type: 'columns', color: C.up }, line('ma', 'Volume MA', C.main, { lineWidth: 1 })],
     calc(bars, p) {
       const n = n_(bars), v = Float64Array.from(bars.volume);
       const colors = new Array(n);
@@ -501,7 +501,7 @@ export const INDICATORS = {
   obv: {
     id: 'obv', name: 'On Balance Volume', group: 'Volume', overlay: false,
     inputs: [],
-    plots: [line('obv', 'OBV', C.blue)],
+    plots: [line('obv', 'OBV', C.main)],
     notes: 'Starts at 0 on the first bar of the loaded data, so the absolute level depends on the history loaded; only its shape matters.',
     calc(bars) {
       const n = n_(bars), o = new Float64Array(n), { close: c, volume: v } = bars;
@@ -537,9 +537,9 @@ export const INDICATORS = {
     id: 'vwap', name: 'VWAP', group: 'Volume', overlay: true,
     inputs: [selIn('anchor', 'Anchor (IST)', ['Session', 'Week', 'Month'], 'Session'), srcIn('hlc3'), boolIn('bands', 'Std dev bands', true), floatIn('mult1', 'Band 1 multiplier', 1, 0, 10, 0.5), floatIn('mult2', 'Band 2 multiplier', 2, 0, 10, 0.5)],
     plots: [
-      line('vwap', 'VWAP', C.blue, { lineWidth: 2 }),
+      line('vwap', 'VWAP', C.main, { lineWidth: 2 }),
       line('upper1', 'Upper 1', C.up, { lineWidth: 1 }), line('lower1', 'Lower 1', C.up, { lineWidth: 1 }),
-      line('upper2', 'Upper 2', C.orange, { lineWidth: 1 }), line('lower2', 'Lower 2', C.orange, { lineWidth: 1 }),
+      line('upper2', 'Upper 2', C.purple, { lineWidth: 1 }), line('lower2', 'Lower 2', C.purple, { lineWidth: 1 }),
     ],
     fills: [{ from: 'upper1', to: 'lower1', color: C.fillUp }],
     notes: 'Resets at each IST day (Session), Monday (Week) or 1st of month (Month). Bands = volume-weighted std dev sqrt(sum(v*p^2)/sum(v) - vwap^2). NaN while cumulative volume is 0 (e.g. index symbols without volume).',
@@ -594,7 +594,7 @@ export const INDICATORS = {
   updownvol: {
     id: 'updownvol', name: 'Up/Down Volume (candle approximation)', group: 'Volume', overlay: false,
     inputs: [selIn('reset', 'Cumulative reset (IST)', ['Session', 'Week', 'Month', 'Never'], 'Session')],
-    plots: [{ key: 'delta', title: 'Signed volume', type: 'columns', color: C.up }, line('cum', 'Cumulative', C.blue)],
+    plots: [{ key: 'delta', title: 'Signed volume', type: 'columns', color: C.up }, line('cum', 'Cumulative', C.main)],
     notes: 'NOT true bid/ask order-flow delta. Each bar\'s whole volume is counted as buying when close > open and as selling when close < open (0 when equal). Real delta needs tick-level trade-side data, which OHLCV bars do not contain.',
     calc(bars, p) {
       const n = n_(bars), delta = new Float64Array(n), cum = new Float64Array(n), colors = new Array(n);
@@ -617,7 +617,7 @@ export const INDICATORS = {
   macd: {
     id: 'macd', name: 'MACD', group: 'Other', overlay: false,
     inputs: [intIn('fast', 'Fast length', 12), intIn('slow', 'Slow length', 26), intIn('signal', 'Signal length', 9), srcIn(), selIn('oscMa', 'Oscillator MA', ['EMA', 'SMA'], 'EMA'), selIn('sigMa', 'Signal MA', ['EMA', 'SMA'], 'EMA')],
-    plots: [{ key: 'hist', title: 'Histogram', type: 'histogram', color: C.up }, line('macd', 'MACD', C.blue), line('signal', 'Signal', C.orange)],
+    plots: [{ key: 'hist', title: 'Histogram', type: 'histogram', color: C.up }, line('macd', 'MACD', C.main), line('signal', 'Signal', C.purple)],
     levels: [{ value: 0, color: C.level, dash: [2, 4] }],
     notes: 'Histogram colour: above zero strong green when rising, light green when falling; below zero strong red when falling, light red when rising.',
     calc(bars, p) {
@@ -677,7 +677,7 @@ export const INDICATORS = {
   linreg: {
     id: 'linreg', name: 'Linear Regression (curve + channel)', group: 'Other', overlay: true,
     inputs: [lenIn(100), srcIn(), floatIn('dev', 'Channel deviation', 2, 0, 10, 0.1), boolIn('channel', 'Show channel', true)],
-    plots: [line('curve', 'LinReg curve', C.blue), line('chMid', 'Channel mid', C.orange, { lineWidth: 1 }), line('chUp', 'Channel upper', C.orange, { lineWidth: 1 }), line('chLo', 'Channel lower', C.orange, { lineWidth: 1 })],
+    plots: [line('curve', 'LinReg curve', C.main), line('chMid', 'Channel mid', C.purple, { lineWidth: 1 }), line('chUp', 'Channel upper', C.purple, { lineWidth: 1 }), line('chLo', 'Channel lower', C.purple, { lineWidth: 1 })],
     fills: [{ from: 'chUp', to: 'chLo', color: C.fillGray }],
     repaintKeys: ['chMid', 'chUp', 'chLo'],
     repaint: 'The channel is one straight line fitted to the LAST `length` bars and is refitted every new bar (it repaints by design). The curve (end-point of a rolling fit) does not repaint. Channel width = dev x std dev of residuals.',
@@ -703,7 +703,7 @@ export const INDICATORS = {
   correl: {
     id: 'correl', name: 'Correlation Coefficient', group: 'Other', overlay: false,
     inputs: [lenIn(20)],
-    plots: [line('corr', 'Correlation', C.blue)],
+    plots: [line('corr', 'Correlation', C.main)],
     levels: [{ value: 0, color: C.level, dash: [2, 4] }],
     range: [-1, 1],
     notes: 'Pearson correlation of this symbol\'s close with ctx.compare (2nd symbol close aligned to bar times).',

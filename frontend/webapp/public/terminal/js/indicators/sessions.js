@@ -10,8 +10,8 @@
 export const SESSION_PRESETS = [
   { key: 'sydney', name: 'Sydney', tz: 'Australia/Sydney', zone: 'Sydney time', time: '07:00-16:00', color: '#8b5cf6', on: false },
   { key: 'tokyo', name: 'Tokyo', tz: 'Asia/Tokyo', zone: 'Tokyo time', time: '09:00-18:00', color: '#ec4899', on: true },
-  { key: 'london', name: 'London', tz: 'Europe/London', zone: 'London time', time: '08:00-17:00', color: '#3b82f6', on: true },
-  { key: 'newyork', name: 'New York', tz: 'America/New_York', zone: 'New York time', time: '08:00-17:00', color: '#f59e0b', on: true },
+  { key: 'london', name: 'London', tz: 'Europe/London', zone: 'London time', time: '08:00-17:00', color: '#ff9800', on: true },
+  { key: 'newyork', name: 'New York', tz: 'America/New_York', zone: 'New York time', time: '08:00-17:00', color: '#14b8a6', on: true },
   { key: 'india', name: 'India', tz: 'Asia/Kolkata', zone: 'IST', time: '09:15-15:30', color: '#10b981', on: false },
 ];
 

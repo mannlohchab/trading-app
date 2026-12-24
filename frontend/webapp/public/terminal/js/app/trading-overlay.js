@@ -6,6 +6,7 @@ import { pnl, projected, fmtMoney as fmtMoneyINR, fmtQty, typeLabel, orderPrice,
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
 const C = { buy: '#2962ff', sell: '#f23645', tp: '#089981', sl: '#f23645', up: '#089981', down: '#f23645' };
+const REPLAY_BUY = '#ff9800';       // buy lines and markers during Bar Replay
 const H = 20;                      // label height
 
 function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
@@ -27,6 +28,7 @@ export class TradingOverlay {
     this.data = d; this.actions = actions || this.actions; this.chart.invalidate();
   }
   get on() { const ch = this.chart; if (this.mode === 'replay') return ch.replayCut != null && ch.n > 0; return ch.replayCut == null && !!this.cell.ins && this.data.key === this.cell.ins.key && ch.n > 0; }
+  get buyColor() { return this.mode === 'replay' ? REPLAY_BUY : C.buy; }
   get tick() { return this.cell.ins?.tick || 0.05; }
   get dec() { return this.chart.priceDec ?? decimalsFor(this.tick); }
   ltp() { const ch = this.chart, r = ch.raw; if (this.mode === 'replay') { const b = ch.bars; return b.close.length ? b.close[b.close.length - 1] : null; } return ch.live?.ltp ?? (r.close.length ? r.close[r.close.length - 1] : null); }
@@ -38,14 +40,14 @@ export class TradingOverlay {
     const live = o => d && d.line && d.line.id === o ? d.price : null;
     const kids = orders.filter(o => o.parent_id && pos && pos.qty);
     if (S.tradePositions !== false && pos && pos.qty) {
-      out.push({ id: 'pos', kind: 'pos', price: pos.avg, color: pos.qty > 0 ? C.buy : C.sell, solid: true, qty: pos.qty,
+      out.push({ id: 'pos', kind: 'pos', price: pos.avg, color: pos.qty > 0 ? this.buyColor : C.sell, solid: true, qty: pos.qty,
         canTP: !kids.some(o => o.otype === 'LIMIT'), canSL: !kids.some(o => o.otype !== 'LIMIT') });
     }
     if (S.tradeOrders !== false) for (const o of orders) {
       const isKid = !!o.parent_id, p = live(o) ?? orderPrice(o);
       if (isKid && !(pos && pos.qty)) continue;
       out.push({ id: o, kind: isKid ? (o.otype === 'LIMIT' ? 'tp' : 'sl') : 'order', o, price: p, qty: o.qty, drag: !this.data.fixed,
-        color: isKid ? (o.otype === 'LIMIT' ? C.tp : C.sl) : (o.side === 'BUY' ? C.buy : C.sell), canTP: !isKid && !o.tp, canSL: !isKid && !o.sl });
+        color: isKid ? (o.otype === 'LIMIT' ? C.tp : C.sl) : (o.side === 'BUY' ? this.buyColor : C.sell), canTP: !isKid && !o.tp, canSL: !isKid && !o.sl });
       if (!isKid) for (const f of ['tp', 'sl']) if (o[f]) {
         const ghost = { id: o.id + ':' + f, kind: 'p' + f, o, field: f, qty: o.qty, drag: true, color: f === 'tp' ? C.tp : C.sl };
         ghost.price = d && d.line && d.line.id === ghost.id ? d.price : o[f];
@@ -124,7 +126,7 @@ export class TradingOverlay {
     for (const f of this.data.fills || []) {
       const i = Math.min(n - 1, Math.floor(ch.timeToIndex(f.ts) + 1e-6));
       if (i < from - 1 || i > to + 1 || i < 0) continue;
-      const x = Math.round(ch.xOf(i)), y = ch.yOf(p, f.price), buy = f.side === 'BUY', col = buy ? C.buy : C.sell, s = buy ? 1 : -1;
+      const x = Math.round(ch.xOf(i)), y = ch.yOf(p, f.price), buy = f.side === 'BUY', col = buy ? this.buyColor : C.sell, s = buy ? 1 : -1;
       c.fillStyle = col; c.beginPath();
       c.moveTo(x, y + s * 1); c.lineTo(x - 5, y + s * 8); c.lineTo(x - 1.5, y + s * 8); c.lineTo(x - 1.5, y + s * 14); c.lineTo(x + 1.5, y + s * 14); c.lineTo(x + 1.5, y + s * 8); c.lineTo(x + 5, y + s * 8); c.closePath(); c.fill();
       c.textAlign = 'center'; c.font = '10px ' + FONT; c.fillText(`${buy ? 'Buy' : 'Sell'} ${fmtQty(f.qty)}`, x, y + s * 22);

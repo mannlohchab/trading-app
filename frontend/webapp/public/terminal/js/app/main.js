@@ -12,7 +12,7 @@ import * as util from '../core/util.js';
 import { Emitter, esc, debounce, fmtPrice, setTimezone } from '../core/util.js';
 import { CHART_TYPES } from '../core/series.js';
 import { tfSeconds, toArrays, tfLabel } from './feed.js';
-const toHexColor = c => { if (!c) return '#2962ff'; if (c.startsWith('#')) return c.slice(0, 7); const m = c.match(/[\d.]+/g); return m ? '#' + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join('') : '#2962ff'; };
+const toHexColor = c => { if (!c) return '#ff9800'; if (c.startsWith('#')) return c.slice(0, 7); const m = c.match(/[\d.]+/g); return m ? '#' + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join('') : '#2962ff'; };
 const tfShort = tf => { const n = parseInt(tf), u = tf.slice(-1); return u === 'm' ? n + 'm' : u === 'H' ? n + 'h' : u === 's' ? n + 's' : n === 1 ? u : n + u; };
 import { PANELS } from './panels/index.js';
 import { leg as chargeLeg } from './charges.js';
@@ -611,7 +611,7 @@ class App extends Emitter {
       { sep: 1 },
       ...(price ? [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', key: '⌥ A', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: price }) },
         ...this.tradeMenuItems(cell, h.price),
-        { label: `Draw horizontal line at ${P}`, icon: 'Lines', key: '⌥ H', action: () => { this.history(cell); dm.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: h.t, p: price }], style: { color: '#2962ff', width: 1, dash: 'solid' }, locked: false, hidden: false }); dm.emit('commit'); } }, { sep: 1 }] : []),
+        { label: `Draw horizontal line at ${P}`, icon: 'Lines', key: '⌥ H', action: () => { this.history(cell); dm.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: h.t, p: price }], style: { color: '#ff9800', width: 1, dash: 'solid' }, locked: false, hidden: false }); dm.emit('commit'); } }, { sep: 1 }] : []),
       { label: 'Object tree', icon: 'objects', action: () => this.openRight('objects') },
       { label: 'Chart template', icon: 'palette', action: () => this.templatesMenu(e) },
       { sep: 1 },
@@ -629,7 +629,7 @@ class App extends Emitter {
     const dec = cell.chart.priceDec, px = +price.toFixed(dec), P = fmtPrice(px, dec), sym = cell.ins?.display || '';
     menu(e, [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: px }) },
       ...this.tradeMenuItems(cell, price),
-      { label: `Draw horizontal line at ${P}`, icon: 'Lines', action: () => { this.history(cell); cell.drawings.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: cell.chart.indexToTime(cell.chart.n - 1), p: px }], style: { color: '#2962ff', width: 1, dash: 'solid' }, locked: false, hidden: false }); cell.drawings.emit('commit'); } }]);
+      { label: `Draw horizontal line at ${P}`, icon: 'Lines', action: () => { this.history(cell); cell.drawings.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: cell.chart.indexToTime(cell.chart.n - 1), p: px }], style: { color: '#ff9800', width: 1, dash: 'solid' }, locked: false, hidden: false }); cell.drawings.emit('commit'); } }]);
   }
   // ---------------------------------------------------------------- paper trading: one-click, price menus, chart objects
   initTrading() {

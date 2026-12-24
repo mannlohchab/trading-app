@@ -7,7 +7,7 @@ import { TOOLS } from './tools.js';
 import { DrawingAnimator } from './ai-cursors.js';
 import { visibleOnTf, Emitter, uid, hexA, fmtPrice, fmtDate, fmtTime, clamp } from '../core/util.js';
 
-export const DEFAULT_STYLE = { color: '#2962ff', width: 2, dash: 'solid', fill: '#2962ff', fillOpacity: 0.12, extendL: false, extendR: false, fontSize: 14, text: '' };
+export const DEFAULT_STYLE = { color: '#ff9800', width: 2, dash: 'solid', fill: '#ff9800', fillOpacity: 0.12, extendL: false, extendR: false, fontSize: 14, text: '' };
 const DASH = { solid: [], dashed: [6, 4], dotted: [1.5, 3] };
 const FONT = '-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, sans-serif';
 const CURSOR_TOOLS = new Set(['cursor', 'cross', 'dot']);

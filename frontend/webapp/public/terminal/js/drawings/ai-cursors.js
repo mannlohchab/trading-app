@@ -78,7 +78,7 @@ export class DrawingAnimator {
         const tap = TOOLS[x.d.tool].n === 1 && !this._sweeps(x.d);
         const down = t + MOVE + (tap ? 0 : PRESS);
         const up = down + (tap ? TAP : DRAG);
-        this.marks.set(x.id, { cursor, start: t, down, up, tap, label: x.label || TOOLS[x.d.tool].name, color: x.d.style?.color || '#2962ff' });
+        this.marks.set(x.id, { cursor, start: t, down, up, tap, label: x.label || TOOLS[x.d.tool].name, color: x.d.style?.color || '#ff9800' });
         cursor.marks.push(x.id);
         t = up + RELEASE;
       }
