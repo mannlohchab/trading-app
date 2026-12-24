@@ -1,5 +1,6 @@
 // One assistant turn: user message → model ↔ tools loop → structured, persisted reply.
 import { assembleBlocks, type ResponseBlock } from '../domain/blocks';
+import { contextSizes } from '../context/report';
 import { renderHistoryReferences, stripReferenceEcho, toolResultContent } from '../domain/tool-context';
 import { CODE_REMOVED_FALLBACK, createCodeFilter } from '../domain/code-filter';
 import { createToolMarkupFilter, stripToolMarkup } from '../domain/tool-markup';
@@ -113,6 +114,7 @@ const parseArguments = (raw: string): unknown => {
 const sumUsage = (a: ModelUsage, b: ModelUsage): ModelUsage => ({
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
+  ...((a.cachedInputTokens !== undefined || b.cachedInputTokens !== undefined) && { cachedInputTokens: (a.cachedInputTokens ?? 0) + (b.cachedInputTokens ?? 0) }),
   ...((a.costUnits !== undefined || b.costUnits !== undefined) && { costUnits: (a.costUnits ?? 0) + (b.costUnits ?? 0), costUnit: a.costUnit ?? b.costUnit }),
 });
 
@@ -349,18 +351,23 @@ export class AssistantService {
         // Try the chain; a model may be skipped only if it failed before producing any output.
         for (;;) {
           const started = Date.now();
+          let firstOutputMs: number | undefined;
+          const messages = forModel([...base, ...turn, ...finalNote], model);
+          const specs = allowTools ? offered().map(t => t.spec) : undefined;
+          const context = contextSizes(messages, specs);
           try {
             for await (const event of this.provider(model).stream({
               sessionId: conversation.id,
               model: model.providerModel,
-              messages: forModel([...base, ...turn, ...finalNote], model),
-              tools: allowTools ? offered().map(t => t.spec) : undefined,
+              messages,
+              tools: specs,
               maxOutputTokens: model.maxOutputTokens,
               temperature: 0.3,
               ...(model.reasoningEffort && { reasoningEffort: model.reasoningEffort }),
               ...(thinkingOff && { disableThinking: true }),
               signal: input.signal,
             })) {
+              firstOutputMs ??= Date.now() - started;
               if (event.type === 'text') {
                 const safe = show(markup.push(event.delta));
                 if (safe) { round.text += safe; text += safe; yield { type: 'delta', text: safe }; }
@@ -372,7 +379,7 @@ export class AssistantService {
                 if (event.reasoningDetails?.length) round.reasoningDetails = event.reasoningDetails;
               }
             }
-            await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: 'SUCCEEDED', usage: done?.usage ?? { inputTokens: 0, outputTokens: 0 }, toolCalls: round.calls.length, latencyMs: Date.now() - started });
+            await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: 'SUCCEEDED', usage: done?.usage ?? { inputTokens: 0, outputTokens: 0 }, toolCalls: round.calls.length, latencyMs: Date.now() - started, firstOutputMs, context });
             // Hidden thinking used the whole output budget, so nothing came out: redo this step once
             // without thinking rather than end the turn with an empty reply.
             if (done?.finishReason === 'length' && !round.text && !round.calls.length && !markup.removed && !thinkingOff) {
@@ -387,7 +394,7 @@ export class AssistantService {
             break;
           } catch (error) {
             const cancelled = input.signal?.aborted;
-            await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: cancelled ? 'CANCELLED' : 'FAILED', usage: { inputTokens: 0, outputTokens: 0 }, toolCalls: 0, latencyMs: Date.now() - started, errorCode: error instanceof AiProviderError ? error.code : 'UNEXPECTED' })
+            await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: cancelled ? 'CANCELLED' : 'FAILED', usage: { inputTokens: 0, outputTokens: 0 }, toolCalls: 0, latencyMs: Date.now() - started, context, errorCode: error instanceof AiProviderError ? error.code : 'UNEXPECTED' })
               .catch(e => this.deps.log?.('Recording AI usage failed', e));
             const withPictures = !cancelled && picturesOk && model.supportsImages && hasPictures([...base, ...turn]) && !round.text && !round.calls.length;
             // Another model that takes pictures answers before the pictures are given up.

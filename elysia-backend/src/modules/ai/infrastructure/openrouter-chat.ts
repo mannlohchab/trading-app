@@ -107,12 +107,14 @@ export class OpenRouterChatProvider implements ChatModelProvider {
       if (call?.name) yield { type: 'tool_call', call: { id: call.id || `call_${index + 1}`, name: call.name, arguments: call.arguments } satisfies ToolCall };
     }
     const finishReason = finish === 'stop' || finish === 'length' || finish === 'tool_calls' ? finish : calls.some(call => call?.name) ? 'tool_calls' : 'other';
-    const recorded = usage as { prompt_tokens?: unknown; completion_tokens?: unknown };
+    const recorded = usage as { prompt_tokens?: unknown; completion_tokens?: unknown; prompt_tokens_details?: { cached_tokens?: unknown } };
+    const cached = Number(recorded.prompt_tokens_details?.cached_tokens) || 0;
     const modelUsage: ModelUsage = {
       inputTokens: Number(recorded.prompt_tokens) || 0,
       outputTokens: Number(recorded.completion_tokens) || 0,
       costUnits: 0,
       costUnit: 'usd',
+      ...(cached && { cachedInputTokens: cached }),
     };
     yield {
       type: 'done',

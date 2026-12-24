@@ -126,8 +126,9 @@ function toWire(message: ChatMessage | ResearchMessage): Record<string, unknown>
 }
 
 const usageOf = (raw: unknown): ModelUsage => {
-  const u = (raw ?? {}) as { prompt_tokens?: unknown; completion_tokens?: unknown };
-  return { inputTokens: Number(u.prompt_tokens) || 0, outputTokens: Number(u.completion_tokens) || 0 };
+  const u = (raw ?? {}) as { prompt_tokens?: unknown; completion_tokens?: unknown; prompt_tokens_details?: { cached_tokens?: unknown } };
+  const cached = Number(u.prompt_tokens_details?.cached_tokens) || 0;
+  return { inputTokens: Number(u.prompt_tokens) || 0, outputTokens: Number(u.completion_tokens) || 0, ...(cached && { cachedInputTokens: cached }) };
 };
 
 /** Streaming chat for the assistant. Text and reasoning are passed on as they arrive. */

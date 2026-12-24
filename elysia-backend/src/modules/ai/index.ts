@@ -242,6 +242,7 @@ function withUsageEvents(repo: UsageRepository, events?: Logger): UsageRepositor
         provider: event.provider, model: event.model, status: event.status,
         inputTokens: event.usage.inputTokens, outputTokens: event.usage.outputTokens,
         toolCalls: event.toolCalls, latencyMs: event.latencyMs, errorCode: event.errorCode ?? null,
+        cachedInputTokens: event.usage.cachedInputTokens ?? 0, firstOutputMs: event.firstOutputMs ?? null, context: event.context ?? null,
       });
     },
   };

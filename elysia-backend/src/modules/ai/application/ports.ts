@@ -1,4 +1,5 @@
 // Ports for the AI module. Model providers, storage and other modules sit behind these.
+import type { ContextSizes } from '../context/report';
 import type { ResponseBlock } from '../domain/blocks';
 import type { HistoryMessage } from '../domain/conversation';
 import type { AiPersona } from '../domain/prompt';
@@ -23,7 +24,8 @@ export type ChatMessage =
 
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
 
-export type ModelUsage = { inputTokens: number; outputTokens: number; costUnits?: number; costUnit?: string };
+/** `cachedInputTokens`: the part of inputTokens the provider served from its prompt cache. */
+export type ModelUsage = { inputTokens: number; outputTokens: number; cachedInputTokens?: number; costUnits?: number; costUnit?: string };
 
 export type ChatStreamEvent =
   | { type: 'text'; delta: string }
@@ -198,6 +200,10 @@ export type UsageEvent = {
   toolCalls: number;
   latencyMs: number;
   errorCode?: string;
+  /** Time until the model's first output; logged, not stored. */
+  firstOutputMs?: number;
+  /** Size of each part of the request; logged, not stored. */
+  context?: ContextSizes;
 };
 
 export interface UsageRepository {
