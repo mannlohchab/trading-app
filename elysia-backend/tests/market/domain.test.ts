@@ -1,4 +1,3 @@
-import { liveNote } from '../../src/modules/ai/context/layout';
 import { expect, test } from 'bun:test';
 import { decimalPlaces, isValidCandle, normalizeDecimal, parseTopic, topicKey } from '../../src/modules/market/domain/rules';
 import { candle } from '../helpers/fake-market';

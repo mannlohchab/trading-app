@@ -1,4 +1,3 @@
-import { liveNote } from '../../src/modules/ai/context/layout';
 import { describe, expect, test } from 'bun:test';
 import { checkColumns, checkValues, cleanView, decodeImage, migrateValues, TEMPLATES, type Column } from '../../src/modules/journal/domain/journal';
 
