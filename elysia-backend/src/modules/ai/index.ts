@@ -42,8 +42,9 @@ import { DrizzleLessonRepository } from './infrastructure/drizzle-lesson.reposit
 
 export type { ChatModelProvider, ChatRequest, ChatStreamEvent, ModelProfile } from './application/ports';
 export { AiProviderError } from './application/errors';
-export { FREE_VISION_PROFILE, MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS, MIMO_MODELS, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS } from './infrastructure/model-registry';
+export { CEREBRAS_MODELS, FREE_VISION_PROFILE, MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS, MIMO_MODELS, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS } from './infrastructure/model-registry';
 export { MIMO_DEFAULT_BASE_URL, MimoChatProvider, MimoResearchModel, MimoScriptLlm } from './infrastructure/mimo';
+export { CerebrasChatProvider } from './infrastructure/cerebras';
 export { OpenRouterChatProvider } from './infrastructure/openrouter-chat';
 export { WorkersAiProvider } from './infrastructure/workers-ai.provider';
 

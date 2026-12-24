@@ -11,7 +11,7 @@ export const MIMO_DEFAULT_BASE_URL = 'https://token-plan-sgp.xiaomimimo.com/v1';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 /** `stallMs`: how long a chat may send nothing at all (thinking included) before another model takes over. */
-export type MimoOptions = { apiKey: string; baseUrl?: string; fetch?: Fetcher; timeoutMs?: number; stallMs?: number };
+export type MimoOptions = { apiKey: string; baseUrl?: string; fetch?: Fetcher; timeoutMs?: number; stallMs?: number; label?: string; authHint?: string };
 type WireToolCall = { index?: number; id?: string; function?: { name?: string; arguments?: unknown } };
 
 function requestHeaders(baseUrl: string, apiKey: string, sessionId?: string): Record<string, string> {
@@ -35,6 +35,7 @@ function requestHeaders(baseUrl: string, apiKey: string, sessionId?: string): Re
 /** POSTs to /chat/completions and maps failures to AiProviderError (never echoing the key). */
 async function post(options: MimoOptions, body: Record<string, unknown>, signal: AbortSignal | undefined, defaultTimeoutMs: number, what: string, sessionId?: string): Promise<{ response: Response; timeout: AbortSignal }> {
   const timeout = AbortSignal.timeout(options.timeoutMs ?? defaultTimeoutMs);
+  const label = options.label ?? 'MiMo';
   let response: Response;
   try {
     const baseUrl = options.baseUrl ?? MIMO_DEFAULT_BASE_URL;
@@ -46,26 +47,26 @@ async function post(options: MimoOptions, body: Record<string, unknown>, signal:
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', `MiMo took too long to ${what}.`, true);
-    throw new AiProviderError('AI_PROVIDER_ERROR', 'Could not reach MiMo.', true);
+    if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', `${label} took too long to ${what}.`, true);
+    throw new AiProviderError('AI_PROVIDER_ERROR', `Could not reach ${label}.`, true);
   }
-  if (!response.ok) throw await toError(response, what);
+  if (!response.ok) throw await toError(response, what, label, options.authHint ?? ' and that MIMO_BASE_URL is its region');
   return { response, timeout };
 }
 
-async function toError(response: Response, what: string): Promise<AiProviderError> {
+async function toError(response: Response, what: string, label: string, authHint: string): Promise<AiProviderError> {
   const text = await response.text().catch(() => '');
   let message = text.slice(0, 180);
   try {
     const parsed = JSON.parse(text) as { error?: { message?: string } };
     if (parsed.error?.message) message = parsed.error.message.slice(0, 180);
   } catch { /* status code is enough */ }
-  if (response.status === 401 || response.status === 403) return new AiProviderError('AI_AUTH_ERROR', 'MiMo rejected the API key (check the key and that MIMO_BASE_URL is its region).', false);
-  if (response.status === 402) return new AiProviderError('AI_PROVIDER_QUOTA', 'The MiMo plan has no quota left.', false);
-  if (response.status === 429) return new AiProviderError('AI_RATE_LIMITED', 'MiMo is rate-limiting requests right now.', true);
+  if (response.status === 401 || response.status === 403) return new AiProviderError('AI_AUTH_ERROR', `${label} rejected the API key (check the key${authHint}).`, false);
+  if (response.status === 402) return new AiProviderError('AI_PROVIDER_QUOTA', `The ${label} plan has no quota left.`, false);
+  if (response.status === 429) return new AiProviderError('AI_RATE_LIMITED', `${label} is rate-limiting requests right now.`, true);
   // A plan that does not include a model says so with a 400; the next model can still answer.
-  if (response.status === 404 || (response.status === 400 && /unsupported model|model not (found|exist)/i.test(message))) return new AiProviderError('AI_MODEL_UNAVAILABLE', `MiMo could not ${what}: ${message}`, true);
-  return new AiProviderError('AI_PROVIDER_ERROR', `MiMo could not ${what} (${response.status}): ${message}`, response.status >= 500);
+  if (response.status === 404 || (response.status === 400 && /unsupported model|model not (found|exist)/i.test(message))) return new AiProviderError('AI_MODEL_UNAVAILABLE', `${label} could not ${what}: ${message}`, true);
+  return new AiProviderError('AI_PROVIDER_ERROR', `${label} could not ${what} (${response.status}): ${message}`, response.status >= 500);
 }
 
 /** The `const`/`enum` values a property schema allows, or null when it is not an enum shape. */
@@ -135,13 +136,27 @@ const usageOf = (raw: unknown): ModelUsage => {
 
 /** Streaming chat for the assistant. Text and reasoning are passed on as they arrive. */
 export class MimoChatProvider implements ChatModelProvider {
-  readonly name = 'mimo';
+  readonly name: string = 'mimo';
 
-  constructor(private readonly options: MimoOptions) {}
+  constructor(protected readonly options: MimoOptions) {}
+
+  private get label() { return this.options.label ?? 'MiMo'; }
+
+  /** The request fields that differ between OpenAI-compatible services: output budget, thinking, usage. */
+  protected dialect(request: ChatRequest): Record<string, unknown> {
+    return {
+      max_tokens: request.maxOutputTokens,
+      // MiMo accepts reasoning_effort low|medium|high, and thinking.type to switch thinking off.
+      ...(request.disableThinking
+        ? { thinking: { type: 'disabled' } }
+        : request.reasoningEffort && { reasoning_effort: request.reasoningEffort }),
+      stream_options: { include_usage: true },
+    };
+  }
 
   async *stream(request: ChatRequest): AsyncIterable<ChatStreamEvent> {
     const stall = new AbortController();
-    const stalled = () => new AiProviderError('AI_TIMEOUT', 'MiMo did not start replying.', true);
+    const stalled = () => new AiProviderError('AI_TIMEOUT', `${this.label} did not start replying.`, true);
     const timer = setTimeout(() => stall.abort(), this.options.stallMs ?? 25_000);
     try {
       yield* this.chat(request, stall.signal, () => clearTimeout(timer));
@@ -158,17 +173,12 @@ export class MimoChatProvider implements ChatModelProvider {
     const { response, timeout } = await post(this.options, {
       model: request.model,
       messages: request.messages.map(toWire),
-      max_tokens: request.maxOutputTokens,
       ...(request.temperature !== undefined && { temperature: request.temperature }),
-      // MiMo accepts reasoning_effort low|medium|high, and thinking.type to switch thinking off.
-      ...(request.disableThinking
-        ? { thinking: { type: 'disabled' } }
-        : request.reasoningEffort && { reasoning_effort: request.reasoningEffort }),
+      ...this.dialect(request),
       ...wireTools(request.tools),
       stream: true,
-      stream_options: { include_usage: true },
     }, signal, 90_000, 'reply', request.sessionId);
-    if (!response.body) throw new AiProviderError('AI_PROVIDER_ERROR', 'MiMo returned an empty response.', true);
+    if (!response.body) throw new AiProviderError('AI_PROVIDER_ERROR', `${this.label} returned an empty response.`, true);
 
     const calls: { id: string; name: string; arguments: string }[] = [];
     let reasoning = '';
@@ -180,12 +190,14 @@ export class MimoChatProvider implements ChatModelProvider {
         if (data === '[DONE]') break;
         let chunk: any;
         try { chunk = JSON.parse(data); } catch { continue; }
-        if (chunk.error) throw new AiProviderError('AI_PROVIDER_ERROR', String(chunk.error.message ?? 'MiMo failed while replying.').slice(0, 180), true);
+        if (chunk.error) throw new AiProviderError('AI_PROVIDER_ERROR', String(chunk.error.message ?? `${this.label} failed while replying.`).slice(0, 180), true);
         if (chunk.usage) usage = chunk.usage;
         const choice = chunk.choices?.[0];
         if (choice?.finish_reason) finish = choice.finish_reason;
         const delta = choice?.delta;
-        if (typeof delta?.reasoning_content === 'string') reasoning += delta.reasoning_content;
+        // MiMo calls it reasoning_content, Cerebras reasoning.
+        const thought = delta?.reasoning_content ?? delta?.reasoning;
+        if (typeof thought === 'string') reasoning += thought;
         if (typeof delta?.content === 'string' && delta.content) yield { type: 'text', delta: delta.content };
         for (const call of (delta?.tool_calls ?? []) as WireToolCall[]) {
           const slot = (calls[call.index ?? calls.length] ??= { id: '', name: '', arguments: '' });
@@ -196,8 +208,8 @@ export class MimoChatProvider implements ChatModelProvider {
       }
     } catch (error) {
       if (error instanceof AiProviderError || signal.aborted) throw error;
-      if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', 'MiMo took too long to reply.', true);
-      throw new AiProviderError('AI_PROVIDER_ERROR', 'The connection to MiMo was interrupted.', true);
+      if (timeout.aborted) throw new AiProviderError('AI_TIMEOUT', `${this.label} took too long to reply.`, true);
+      throw new AiProviderError('AI_PROVIDER_ERROR', `The connection to ${this.label} was interrupted.`, true);
     }
     for (const [index, call] of calls.entries()) {
       if (call?.name) yield { type: 'tool_call', call: { id: call.id || `call_${index + 1}`, name: call.name, arguments: call.arguments } satisfies ToolCall };

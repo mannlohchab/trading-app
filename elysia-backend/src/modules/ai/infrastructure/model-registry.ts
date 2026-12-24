@@ -14,6 +14,15 @@ export const MIMO_MODELS: ModelProfile[] = [
 export const MIMO_DEFAULT_MODEL = 'mimo-ultraspeed';
 export const MIMO_FALLBACK_MODELS = ['mimo-pro', 'mimo-flash'];
 
+/**
+ * Cerebras, offered when CEREBRAS_API_KEY is set. Very fast, but with tight per-minute token limits,
+ * so it backs MiMo up unless AI_DEFAULT_MODEL names one of these.
+ */
+export const CEREBRAS_MODELS: ModelProfile[] = [
+  { id: 'cerebras-qwen', provider: 'cerebras', providerModel: 'qwen-3.8-27b', label: 'Qwen 3.8 27B (Cerebras)', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
+  { id: 'cerebras-gpt-oss', provider: 'cerebras', providerModel: 'gpt-oss-120b', label: 'GPT-OSS 120B (Cerebras)', supportsTools: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
+];
+
 /** Default chat model. OpenRouter's free Nemotron endpoint; the provider refuses any other id. */
 export const NEMOTRON_FREE_MODEL: ModelProfile = {
   id: 'nemotron-free',

@@ -1,5 +1,5 @@
 import { assertFreeNemotronModel, FREE_NEMOTRON_MODEL } from './modules/ai/domain/free-nemotron';
-import { MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS, MIMO_MODELS } from './modules/ai/infrastructure/model-registry';
+import { CEREBRAS_MODELS, MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS, MIMO_MODELS } from './modules/ai/infrastructure/model-registry';
 import { clientIdFromToken, tokenExpiry } from './modules/market/infrastructure/dhan/dhan-http';
 
 const env = process.env;
@@ -32,6 +32,11 @@ const mimoConfig = (() => {
     chatModel: env.MIMO_CHAT_MODEL?.trim() || undefined,
   };
 })();
+
+const cerebrasApiKey = env.CEREBRAS_API_KEY?.trim();
+/** The Cerebras profile AI_DEFAULT_MODEL asks to answer first, if its key is set. */
+const cerebrasFirst = cerebrasApiKey ? CEREBRAS_MODELS.find(m => m.id === env.AI_DEFAULT_MODEL?.trim())?.id : undefined;
+const cerebrasIds = cerebrasApiKey ? CEREBRAS_MODELS.map(m => m.id) : [];
 
 /** Dhan Data APIs for forex. DHAN_MARKET_KEY is accepted as an older name for the access token. */
 const dhanConfig = (() => {
@@ -125,7 +130,8 @@ export const config = {
      * exists, even if MiMo is configured too (MiMo then only backs it up and still runs research and Morning Decode).
      */
     nemotronFirst: Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free',
-    defaultModel: Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
+    cerebras: cerebrasApiKey ? { apiKey: cerebrasApiKey, baseUrl: env.CEREBRAS_BASE_URL?.trim() || undefined } : undefined,
+    defaultModel: cerebrasFirst ? cerebrasFirst : Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
       ? 'nemotron-free'
       : mimoConfig
         // A plan may not include the usual default; AI_DEFAULT_MODEL can name another MiMo profile.
@@ -139,10 +145,11 @@ export const config = {
     // A custom chat model is a single profile, so MiMo's own fallback ids don't apply.
     fallbackModels: mimoConfig
       ? (Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
-        ? [MIMO_DEFAULT_MODEL, ...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)]
-        // MiMo first: free Nemotron on OpenRouter is the last resort.
-        : [...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS), ...(env.OPENROUTER_API_KEY?.trim() ? ['nemotron-free'] : [])])
-      : list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1'),
+        ? [MIMO_DEFAULT_MODEL, ...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS), ...cerebrasIds]
+        // MiMo first, then Cerebras; free Nemotron on OpenRouter is the last resort.
+        // With Cerebras first, MiMo's default comes after Pro and Flash: not every plan includes it.
+        : [...(mimoConfig.chatModel ? (cerebrasFirst ? [MIMO_DEFAULT_MODEL] : []) : [...MIMO_FALLBACK_MODELS, ...(cerebrasFirst ? [MIMO_DEFAULT_MODEL] : [])]), ...cerebrasIds, ...(env.OPENROUTER_API_KEY?.trim() ? ['nemotron-free'] : [])])
+      : [...cerebrasIds, ...list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1')],
     /** How tool results are written for the model: compact tables, or plain JSON with AI_CONTEXT_ENCODING=json. */
     encoding: env.AI_CONTEXT_ENCODING?.trim() === 'json' ? 'json' as const : 'table' as const,
     limits: {
