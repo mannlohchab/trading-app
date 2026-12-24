@@ -290,7 +290,9 @@ export class AssistantService {
       const tools = [
         ...this.deps.tools(input.userId, { files: files.map(f => f.id) }),
         loadToolsTool(loaded, group => groupGuidance(group, persona)),
-        ...(input.chartImage && !attachChart ? [viewChartTool(input.chartImage)] : []),
+        // Offered whether or not the picture is attached: a tool list that changes between messages
+        // cannot be reused from the provider's cache.
+        ...(input.chartImage ? [viewChartTool(input.chartImage)] : []),
       ];
       // The everyday tools first, then each group in the order it was loaded: the list a provider has
       // already seen stays its beginning.

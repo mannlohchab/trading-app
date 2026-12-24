@@ -50,11 +50,15 @@ describe('a picture that was not attached', () => {
     expect(pictures(1)).toEqual([picture]);
   });
 
-  test('is not offered when the picture is already there', async () => {
+  test('the tool list is the same whether or not the picture was attached', async () => {
     t.model.script([text('A flag.'), done()]);
     await ask('what do you see?');
     expect(pictures(0)).toEqual([picture]);
-    expect(names(0)).not.toContain('view_chart');
+    const attached = names(0);
+    t.model.script([text('45,819.'), done()]);
+    await ask('what is the price of BTC?');
+    expect(pictures(0)).toEqual([]);
+    expect(names(0)).toEqual(attached);
   });
 });
 

@@ -24,7 +24,7 @@ describe('the layout of a request', () => {
     const id = await conversation();
     t.model.script([text('One.'), done()], [text('Two.'), done()]);
     await ask(id, 'what do you see?', { context: chart(46000), chartImage: 'data:image/png;base64,AAAA' });
-    await ask(id, 'and now?', { context: chart(47000) });
+    await ask(id, 'and now?', { context: chart(47000), chartImage: 'data:image/png;base64,BBBB' });
     const [first, second] = t.model.requests;
     expect(second!.messages[0]).toEqual(first!.messages[0]!);
     expect(second!.tools).toEqual(first!.tools!);
@@ -36,7 +36,7 @@ describe('the layout of a request', () => {
     expect(note.role).toBe('user');
     expect(note.content).toStartWith(LIVE_NOTE_PREFIX);
     expect(note.content).toContain('47000');
-    expect(second!.messages.at(-1)).toEqual({ role: 'user', content: 'and now?' });
+    expect(second!.messages.at(-1)).toMatchObject({ role: 'user', content: 'and now?' });
     // The earlier note is not kept: history is what was typed and answered.
     expect(second!.messages.slice(1, -2).map(m => m.content)).toEqual(['what do you see?', 'One.']);
   });
