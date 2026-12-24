@@ -63,7 +63,8 @@ async function toError(response: Response, what: string): Promise<AiProviderErro
   if (response.status === 401 || response.status === 403) return new AiProviderError('AI_AUTH_ERROR', 'MiMo rejected the API key (check the key and that MIMO_BASE_URL is its region).', false);
   if (response.status === 402) return new AiProviderError('AI_PROVIDER_QUOTA', 'The MiMo plan has no quota left.', false);
   if (response.status === 429) return new AiProviderError('AI_RATE_LIMITED', 'MiMo is rate-limiting requests right now.', true);
-  if (response.status === 404) return new AiProviderError('AI_MODEL_UNAVAILABLE', `MiMo could not ${what}: ${message}`, true);
+  // A plan that does not include a model says so with a 400; the next model can still answer.
+  if (response.status === 404 || (response.status === 400 && /unsupported model|model not (found|exist)/i.test(message))) return new AiProviderError('AI_MODEL_UNAVAILABLE', `MiMo could not ${what}: ${message}`, true);
   return new AiProviderError('AI_PROVIDER_ERROR', `MiMo could not ${what} (${response.status}): ${message}`, response.status >= 500);
 }
 

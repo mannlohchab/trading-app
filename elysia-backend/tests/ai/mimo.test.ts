@@ -148,3 +148,9 @@ test('a reply that never starts is given up as retryable; one that has started i
   });
   expect((await read(slow)).map(e => e.type)).toEqual(['text', 'done']);
 });
+
+test('a model the plan does not include is unavailable, so another can answer; other 400s are final', async () => {
+  const failing = (message: string) => new MimoChatProvider({ apiKey: 'k', fetch: async () => Response.json({ error: { code: '400', message } }, { status: 400 }) });
+  await expect(collect(failing('Unsupported model mimo-v2.6-pro-ultraspeed'))).rejects.toMatchObject({ code: 'AI_MODEL_UNAVAILABLE', retryable: true });
+  await expect(collect(failing('max_tokens is too large'))).rejects.toMatchObject({ code: 'AI_PROVIDER_ERROR', retryable: false });
+});
