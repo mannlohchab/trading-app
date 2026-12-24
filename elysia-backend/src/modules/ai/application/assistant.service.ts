@@ -351,6 +351,7 @@ export class AssistantService {
           const started = Date.now();
           try {
             for await (const event of this.provider(model).stream({
+              sessionId: conversation.id,
               model: model.providerModel,
               messages: forModel([...base, ...turn, ...finalNote], model),
               tools: allowTools ? offered().map(t => t.spec) : undefined,

@@ -14,7 +14,7 @@ export type ResearchMessage =
 export type ResearchTurn = { content: string; toolCalls: ToolCall[]; reasoning?: string; model: string };
 
 export interface ResearchModel {
-  complete(input: { messages: ResearchMessage[]; tools?: ToolSpec[]; maxOutputTokens: number; signal?: AbortSignal }): Promise<ResearchTurn>;
+  complete(input: { sessionId?: string; messages: ResearchMessage[]; tools?: ToolSpec[]; maxOutputTokens: number; signal?: AbortSignal }): Promise<ResearchTurn>;
 }
 
 export type ResearchHit = { url: string; title: string; description: string };
@@ -78,12 +78,14 @@ export class WebResearchAgent {
       { role: 'user', content: asked },
     ];
     let nudged = false;
+    const sessionId = crypto.randomUUID();
     let modelId = '';
     try {
       for (let call = 0; call < LIMITS.maxModelCalls; call++) {
         if (stop.aborted) throw new AiProviderError('AI_TIMEOUT', 'Web research timed out.', true);
         const offerTools = call < LIMITS.maxModelCalls - 1 && pagesRead < LIMITS.maxPages;
         const turn = await this.deps.model.complete({
+          sessionId,
           messages,
           ...(offerTools ? { tools: tools.map(tool => tool.spec) } : {}),
           maxOutputTokens: offerTools ? LIMITS.toolTokens : LIMITS.answerTokens,

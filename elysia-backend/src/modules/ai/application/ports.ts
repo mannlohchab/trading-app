@@ -31,6 +31,7 @@ export type ChatStreamEvent =
   | { type: 'done'; finishReason: 'stop' | 'length' | 'tool_calls' | 'other'; usage: ModelUsage; reasoning?: string; reasoningDetails?: unknown[] };
 
 export type ChatRequest = {
+  sessionId?: string;
   /** Provider-specific model id, e.g. "@cf/meta/llama-4-scout-17b-16e-instruct". */
   model: string;
   messages: ChatMessage[];

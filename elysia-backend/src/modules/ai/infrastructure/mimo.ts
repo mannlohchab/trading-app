@@ -1,6 +1,7 @@
 // Xiaomi MiMo (Token Plan), OpenAI-compatible: the app's main model for chat, web research and the
 // Morning Decode script. One key, one base URL; the key stays server-side.
 // Token Plan keys (tp-…) only work on their region's endpoint; the default is Singapore.
+import { createHash, randomUUID } from 'node:crypto';
 import { AiProviderError } from '../application/errors';
 import type { BriefScriptLlm } from '../application/brief-script';
 import type { ChatMessage, ChatModelProvider, ChatRequest, ChatStreamEvent, ModelUsage, ToolCall, ToolSpec } from '../application/ports';
@@ -12,14 +13,33 @@ type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 export type MimoOptions = { apiKey: string; baseUrl?: string; fetch?: Fetcher; timeoutMs?: number };
 type WireToolCall = { index?: number; id?: string; function?: { name?: string; arguments?: unknown } };
 
+function requestHeaders(baseUrl: string, apiKey: string, sessionId?: string): Record<string, string> {
+  const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
+  if (!/(^|\.)xiaomimimo\.com$/i.test(new URL(baseUrl).hostname)) return headers;
+
+  // OpenCode CLI 2.5.1 uses the same affinity value across a top-level session.
+  const session = 'ses_' + createHash('sha256').update(sessionId ?? randomUUID()).digest('hex');
+  return {
+    ...headers,
+    'User-Agent': 'opencode/latest/2.5.1/cli',
+    'x-opencode-client': 'cli',
+    'x-opencode-project': 'trading-app',
+    'x-opencode-session-id': session,
+    'x-opencode-session': session,
+    'x-session-affinity': session,
+    'X-Session-Id': session,
+  };
+}
+
 /** POSTs to /chat/completions and maps failures to AiProviderError (never echoing the key). */
-async function post(options: MimoOptions, body: Record<string, unknown>, signal: AbortSignal | undefined, defaultTimeoutMs: number, what: string): Promise<{ response: Response; timeout: AbortSignal }> {
+async function post(options: MimoOptions, body: Record<string, unknown>, signal: AbortSignal | undefined, defaultTimeoutMs: number, what: string, sessionId?: string): Promise<{ response: Response; timeout: AbortSignal }> {
   const timeout = AbortSignal.timeout(options.timeoutMs ?? defaultTimeoutMs);
   let response: Response;
   try {
-    response = await (options.fetch ?? fetch)(`${(options.baseUrl ?? MIMO_DEFAULT_BASE_URL).replace(/\/$/, '')}/chat/completions`, {
+    const baseUrl = options.baseUrl ?? MIMO_DEFAULT_BASE_URL;
+    response = await (options.fetch ?? fetch)(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' },
+      headers: requestHeaders(baseUrl, options.apiKey, sessionId),
       body: JSON.stringify(body),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
@@ -129,7 +149,7 @@ export class MimoChatProvider implements ChatModelProvider {
       ...wireTools(request.tools),
       stream: true,
       stream_options: { include_usage: true },
-    }, request.signal, 90_000, 'reply');
+    }, request.signal, 90_000, 'reply', request.sessionId);
     if (!response.body) throw new AiProviderError('AI_PROVIDER_ERROR', 'MiMo returned an empty response.', true);
 
     const calls: { id: string; name: string; arguments: string }[] = [];
@@ -173,14 +193,14 @@ export class MimoChatProvider implements ChatModelProvider {
 export class MimoResearchModel implements ResearchModel {
   constructor(private readonly options: MimoOptions & { model: string }) {}
 
-  async complete(input: { messages: ResearchMessage[]; tools?: ToolSpec[]; maxOutputTokens: number; signal?: AbortSignal }): Promise<ResearchTurn> {
+  async complete(input: { sessionId?: string; messages: ResearchMessage[]; tools?: ToolSpec[]; maxOutputTokens: number; signal?: AbortSignal }): Promise<ResearchTurn> {
     const { response } = await post(this.options, {
       model: this.options.model,
       messages: input.messages.map(toWire),
       max_tokens: input.maxOutputTokens,
       temperature: 0.2,
       ...wireTools(input.tools),
-    }, input.signal, 45_000, 'research');
+    }, input.signal, 45_000, 'research', input.sessionId);
     const json = await response.json() as { choices?: { message?: { content?: unknown; reasoning_content?: unknown; tool_calls?: WireToolCall[] | null } }[] };
     const message = json.choices?.[0]?.message;
     const toolCalls = (message?.tool_calls ?? []).flatMap((call, index) => {

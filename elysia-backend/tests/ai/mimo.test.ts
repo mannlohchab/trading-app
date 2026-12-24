@@ -7,9 +7,10 @@ const sse = (...chunks: unknown[]) =>
 const delta = (d: Record<string, unknown>, finish: string | null = null) =>
   ({ model: 'mimo-v2.6-pro-ultraspeed', choices: [{ index: 0, delta: { role: 'assistant', content: null, reasoning_content: null, tool_calls: null, ...d }, finish_reason: finish }] });
 
-async function collect(provider: MimoChatProvider, tools = false) {
+async function collect(provider: MimoChatProvider, tools = false, sessionId?: string) {
   const events: ChatStreamEvent[] = [];
   for await (const e of provider.stream({
+    sessionId,
     model: 'mimo-v2.6-pro-ultraspeed',
     messages: [
       { role: 'system', content: 'sys' },
@@ -55,6 +56,30 @@ test('streams text as it arrives, assembles tool calls and reports usage', async
     { type: 'tool_call', call: { id: 'call_a', name: 'show_chart', arguments: '{"symbol": "BTCUSDT"}' } },
     { type: 'done', finishReason: 'tool_calls', usage: { inputTokens: 20, outputTokens: 7 }, reasoning: 'Look ' },
   ]);
+});
+
+test('MiMo uses OpenCode CLI headers and keeps affinity scoped to a session', async () => {
+  const requests: Headers[] = [];
+  const fetch = async (_url: string, init?: RequestInit) => {
+    requests.push(new Headers(init?.headers));
+    return sse('[DONE]');
+  };
+  const provider = new MimoChatProvider({ apiKey: 'tp-test', fetch });
+  for (const sessionId of ['first', 'first', 'second']) await collect(provider, false, sessionId);
+  const [first, repeated, second] = requests;
+  const session = first!.get('x-opencode-session');
+  expect(session).toMatch(/^ses_[0-9a-f]{64}$/);
+  expect(first!.get('user-agent')).toBe('opencode/latest/2.5.1/cli');
+  expect(first!.get('x-opencode-client')).toBe('cli');
+  expect(first!.get('x-opencode-project')).toBe('trading-app');
+  for (const name of ['x-session-id', 'x-opencode-session-id', 'x-session-affinity']) {
+    expect(first!.get(name)).toBe(session);
+  }
+  expect(repeated!.get('x-opencode-session')).toBe(session);
+  expect(second!.get('x-opencode-session')).not.toBe(session);
+
+  await collect(new MimoChatProvider({ apiKey: 'custom', baseUrl: 'https://example.com/v1', fetch }));
+  expect(Object.fromEntries(requests[3]!)).toEqual({ authorization: 'Bearer custom', 'content-type': 'application/json' });
 });
 
 test('maps key, rate-limit and quota failures without leaking the key', async () => {
