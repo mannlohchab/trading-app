@@ -8,7 +8,9 @@ import { createToolMarkupFilter, stripToolMarkup } from '../domain/tool-markup';
 import { CONVERSATION_LIMITS, selectHistory, titleFromMessage, type HistoryMessage } from '../domain/conversation';
 import { buildSystemPrompt, groupGuidance } from '../domain/prompt';
 import { groupOfTool, groupsForTurn, TOOL_GROUPS } from '../domain/tool-routing';
-import { LOAD_TOOLS, loadToolsTool } from './load-tools';
+import { loadToolsTool } from './load-tools';
+import { VIEW_CHART, viewChartTool } from './chart-view-tool';
+import { needsChartPicture } from '../context/select';
 import { decideQuota, startOfUtcDay, type UsageLimits } from '../domain/usage-policy';
 import { AiProviderError } from './errors';
 import type {
@@ -103,7 +105,7 @@ const RECALL_MS = 4_000;
 /** Sent with the last model call of a turn, when no tools are offered any more. */
 /** The question when files come without one. */
 export const FILES_ONLY_QUESTION = 'Explain this.';
-const TOOL_PICTURES_NOTE = '[Note from the app, not the user] The pictures you opened with view_pictures, in the order you asked for them:';
+const TOOL_PICTURES_NOTE = '[Note from the app, not the user] The pictures you asked to see, in the order you asked for them:';
 const NO_PICTURES_NOTE = '[Note from the app, not the user] The pictures that came here could not be shown to you. Work from the file names and notes, and say that you could not look at the pictures themselves.';
 
 const FINAL_ROUND_NOTE = '[Note from the app, not the user] All tool steps for this reply are used up. Write your final answer now from the tool results above, in plain words. Do not call tools or write tool calls, code or JSON.';
@@ -275,11 +277,20 @@ export class AssistantService {
       });
       // Always in the same order; a group loaded during the reply goes on the end.
       const loaded = new Set(TOOL_GROUPS.filter(group => needed.has(group)));
-      const tools = [...this.deps.tools(input.userId, { files: files.map(f => f.id) }), loadToolsTool(loaded, group => groupGuidance(group, persona))];
+      // Only for the model, next to what it is about; the stored message stays as typed.
+      const teaching = !!lessons && !content.startsWith('Active tracking:') && looksLikeTeaching(content);
+      // The chart's picture goes with the question only when the words suggest it matters; otherwise
+      // the model can still ask for it.
+      const attachChart = !!input.chartImage && needsChartPicture({ message: content, teaching, hasFiles: files.length > 0 });
+      const tools = [
+        ...this.deps.tools(input.userId, { files: files.map(f => f.id) }),
+        loadToolsTool(loaded, group => groupGuidance(group, persona)),
+        ...(input.chartImage && !attachChart ? [viewChartTool(input.chartImage)] : []),
+      ];
       // The everyday tools first, then each group in the order it was loaded: the list a provider has
       // already seen stays its beginning.
-      const offered = () => [
-        ...tools.filter(t => !groupOfTool(t.spec.name)),
+      const offered = (m: ModelProfile) => [
+        ...tools.filter(t => !groupOfTool(t.spec.name) && (t.spec.name !== VIEW_CHART || m.supportsImages)),
         ...[...loaded].flatMap(group => tools.filter(t => groupOfTool(t.spec.name) === group)),
       ];
       // The instructions stay the same for the whole reply, and between messages (context/layout).
@@ -297,13 +308,12 @@ export class AssistantService {
       const historyReferences = renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? []));
       // Says what the model can see of the chart, so it never claims candles it was not shown.
       const note = (picture: ChartPicture): ChatMessage => ({ role: 'user', content: liveNote({ persona, now, picture, userContext, historyReferences }) });
-      // Only for the model, next to what it is about; the stored message stays as typed.
-      const teaching = !!lessons && !content.startsWith('Active tracking:') && looksLikeTeaching(content);
+      const chartState = (pictures: boolean): ChartPicture => (!input.chartImage || !pictures ? 'none' : attachChart ? 'attached' : 'on_request');
       const base: ChatMessage[] = [
         { role: 'system', content: system },
         ...history.filter(m => m.content).map(m => m.role === 'USER' ? { role: 'user' as const, content: m.content } : { role: 'assistant' as const, content: stripToolMarkup(m.content) }),
-        note(input.chartImage ? 'attached' : 'none'),
-        userTurnMessage(input.rework ? reworkMessage(content, input.rework, previousAnswer) : teaching ? `${content}\n\n${TEACHING_NOTE}` : content, input.chartImage, files),
+        note(chartState(true)),
+        userTurnMessage(input.rework ? reworkMessage(content, input.rework, previousAnswer) : teaching ? `${content}\n\n${TEACHING_NOTE}` : content, attachChart ? input.chartImage : undefined, files),
       ];
       // Pictures go only to a model that takes pictures, and are dropped if the model refuses them.
       let picturesOk = true;
@@ -313,7 +323,7 @@ export class AssistantService {
       const forModel = (messages: ChatMessage[], m: ModelProfile): ChatMessage[] => {
         const pictures = picturesOk && !!m.supportsImages;
         return messages.map((x, i) => {
-          if (i === noteAt) return note(pictures && input.chartImage ? 'attached' : 'none');
+          if (i === noteAt) return note(chartState(pictures));
           if (!pictures && x.role === 'user' && x.images) {
             // The chart picture is sent by the app, not by the user: the instructions already say it is
             // missing, so there is nothing to apologise for. Only their own pictures get the note.
@@ -349,7 +359,7 @@ export class AssistantService {
           const started = Date.now();
           let firstOutputMs: number | undefined;
           const messages = forModel([...base, ...turn, ...finalNote], model);
-          const specs = allowTools ? offered().map(t => t.spec) : undefined;
+          const specs = allowTools ? offered(model).map(t => t.spec) : undefined;
           const context = contextSizes(messages, specs);
           try {
             for await (const event of this.provider(model).stream({

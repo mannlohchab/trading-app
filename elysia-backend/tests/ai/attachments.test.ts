@@ -270,7 +270,7 @@ describe('looking back', () => {
       req => {
         const note = req.messages.at(-1) as any;
         expect(note).toMatchObject({ role: 'user', images: [PNG, PNG] });
-        expect(note.content).toContain('The pictures you opened with view_pictures');
+        expect(note.content).toContain('The pictures you asked to see');
         expect(JSON.parse((req.messages.at(-2) as any).content).shown).toEqual([
           { id: pic.id, source: 'upload', name: 'new setup.png', note: 'A note about new setup.png.' },
           { id: shot, source: 'journal screenshot' },
