@@ -408,9 +408,13 @@ export class AssistantService {
               model = chain[0]!;
               continue;
             }
-            const next = chain[chain.indexOf(model) + 1];
-            if (!cancelled && error instanceof AiProviderError && error.retryable && next && !round.text && !round.calls.length) {
+            // A spent quota or rejected key stops every model of that provider, but not another provider's.
+            const later = chain.slice(chain.indexOf(model) + 1);
+            const next = error instanceof AiProviderError && error.retryable ? later[0] : later.find(m => m.provider !== model.provider);
+            if (!cancelled && error instanceof AiProviderError && next && !round.text && !round.calls.length) {
               this.deps.log?.(`Model ${model.id} failed (${error.code}); falling back to ${next.id}`);
+              // One model's hidden reasoning means nothing to another provider.
+              if (next.provider !== model.provider) for (const m of turn) if (m.role === 'assistant') { delete m.reasoning; delete m.reasoningDetails; }
               model = next;
               continue;
             }

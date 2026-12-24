@@ -115,7 +115,7 @@ export const config = {
   ai: {
     /**
      * Xiaomi MiMo (Token Plan): the app's main model. When the key is set, chat, web research and
-     * the Morning Decode script all use MiMo and no other chat model is offered.
+     * the Morning Decode script all use MiMo. With an OpenRouter key, its free models back up chat.
      * TEXT_API_KEY is accepted as an older name for MIMO_API_KEY.
      */
     mimo: mimoConfig,
@@ -137,7 +137,8 @@ export const config = {
     fallbackModels: mimoConfig
       ? (Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
         ? [MIMO_DEFAULT_MODEL, ...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)]
-        : mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)
+        // MiMo first: free Nemotron on OpenRouter is the last resort.
+        : [...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS), ...(env.OPENROUTER_API_KEY?.trim() ? ['nemotron-free'] : [])])
       : list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1'),
     limits: {
       turnsPerDay: Number(env.AI_DAILY_TURN_LIMIT ?? 50),

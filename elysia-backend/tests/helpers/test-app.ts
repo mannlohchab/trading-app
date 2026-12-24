@@ -74,7 +74,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   /** Writes upload notes; defaults to a fake that names the file. `false`: none. */
   attachmentDescriber?: import('../../src/modules/ai/application/ports').AttachmentDescriber | false;
   /** A real model instead of the scripted fake (bench/agent-eval.ts). */
-  chat?: { providers: import('../../src/modules/ai').ChatModelProvider[]; models: import('../../src/modules/ai').ModelProfile[]; defaultModelId: string };
+  chat?: { providers: import('../../src/modules/ai').ChatModelProvider[]; models: import('../../src/modules/ai').ModelProfile[]; defaultModelId: string; fallbackModelIds?: string[] };
   /** Voice chat: a text-to-speech provider for POST /api/v1/ai/speech. */
   speech?: import('../../src/modules/ai/http/ai.routes').SpeechSynthesizer;
 } = {}) {
@@ -110,7 +110,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
     journal: journal.service, attachmentDescriber: options.attachmentDescriber ?? describer,
     db: database.appDb, requireActiveUser: identity.requireActiveUser,
     ...(options.chat
-      ? { providers: options.chat.providers, models: options.chat.models, defaultModelId: options.chat.defaultModelId, fallbackModelIds: [] }
+      ? { providers: options.chat.providers, models: options.chat.models, defaultModelId: options.chat.defaultModelId, fallbackModelIds: options.chat.fallbackModelIds ?? [] }
       : { providers: options.aiConfigured === false ? [] : [model], models: FAKE_MODELS, defaultModelId: 'fake-main', fallbackModelIds: ['fake-backup'] }),
     limits: options.aiLimits ?? { turnsPerDay: 50, tokensPerDay: 1_000_000 },
     market: market.service, strategies: strategies.service, profiles: profiles.service, portfolio: portfolio.service,

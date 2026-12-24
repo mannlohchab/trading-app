@@ -100,10 +100,10 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     practice: { practiceStats: (userId, since) => replay.services.trades.practiceStats(userId, since) },
     db,
     requireActiveUser: identity.requireActiveUser,
-    // MiMo is the only chat model when its key is set, unless free Nemotron is made first (config.ai.nemotronFirst);
-    // otherwise free Nemotron / Workers AI.
+    // With a MiMo key, MiMo answers chat and OpenRouter's free models back it up, unless free Nemotron is made
+    // first (config.ai.nemotronFirst). Without one: free Nemotron / Workers AI.
     providers: config.ai.mimo
-      ? [...(config.ai.nemotronFirst && config.ai.openRouter ? [new OpenRouterChatProvider(config.ai.openRouter)] : []), new MimoChatProvider(config.ai.mimo)]
+      ? [...(config.ai.openRouter ? [new OpenRouterChatProvider(config.ai.openRouter)] : []), new MimoChatProvider(config.ai.mimo)]
       : [
         ...(config.ai.openRouter ? [new OpenRouterChatProvider(config.ai.openRouter)] : []),
         ...(config.ai.cloudflare ? [new WorkersAiProvider(config.ai.cloudflare)] : []),
@@ -121,7 +121,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
           contextWindow: 128_000,
           maxOutputTokens: 8192,
         }]
-        : MIMO_MODELS)]
+        : MIMO_MODELS), ...(!config.ai.nemotronFirst && config.ai.openRouter ? [NEMOTRON_FREE_MODEL, FREE_VISION_PROFILE] : [])]
       : [
         ...(config.ai.openRouter ? [NEMOTRON_FREE_MODEL, FREE_VISION_PROFILE] : []),
         ...WORKERS_AI_MODELS,

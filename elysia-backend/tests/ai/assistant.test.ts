@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { aiUsageEvents, messages, strategies } from '../../src/db/schema';
 import { AiProviderError } from '../../src/modules/ai';
 import { CONVERSATION_LIMITS } from '../../src/modules/ai/domain/conversation';
-import { call, done, text } from '../helpers/fake-ai';
+import { call, done, FAKE_MODELS, FakeChatModel, text } from '../helpers/fake-ai';
 import { candle } from '../helpers/fake-market';
 import { client, createTestApp, TEST_ORIGIN } from '../helpers/test-app';
 import { activeUser, pendingUser } from '../helpers/users';
@@ -428,6 +428,28 @@ describe('failures', () => {
     expect(reply).toMatchObject({ content: 'Answer from backup.', modelName: 'fake/backup' });
     const rows = await t.db.select().from(aiUsageEvents).where(eq(aiUsageEvents.turnId, reply.id));
     expect(rows.map(r => [r.model, r.status, r.errorCode]).sort()).toEqual([['fake-backup', 'SUCCEEDED', null], ['fake-main', 'FAILED', 'AI_MODEL_UNAVAILABLE']]);
+  });
+
+  test('a spent quota skips that provider and another provider answers', async () => {
+    const primary = new FakeChatModel();
+    const spare = new FakeChatModel();
+    const profile = (id: string, provider: string) => ({ ...FAKE_MODELS[0]!, id, provider: provider as 'fake', providerModel: id });
+    const app = await createTestApp({ chat: {
+      providers: [primary, Object.assign(spare, { name: 'spare' })],
+      models: [profile('one', 'fake'), profile('two', 'fake'), profile('spare-one', 'spare')],
+      defaultModelId: 'one', fallbackModelIds: ['two', 'spare-one'],
+    } });
+    try {
+      const u = await activeUser(app);
+      primary.script(new AiProviderError('AI_PROVIDER_QUOTA', 'No quota left.', false));
+      spare.script([text('Answer from the other provider.'), done()]);
+      const id = (await u.c.post('/api/v1/ai/conversations', {})).body.id as string;
+      const res = await u.c.post(`/api/v1/ai/conversations/${id}/messages`, { content: 'hello', stream: false });
+      expect(res.body.assistantMessage).toMatchObject({ content: 'Answer from the other provider.', modelName: 'spare-one' });
+      expect(primary.requests).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
   });
 
   test('a non-retryable failure returns an error and leaves no orphaned question', async () => {
