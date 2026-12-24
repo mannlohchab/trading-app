@@ -11,7 +11,7 @@ import type { Candle, Instrument, Ticker } from '../../domain/types';
 import { makeTicker, price, type DailyStats, type ForexQuote } from '../forex-ticker';
 import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type EodhdListing } from './eodhd-catalog';
-import { forexOpen } from '../../domain/trading-hours';
+import { forexBarTraded, forexOpen } from '../../domain/trading-hours';
 import { INTERVAL_MS, MAX_RANGE_MS, type EodhdBar, type EodhdHttp, type EodhdInterval, type EodhdQuote } from './eodhd-http';
 
 const DAY = 86_400_000;
@@ -78,6 +78,9 @@ export class EodhdRestProvider implements MarketDataProvider {
 
   listing(symbol: string) { return this.bySymbol.get(symbol); }
 
+  /** The catalog is fixed in code, so a pair added by a release can be told apart from a stale one. */
+  fixedSymbols() { return [...this.bySymbol.keys()]; }
+
   async fetchInstruments(): Promise<Instrument[]> {
     return [...this.bySymbol.values()].map(listingToInstrument);
   }
@@ -115,12 +118,42 @@ export class EodhdRestProvider implements MarketDataProvider {
     });
     if (stale.length) {
       const pending = this.options.http.quotes(stale)
-        .then(quotes => { for (const [symbol, quote] of quotes) if (this.bySymbol.has(symbol)) this.stats.set(symbol, { at: now, quote }); })
+        .then(async quotes => {
+          for (const [symbol, quote] of quotes) if (this.bySymbol.has(symbol)) this.stats.set(symbol, { at: now, quote });
+          for (const symbol of stale.filter(s => !quotes.has(s))) {
+            const quote = await this.quoteFromHistory(symbol, now);
+            if (quote) this.stats.set(symbol, { at: now, quote });
+          }
+        })
         .catch(error => this.options.log?.(`Daily stats for ${stale.join(', ')} failed`, error instanceof Error ? error.message : error))
         .finally(() => { for (const s of stale) this.pendingStats.delete(s); });
       for (const s of stale) this.pendingStats.set(s, pending);
     }
     await Promise.all(symbols.map(s => this.pendingStats.get(s)));
+  }
+
+  /**
+   * Day stats for a pair the delayed quote has no prices for (gold answers "NA"): the previous
+   * close from daily bars, today's open, high, low and close from 1-minute bars.
+   */
+  private async quoteFromHistory(symbol: string, now: number): Promise<EodhdQuote | undefined> {
+    const today = bucketStart(now, '1d', 0, UTC_OFFSET_MS);
+    const previous = (await this.options.http.daily(symbol, today - 10 * DAY, now))
+      .filter(b => b.time < today && forexBarTraded('1d', b.time))
+      .at(-1);
+    if (!previous) return undefined;
+    const minutes = dedupe((await this.intradayBars(symbol, '1m', Math.ceil((now - today) / 60_000) + 1, now)).filter(b => b.time >= today));
+    const first = minutes[0], last = minutes.at(-1);
+    // Nothing traded yet today: the time stays on the previous day, so no bar is made for today.
+    if (!first || !last) return { time: previous.time, open: previous.close, high: previous.close, low: previous.close, close: previous.close, prevClose: previous.close };
+    return {
+      time: last.time,
+      open: first.open,
+      high: Math.max(...minutes.map(b => b.high)),
+      low: Math.min(...minutes.map(b => b.low)),
+      close: last.close,
+      prevClose: previous.close,
+    };
   }
 
   async fetchCandles(symbol: string, timeframe: Timeframe, { limit, endTime }: { limit: number; endTime?: number }): Promise<Candle[]> {

@@ -1,5 +1,6 @@
 // What the EODHD adapter serves as the FOREX exchange: the pairs the TradingView gateway lists
-// (majors plus the INR crosses), so the app's symbols stay the same when the source changes.
+// (majors plus the INR crosses), so the app's symbols stay the same when the source changes,
+// plus spot gold, which only EODHD serves here.
 // EODHD names a pair "EURUSD.FOREX" over REST and "EURUSD" on its WebSocket.
 import type { Instrument } from '../../domain/types';
 import { FOREX_EXCHANGE, FOREX_LISTINGS } from '../tradingview/tradingview-catalog';
@@ -15,12 +16,16 @@ export type EodhdListing = {
   precision: number;
 };
 
-export const EODHD_LISTINGS: EodhdListing[] = FOREX_LISTINGS.map(l => ({
-  symbol: l.symbol,
-  baseAsset: l.baseAsset,
-  quoteAsset: l.quoteAsset,
-  precision: l.fallbackPrecision,
-}));
+export const EODHD_LISTINGS: EodhdListing[] = [
+  ...FOREX_LISTINGS.map(l => ({
+    symbol: l.symbol,
+    baseAsset: l.baseAsset,
+    quoteAsset: l.quoteAsset,
+    precision: l.fallbackPrecision,
+  })),
+  // US dollars per troy ounce; a quantity of 1 is one ounce.
+  { symbol: 'XAUUSD', baseAsset: 'XAU', quoteAsset: 'USD', precision: 2 },
+];
 
 /** EODHD's REST ticker for a pair. */
 export const restTicker = (symbol: string) => `${symbol}.FOREX`;

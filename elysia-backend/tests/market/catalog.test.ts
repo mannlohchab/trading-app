@@ -49,3 +49,17 @@ test('stale catalogs are re-synced', async () => {
   expect((await t.market.catalog.syncStale()).BINANCE).toMatchObject({ upserted: expect.any(Number) });
   expect(t.provider.calls.instruments).toBe(before + 1);
 });
+
+test('a symbol added to a fixed catalog is synced without waiting for the catalog to go stale', async () => {
+  const all = t.provider.instruments;
+  await t.market.catalog.sync('BINANCE');
+  t.provider.instruments = [...all, instrument('XRPUSDT', 'XRP', 'USDT')];
+  t.clock.current = new Date(); // the test app starts ahead of the database, which would make every catalog stale
+  const provider = t.provider as { fixedSymbols?: () => string[] };
+  provider.fixedSymbols = () => t.provider.instruments.map(i => i.symbol);
+  expect((await t.market.catalog.syncStale()).BINANCE).toEqual({ upserted: t.provider.instruments.length, deactivated: expect.any(Number) });
+  expect(await active()).toContain('XRPUSDT');
+  expect((await t.market.catalog.syncStale()).BINANCE).toEqual({ skipped: true });
+  delete provider.fixedSymbols;
+  t.provider.instruments = all;
+});

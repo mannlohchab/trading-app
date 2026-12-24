@@ -9,6 +9,8 @@ export interface MarketDataProvider {
   /** Timeframes whose provider history corrects previously stored closed bars. */
   readonly refreshClosedTimeframes?: readonly Timeframe[];
   fetchInstruments(): Promise<Instrument[]>;
+  /** Set by providers whose symbol list is fixed in code: a missing one is synced at once. */
+  fixedSymbols?(): string[];
   /** 24h tickers for `symbols`, or for every listed symbol when omitted. */
   fetchTickers(symbols?: string[]): Promise<Ticker[]>;
   /** Newest `limit` candles ending at `endTime` (or now), oldest first. */

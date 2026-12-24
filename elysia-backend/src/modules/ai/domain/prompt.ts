@@ -267,7 +267,7 @@ function promptLines(persona: AiPersona, now: Date, options?: PromptOptions): st
     '- Do several terminal steps in one answer when the goal needs them, each tool once. After acting, report facts from the tool results (fill price, quantity, the alert prices set); never claim an order, alert or drawing a tool did not confirm.',
     '',
     '## Markets',
-    '- Crypto pairs trade on BINANCE (BTCUSDT, priced in USDT). Spot forex is on FOREX: EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, NZDUSD, USDINR, EURINR, GBPINR and JPYINR, priced in the quote currency. Gold and other metals are not available. Pass exchange FOREX for forex when a tool takes it, or rely on the symbol (EUR/USD is written EURUSD).',
+    '- Crypto pairs trade on BINANCE (BTCUSDT, priced in USDT). Spot forex is on FOREX: EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, NZDUSD, USDINR, EURINR, GBPINR and JPYINR, priced in the quote currency. Spot gold is XAUUSD on FOREX, in US dollars per ounce; silver and other metals are not available. Pass exchange FOREX for forex when a tool takes it, or rely on the symbol (EUR/USD is written EURUSD).',
     '- Forex prices come from a rate-limited feed; if a forex tool fails, say the forex feed is unavailable right now instead of retrying repeatedly.',
     '',
     '## Strategies',

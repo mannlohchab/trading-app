@@ -17,8 +17,9 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
 describe('catalog', () => {
-  test('lists the same pairs as the other forex sources', () => {
-    expect(EODHD_LISTINGS.map(l => l.symbol)).toEqual(FOREX_LISTINGS.map(l => l.symbol));
+  test('lists the same pairs as the other forex sources, plus gold', () => {
+    expect(EODHD_LISTINGS.map(l => l.symbol)).toEqual([...FOREX_LISTINGS.map(l => l.symbol), 'XAUUSD']);
+    expect(EODHD_LISTINGS.find(l => l.symbol === 'XAUUSD')?.precision).toBe(2);
     expect(EODHD_LISTINGS.find(l => l.symbol === 'USDJPY')?.precision).toBe(3);
   });
 
@@ -699,5 +700,23 @@ describe('minute store', () => {
     fail = false;
     await minuteStore.save('EURUSD', { time: NOW + MIN, open: 1.2, high: 1.2, low: 1.2, close: 1.2 });
     expect(saved.map(c => c.openTime)).toEqual([NOW, NOW + MIN]);
+  });
+});
+
+describe('a pair the delayed quote has no prices for (gold)', () => {
+  const noQuote = () => {
+    const fake = fakeHttp();
+    fake.http.quotes = async () => new Map();
+    return fake.http;
+  };
+
+  test('takes the previous close from daily bars and today from minute bars', async () => {
+    const provider = new EodhdRestProvider({ http: noQuote(), now: () => NOW });
+    provider.live = { prices: () => new Map([['XAUUSD', { bid: 1.111, ask: 1.112, time: NOW }]]), minuteBars: () => [] };
+    const [ticker] = await provider.fetchTickers(['XAUUSD']);
+    // Previous close 1.105 (the last daily bar); today's range 1.09 to 1.11, widened by the live bid.
+    expect(ticker).toMatchObject({ lastPrice: '1.11', openPrice: '1.1', highPrice: '1.11', lowPrice: '1.09' });
+    const daily = await provider.fetchCandles('XAUUSD', '1d', { limit: 2 });
+    expect(daily.at(-1)!.openTime).toBe(utc(0, 0, 0, 9));
   });
 });

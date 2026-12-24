@@ -23,10 +23,13 @@ export class InstrumentCatalogService {
   async syncStale() {
     const maxAge = this.deps.maxAgeMs ?? 24 * 3_600_000;
     const results: Record<string, { upserted: number; deactivated: number } | { skipped: true } | { error: string }> = {};
-    for (const { exchange } of this.deps.providers) {
+    for (const provider of this.deps.providers) {
+      const { exchange } = provider, fixed = provider.fixedSymbols?.() ?? [];
       try {
         const last = await this.deps.instruments.lastSyncedAt(exchange);
-        results[exchange] = last && this.deps.clock.now().getTime() - last.getTime() < maxAge ? { skipped: true } : await this.sync(exchange);
+        const fresh = !!last && this.deps.clock.now().getTime() - last.getTime() < maxAge
+          && (!fixed.length || (await this.deps.instruments.findActive(exchange, fixed)).size === fixed.length);
+        results[exchange] = fresh ? { skipped: true } : await this.sync(exchange);
       } catch (error) {
         results[exchange] = { error: error instanceof Error ? error.message : String(error) };
       }
