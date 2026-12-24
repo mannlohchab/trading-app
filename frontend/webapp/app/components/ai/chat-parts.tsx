@@ -6,17 +6,7 @@ import { aiErrorMessage, deleteConversation, listConversations, type ChatMessage
 import { PAGE_LABEL, useAiActions, useAiChat } from "../../lib/ai-chat";
 import { plainText } from "../../lib/plain-text";
 import { trackingLine } from "../../lib/tracking";
-import {
-  dismissVoiceNote,
-  endVoiceChat,
-  finishListening,
-  interruptSpeaking,
-  setSpeakReplies,
-  startVoiceChat,
-  stopSpeaking,
-  useVoice,
-  type VoicePhase,
-} from "../../lib/voice";
+import { ModeSwitch } from "./ModeSwitch";
 import { AiBlocks, type BlockActions } from "./AiBlocks";
 import { AttachButton, DraftChips, pastedFiles, SentAttachments, useDraftFiles } from "./attachments";
 import { Markdown } from "./Markdown";
@@ -467,40 +457,7 @@ export function RadarIcon({ className = "size-4" }: { className?: string }) {
   );
 }
 
-const VOICE_LABEL: Record<Exclude<VoicePhase, "off">, string> = { listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
-const VOICE_HINT: Record<Exclude<VoicePhase, "off">, string> = {
-  listening: "Say what you want to know. I send it when you pause.",
-  thinking: "Working on your answer.",
-  speaking: "Tap the microphone to interrupt.",
-};
-
-/** Voice chat in place of the text box: what it is doing, what it heard, and how to end it. */
-function VoiceStrip({ phase, transcript }: { phase: Exclude<VoicePhase, "off">; transcript: string }) {
-  return (
-    <div className="flex min-h-[46px] items-center gap-3 px-2 pt-1.5" role="status" aria-live="polite">
-      <span aria-hidden className={`voice-wave voice-wave--${phase}`}>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <span key={i} style={{ animationDelay: `${i * 110}ms` }} />
-        ))}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-label font-medium text-ex-text">{VOICE_LABEL[phase]}…</p>
-        <p className="truncate text-ex-muted">{transcript || VOICE_HINT[phase]}</p>
-      </div>
-    </div>
-  );
-}
-
 const ROUND = "press relative grid size-8 shrink-0 place-items-center rounded-full";
-
-function MicIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
-    </svg>
-  );
-}
 
 const CHIP = "inline-flex h-6 items-center gap-1 rounded-full bg-fg/[0.04] px-2 text-label text-ex-text-2 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.02),inset_0_1px_0_0_rgba(255,255,255,0.04)]";
 
@@ -521,8 +478,6 @@ export function Composer({
   autoFocus?: boolean;
 }) {
   const { send, busy, stop } = useAiChat();
-  const voice = useVoice();
-  const talking = voice.phase !== "off";
   const [input, setInput] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   const hero = variant === "hero";
@@ -546,7 +501,7 @@ export function Composer({
         submit();
       }}
       onDragOver={(e) => {
-        if (talking || !e.dataTransfer.types.includes("Files")) return;
+        if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDragging(true);
       }}
@@ -554,7 +509,7 @@ export function Composer({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(e) => {
-        if (talking || !e.dataTransfer.files.length) return;
+        if (!e.dataTransfer.files.length) return;
         e.preventDefault();
         setDragging(false);
         draft.add([...e.dataTransfer.files]);
@@ -582,19 +537,9 @@ export function Composer({
           {contextLabel}
         </span>
       )}
-      {voice.note && !talking && (
-        <p role="alert" className="mx-1 mb-1 flex items-start gap-2 rounded-lg bg-fg/[0.05] px-2.5 py-1.5 text-label text-ex-text-2">
-          <span className="min-w-0 flex-1">{voice.note}</span>
-          <button type="button" onClick={dismissVoiceNote} className="shrink-0 text-ex-muted hover:text-ex-text" aria-label="Dismiss">
-            ×
-          </button>
-        </p>
-      )}
-      {talking && <VoiceStrip phase={voice.phase as Exclude<VoicePhase, "off">} transcript={voice.transcript} />}
-      {!talking && <DraftChips files={draft.files} onRemove={draft.remove} />}
+      <DraftChips files={draft.files} onRemove={draft.remove} />
       <textarea
         ref={ref}
-        hidden={talking}
         value={input}
         rows={1}
         maxLength={4000}
@@ -625,64 +570,11 @@ export function Composer({
         }`}
       />
       <div className="mt-auto flex items-center gap-2 pt-1.5">
-        {!talking && <AttachButton onFiles={draft.add} className={ROUND} />}
+        <AttachButton onFiles={draft.add} className={ROUND} />
         {!hero && contextLabel && <span className={`${CHIP} min-w-0 truncate`}>{contextLabel}</span>}
         <span className="ml-auto" />
-        <button
-          type="button"
-          title={voice.speakReplies ? "Replies are read aloud. Click to turn off." : "Read replies aloud"}
-          aria-label="Read replies aloud"
-          aria-pressed={voice.speakReplies}
-          onClick={() => {
-            if (voice.speakReplies) stopSpeaking();
-            setSpeakReplies(!voice.speakReplies);
-          }}
-          className={`${ROUND} ${voice.speakReplies ? "bg-fg/[0.1] text-[var(--color-aurora-teal)]" : "text-ex-muted hover:bg-fg/[0.06] hover:text-ex-text"}`}
-        >
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" />
-            {voice.speakReplies ? <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" /> : <path d="m16 9.5 5 5M21 9.5l-5 5" />}
-          </svg>
-        </button>
-        {talking ? (
-          <>
-            {voice.phase !== "thinking" && (
-              <button
-                type="button"
-                title={voice.phase === "speaking" ? "Interrupt and talk" : "Send what I said"}
-                aria-label={voice.phase === "speaking" ? "Interrupt and talk" : "Send what I said"}
-                onClick={voice.phase === "speaking" ? interruptSpeaking : finishListening}
-                className={`${ROUND} bg-fg/[0.08] text-ex-text hover:bg-fg/[0.14]`}
-              >
-                {voice.phase === "listening" && <span aria-hidden className="orb-halo !inset-0 !opacity-90 [animation-duration:1.6s]" />}
-                <MicIcon />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (busy) stop();
-                endVoiceChat();
-              }}
-              className="press h-8 shrink-0 rounded-full bg-ex-down/15 px-3 text-label font-medium text-ex-down hover:bg-ex-down/25"
-            >
-              End voice chat
-            </button>
-          </>
-        ) : (
-          !busy && (
-            <button
-              type="button"
-              title="Voice chat: talk to TradingGurukul AI and hear the answers"
-              aria-label="Start voice chat"
-              onClick={startVoiceChat}
-              className={`${ROUND} text-ex-muted hover:bg-fg/[0.06] hover:text-ex-text`}
-            >
-              <MicIcon />
-            </button>
-          )
-        )}
-        {talking ? null : busy ? (
+        <ModeSwitch busy={busy} />
+        {busy ? (
           <button
             type="button"
             title="Stop"

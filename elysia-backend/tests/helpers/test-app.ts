@@ -70,7 +70,7 @@ const authConfig = (overrides: Partial<AuthConfig> = {}): AuthConfig => ({
 });
 
 /** The real app (real Better Auth, real migrations) on an in-memory Postgres. */
-export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingDatabase?: () => Promise<boolean>; aiLimits?: { turnsPerDay: number; tokensPerDay: number }; aiConfigured?: boolean; backtestEngine?: import('../../src/modules/backtesting').BacktestEngine; signalEngine?: import('../../src/modules/backtesting').StrategySignalEngine; newsSources?: NewsSource[]; calendarRequest?: CalendarRequest;
+export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingDatabase?: () => Promise<boolean>; aiLimits?: { fast: number; normal: number }; aiConfigured?: boolean; backtestEngine?: import('../../src/modules/backtesting').BacktestEngine; signalEngine?: import('../../src/modules/backtesting').StrategySignalEngine; newsSources?: NewsSource[]; calendarRequest?: CalendarRequest;
   /** Writes upload notes; defaults to a fake that names the file. `false`: none. */
   attachmentDescriber?: import('../../src/modules/ai/application/ports').AttachmentDescriber | false;
   /** A real model instead of the scripted fake (bench/agent-eval.ts). */
@@ -112,7 +112,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
     ...(options.chat
       ? { providers: options.chat.providers, models: options.chat.models, defaultModelId: options.chat.defaultModelId, fallbackModelIds: options.chat.fallbackModelIds ?? [] }
       : { providers: options.aiConfigured === false ? [] : [model], models: FAKE_MODELS, defaultModelId: 'fake-main', fallbackModelIds: ['fake-backup'] }),
-    limits: options.aiLimits ?? { turnsPerDay: 50, tokensPerDay: 1_000_000 },
+    limits: options.aiLimits ?? { fast: 1_000_000, normal: 1_000_000 },
     market: market.service, strategies: strategies.service, profiles: profiles.service, portfolio: portfolio.service,
     research: backtestResearchGateway({ backtests: backtesting.service, experiments: backtesting.experiments, strategies: strategies.service }),
     liveTesting: createLiveTestingGateway({ paper: paperTrading.services, strategies: strategies.service }),

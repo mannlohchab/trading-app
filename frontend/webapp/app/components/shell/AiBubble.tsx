@@ -12,7 +12,6 @@ import { usePresence } from "../../lib/motion";
 import { onOpenChartChat, setChartChatVisible } from "../../lib/tracking";
 import { useTradingStore } from "../../lib/trading-store";
 import { focusIdeas, focusLabel, focusName, OPEN_AI_EVENT, useAiFocus } from "../../lib/ai-focus";
-import { useVoice } from "../../lib/voice";
 import { ChatHistory, ChatLog, Composer } from "../ai/chat-parts";
 import { CustomizeAiButton } from "../ai/CustomizeAi";
 import { AiAvatar } from "../ui/AiAvatar";
@@ -111,11 +110,9 @@ function BubbleChat({
   );
 }
 
-/** The avatar button. Its halo quickens while the AI answers and it glows while voice chat is on. */
+/** The avatar button. Its halo quickens while the AI answers. */
 function OrbButton({ open, onClick, className, orb }: { open: boolean; onClick: () => void; className: string; orb: string }) {
   const { busy, messages } = useAiChat();
-  const voice = useVoice();
-  const live = busy || voice.phase !== "off";
   return (
     <button
       type="button"
@@ -126,8 +123,8 @@ function OrbButton({ open, onClick, className, orb }: { open: boolean; onClick: 
       className={`press group grid place-items-center lg lg--strong lg-hover orb-button rounded-full ${className}`}
     >
       {/* A slow aurora halo; it quickens and a ripple breathes out while the AI is answering. */}
-      <span aria-hidden className={`orb-halo ${live ? "!opacity-100 [animation-duration:2s]" : "group-hover:!opacity-90"}`} />
-      {live && <span aria-hidden className="orb-breathe absolute inset-0 rounded-full ring-2 ring-[#ff8a3d]/60" />}
+      <span aria-hidden className={`orb-halo ${busy ? "!opacity-100 [animation-duration:2s]" : "group-hover:!opacity-90"}`} />
+      {busy && <span aria-hidden className="orb-breathe absolute inset-0 rounded-full ring-2 ring-[#ff8a3d]/60" />}
       <AiAvatar className={`${orb} transition-transform duration-300 ease-(--ease-spring) group-hover:scale-110`} />
       {busy && !open && <span className="sr-only">TradingGurukul AI is answering</span>}
       {!open && messages.length > 0 && !busy && <span aria-hidden className="absolute right-1 top-1 size-2.5 rounded-full bg-[#ffc46b] ring-2 ring-ex-bg" />}

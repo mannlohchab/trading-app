@@ -343,8 +343,6 @@ export type TurnContext = {
       orders: { symbol: string; side: "buy" | "sell"; type: "market" | "limit" | "stop"; price?: number; quantity: number }[];
     };
   };
-  /** The reply will be read aloud (voice chat), so it should be short and speakable. */
-  voice?: boolean;
   /** Active tracking is on for the chart; the range being watched once one is set. */
   tracking?: { low?: number; high?: number };
 };
@@ -364,7 +362,17 @@ export type Rework = "shorter" | "detailed" | "simpler";
  * How a turn relates to the chat so far. `replaceFrom`: one of the user's questions; the turn answers
  * again from there and, once its reply is saved, that question and everything after it are gone.
  */
+export type AiMode = "fast" | "normal" | "lite";
+/** Today's tokens in one mode; `limit` is null when the mode has none. */
+export type ModeUsage = { id: AiMode; used: number; limit: number | null; allowed: boolean };
+export type AiUsage = { modes: ModeUsage[]; defaultMode: AiMode | null; resetAt: string };
+
+export function getAiUsage(): Promise<AiUsage> {
+  return apiFetch<AiUsage>("/api/v1/ai/usage");
+}
+
 export type TurnOptions = {
+  mode?: AiMode;
   replaceFrom?: string;
   rework?: Rework;
   /** A picture of the chart on screen (data: URL). */
@@ -489,7 +497,8 @@ export function deleteLesson(id: string): Promise<void> {
 /** Plain-language problem for a failed turn. */
 export function aiErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === "DAILY_TURN_LIMIT" || err.code === "DAILY_TOKEN_LIMIT") return "You've reached today's AI limit. It resets at midnight UTC.";
+    // The server names the mode that ran out and what to switch to.
+    if (err.code === "DAILY_TOKEN_LIMIT") return err.message;
     if (err.code === "AI_NOT_CONFIGURED") return "The AI assistant isn't set up on this server yet.";
     if (err.code === "CONVERSATION_BUSY") return "Still answering your last message. Wait for it to finish.";
   }

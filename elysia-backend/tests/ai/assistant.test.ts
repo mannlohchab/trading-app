@@ -501,20 +501,78 @@ describe('failures', () => {
 });
 
 describe('usage limits', () => {
-  test('daily turn limit is enforced from Postgres and reported', async () => {
-    const limited = await createTestApp({ aiLimits: { turnsPerDay: 1, tokensPerDay: 1_000_000 } });
+  /** An app with one model per mode: Cerebras, MiMo (the default) and OpenRouter's free one. */
+  async function threeModes(limits: { fast: number; normal: number }) {
+    const fake = (name: string) => Object.assign(new FakeChatModel(), { name });
+    const [cerebras, mimo, free] = [fake('cerebras'), fake('mimo'), fake('openrouter')];
+    const profile = (id: string, provider: string) => ({ ...FAKE_MODELS[0]!, id, provider: provider as 'fake', providerModel: id });
+    const app = await createTestApp({ aiLimits: limits, chat: {
+      providers: [cerebras, mimo, free],
+      models: [profile('quick', 'cerebras'), profile('main', 'mimo'), profile('free', 'openrouter')],
+      defaultModelId: 'main', fallbackModelIds: ['quick', 'free'],
+    } });
+    const u = await activeUser(app);
+    const id = (await u.c.post('/api/v1/ai/conversations', {})).body.id as string;
+    const ask = (mode?: string) => u.c.post(`/api/v1/ai/conversations/${id}/messages`, { content: 'hello', stream: false, ...(mode && { mode }) });
+    const usage = async () => (await u.c.get('/api/v1/ai/usage')).body;
+    return { app, cerebras, mimo, free, ask, usage };
+  }
+
+  test('the chosen mode picks the model and only its own allowance is spent', async () => {
+    const m = await threeModes({ fast: 15, normal: 100 });
     try {
-      await limited.market.catalog.sync('BINANCE');
-      const u = await activeUser(limited);
-      const id = (await u.c.post('/api/v1/ai/conversations', {})).body.id;
-      limited.model.script([text('ok'), done(10, 5)]);
-      expect((await u.c.post(`/api/v1/ai/conversations/${id}/messages`, { content: 'one', stream: false })).status).toBe(201);
-      const blocked = await u.c.post(`/api/v1/ai/conversations/${id}/messages`, { content: 'two', stream: false });
+      m.cerebras.script([text('quick'), done(10, 5)]);
+      expect((await m.ask('fast')).body.assistantMessage.modelName).toBe('quick');
+      const blocked = await m.ask('fast');
       expect(blocked.status).toBe(429);
-      expect(blocked.body).toMatchObject({ code: 'DAILY_TURN_LIMIT', resetAt: expect.any(String) });
-      expect((await u.c.get('/api/v1/ai/usage')).body).toMatchObject({ turns: 1, inputTokens: 10, outputTokens: 5, allowed: false, limits: { turnsPerDay: 1 } });
+      expect(blocked.body).toMatchObject({ code: 'DAILY_TOKEN_LIMIT', mode: 'fast', resetAt: expect.any(String) });
+      expect(blocked.body.error).toContain('Switch to Normal or Lite');
+      m.mimo.script([text('normal'), done(10, 5)]);
+      expect((await m.ask('normal')).body.assistantMessage.modelName).toBe('main');
+      m.free.script([text('lite'), done(500, 5)]);
+      expect((await m.ask('lite')).body.assistantMessage.modelName).toBe('free');
+      expect(await m.usage()).toMatchObject({ defaultMode: 'normal', allowed: true, modes: [
+        { id: 'fast', used: 15, limit: 15, allowed: false },
+        { id: 'normal', used: 15, limit: 100, allowed: true },
+        { id: 'lite', used: 505, limit: null, allowed: true },
+      ] });
     } finally {
-      await limited.close();
+      await m.app.close();
+    }
+  });
+
+  test('a failing model is only replaced by a slower mode, never a faster one', async () => {
+    const m = await threeModes({ fast: 1000, normal: 1000 });
+    try {
+      const down = new AiProviderError('AI_PROVIDER_QUOTA', 'No quota left.', false);
+      m.cerebras.script(down);
+      m.mimo.script([text('stand-in'), done()]);
+      expect((await m.ask('fast')).body.assistantMessage.modelName).toBe('main');
+
+      m.cerebras.script([text('not asked'), done()]);
+      m.mimo.script(down);
+      m.free.script([text('free stand-in'), done()]);
+      expect((await m.ask('normal')).body.assistantMessage.modelName).toBe('free');
+      expect(m.cerebras.requests).toHaveLength(0);
+
+      m.mimo.script([text('not asked'), done()]);
+      m.free.script(down);
+      expect((await m.ask('lite')).status).toBe(503);
+      expect(m.mimo.requests).toHaveLength(0);
+    } finally {
+      await m.app.close();
+    }
+  });
+
+  test('without a chosen mode, a spent default moves on to Lite', async () => {
+    const m = await threeModes({ fast: 1000, normal: 15 });
+    try {
+      m.mimo.script([text('normal'), done(10, 5)]);
+      expect((await m.ask()).body.assistantMessage.modelName).toBe('main');
+      m.free.script([text('lite'), done()]);
+      expect((await m.ask()).body.assistantMessage.modelName).toBe('free');
+    } finally {
+      await m.app.close();
     }
   });
 

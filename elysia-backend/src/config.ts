@@ -153,8 +153,9 @@ export const config = {
     /** How tool results are written for the model: compact tables, or plain JSON with AI_CONTEXT_ENCODING=json. */
     encoding: env.AI_CONTEXT_ENCODING?.trim() === 'json' ? 'json' as const : 'table' as const,
     limits: {
-      turnsPerDay: Number(env.AI_DAILY_TURN_LIMIT ?? 50),
-      tokensPerDay: Number(env.AI_DAILY_TOKEN_LIMIT ?? 250_000),
+      // Tokens per user per UTC day. Lite (the free models) has no limit.
+      fast: Number(env.AI_DAILY_FAST_TOKEN_LIMIT || 800_000),
+      normal: Number(env.AI_DAILY_NORMAL_TOKEN_LIMIT || 3_000_000),
     },
     /** Mem0 long-term memory. Unset keeps facts in Postgres. */
     mem0: (() => {

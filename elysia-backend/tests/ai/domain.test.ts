@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { assembleBlocks } from '../../src/modules/ai/domain/blocks';
 import { CONVERSATION_LIMITS, selectHistory, titleFromMessage } from '../../src/modules/ai/domain/conversation';
 import { buildSystemPrompt } from '../../src/modules/ai/domain/prompt';
-import { decideQuota } from '../../src/modules/ai/domain/usage-policy';
+import { modeUsage } from '../../src/modules/ai/domain/usage-policy';
 
 test('titles come from the first message, cut at a word', () => {
   expect(titleFromMessage('  Is   BTC trending up? ')).toBe('Is BTC trending up?');
@@ -23,12 +23,13 @@ test('history keeps the newest messages within budget and never starts with an a
   expect(selectHistory([{ role: 'USER', content: 'x'.repeat(30_000) }])).toEqual([]);
 });
 
-test('daily quota resets at 00:00 UTC', () => {
-  const now = new Date('2026-11-09T22:30:00Z');
-  expect(decideQuota({ turns: 1, inputTokens: 10, outputTokens: 10 }, { turnsPerDay: 2, tokensPerDay: 100 }, now)).toEqual({ allowed: true });
-  expect(decideQuota({ turns: 2, inputTokens: 0, outputTokens: 0 }, { turnsPerDay: 2, tokensPerDay: 100 }, now))
-    .toEqual({ allowed: false, reason: 'DAILY_TURN_LIMIT', resetAt: new Date('2026-11-10T00:00:00Z') });
-  expect(decideQuota({ turns: 0, inputTokens: 60, outputTokens: 40 }, { turnsPerDay: 2, tokensPerDay: 100 }, now)).toMatchObject({ reason: 'DAILY_TOKEN_LIMIT' });
+test('each mode has its own allowance and Lite has none', () => {
+  const byProvider = { cerebras: 100, mimo: 40, openrouter: 9_000_000 };
+  expect(modeUsage({ turns: 3, inputTokens: 0, outputTokens: 0, byProvider }, { fast: 100, normal: 300 })).toEqual({
+    fast: { used: 100, limit: 100, allowed: false },
+    normal: { used: 40, limit: 300, allowed: true },
+    lite: { used: 9_000_000, limit: null, allowed: true },
+  });
 });
 
 test('the system prompt reflects the user\'s AI preferences', () => {

@@ -46,7 +46,7 @@ import type { Account, Interval, Order } from "./types";
 import { useToast } from "../components/ui/Toast";
 import { aiDrawingId, applyChartChange, chartSnapshot, removesRange } from "../components/chart/chart-control";
 import { chartKey, rangeFor, setTrackedRange, stopTracking, trackingState } from "./tracking";
-import { bindVoiceSend, replyFinished, spokenTurnStarted, wantsSpokenReply } from "./voice";
+import { chosenAiMode } from "./ai-mode";
 import { levelDrawings } from "../components/chart/drawing-store";
 import { CHART_THEME } from "../components/chart/chart-theme";
 import type { Drawing, DrawingKind } from "../components/chart/drawings";
@@ -570,15 +570,10 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       // Where the user is when they send: a "Review with AI" on Portfolio goes to the AI home's chat
       // but is still about the portfolio they were looking at. Read now: creating the chat below
       // takes a moment, and by then the page has usually changed.
-      // Voice chat (or "read replies aloud"): the reply is spoken when it is complete.
-      const spoken = wantsSpokenReply();
-      if (spoken) spokenTurnStarted();
       // On the Chart page the assistant also gets a picture of the chart as it is now.
       const picture = chatPageOf(pathRef.current) === "chart" ? chartPicture() : null;
-      const context: TurnContext = {
-        ...contextFor(chatPageOf(pathRef.current), symbolRef.current, intervalRef.current, searchRef.current, tradingRef.current),
-        ...(spoken ? { voice: true } : {}),
-      };
+      const context: TurnContext = contextFor(chatPageOf(pathRef.current), symbolRef.current, intervalRef.current, searchRef.current, tradingRef.current);
+      const mode = chosenAiMode();
       let reply = "";
       /** The question's id once the server saved it, and whether any answer came back. */
       let savedId: string | undefined;
@@ -628,6 +623,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
           },
           abort.signal,
           {
+            ...(mode ? { mode } : {}),
             ...(serverFrom ? { replaceFrom: serverFrom, ...(rework ? { rework } : {}) } : {}),
             ...(picture ? { chartImage: picture } : {}),
             ...(files.length ? { attachments: files.map((f) => f.id) } : {}),
@@ -664,7 +660,6 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
         );
         if (failure) toast({ tone: "error", title: rework ? "Couldn't redo the answer" : "Couldn't send the edited question", description: failure });
       }
-      if (spoken) void replyFinished(failure || stopped ? null : reply, failure);
       return { ok: !failure && !stopped, text: reply, ...(failure ? { error: failure } : {}) };
     },
     [patchThread, patchLast, rekey, runBlock, setChat, toast],
@@ -675,9 +670,6 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
     [runTurn],
   );
   const resend = useCallback((questionId: string, text: string, rework?: Rework) => runTurn(text, { replaceFrom: questionId, rework }), [runTurn]);
-
-  // Voice chat sends what it heard to the chat of the page on screen.
-  useEffect(() => bindVoiceSend((heard) => send(heard).then((result) => result !== null)), [send]);
 
   const stop = useCallback(() => {
     const key = chatsRef.current[chatPageOf(pathRef.current)];
