@@ -9,7 +9,7 @@ import { Modal } from "../ui/Modal";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 
-type Draft = Pick<AiPreferences, "responseStyle" | "explanationLevel"> & { customInstructions: string };
+type Draft = Pick<AiPreferences, "responseStyle" | "explanationLevel"> & { customInstructions: string; studentMode: boolean };
 
 const LENGTHS: { id: AiPreferences["responseStyle"]; label: string }[] = [
   { id: "CONCISE", label: "Short" },
@@ -68,6 +68,28 @@ function Segmented<T extends string>({ label, options, value, onChange }: { labe
   );
 }
 
+function StudentModeSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="min-w-0">
+        <span id="student-mode-label" className="block text-body text-ex-text-2">Student mode</span>
+        <span id="student-mode-hint" className="block text-micro text-ex-muted">You're the mentor. The AI learns your method and asks when a setup has a gap.</span>
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-labelledby="student-mode-label"
+        aria-describedby="student-mode-hint"
+        onClick={() => onChange(!on)}
+        className={`press relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-ex-text" : "bg-fg/[0.12]"}`}
+      >
+        <span className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-ex-bg transition-transform ${on ? "translate-x-4" : ""}`} />
+      </button>
+    </div>
+  );
+}
+
 export type CustomizeTab = "instructions" | "learned";
 
 export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }: { open: boolean; onClose: () => void; initialTab?: CustomizeTab }) {
@@ -87,7 +109,7 @@ export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }
     setDraft(null);
     setLoadError(null);
     getAiPreferences().then(
-      (p) => live && setDraft({ responseStyle: p.responseStyle, explanationLevel: p.explanationLevel, customInstructions: p.customInstructions ?? "" }),
+      (p) => live && setDraft({ responseStyle: p.responseStyle, explanationLevel: p.explanationLevel, customInstructions: p.customInstructions ?? "", studentMode: p.studentMode ?? false }),
       (err) => live && setLoadError(aiErrorMessage(err)),
     );
     return () => {
@@ -99,7 +121,7 @@ export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }
     if (!draft || saving) return;
     setSaving(true);
     try {
-      await saveAiPreferences({ responseStyle: draft.responseStyle, explanationLevel: draft.explanationLevel, customInstructions: draft.customInstructions.trim() || null });
+      await saveAiPreferences({ responseStyle: draft.responseStyle, explanationLevel: draft.explanationLevel, customInstructions: draft.customInstructions.trim() || null, studentMode: draft.studentMode });
       toast({ tone: "success", title: "AI customized", description: "Your next answers follow these settings, in every chat." });
       onClose();
     } catch (err) {
@@ -178,6 +200,7 @@ export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }
             <div className="space-y-2.5 border-t border-ex-border pt-4">
               <Segmented label="Answer length" options={LENGTHS} value={draft.responseStyle} onChange={(v) => setDraft({ ...draft, responseStyle: v })} />
               <Segmented label="Explain for" options={LEVELS} value={draft.explanationLevel} onChange={(v) => setDraft({ ...draft, explanationLevel: v })} />
+              <StudentModeSwitch on={draft.studentMode} onChange={(v) => setDraft({ ...draft, studentMode: v })} />
             </div>
           </>
         )}

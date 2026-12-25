@@ -452,6 +452,8 @@ export type AiPreferences = {
   explanationLevel: "BEGINNER" | "INTERMEDIATE" | "ADVANCED";
   language: string | null;
   customInstructions: string | null;
+  /** The assistant is the student: it learns the user's method and asks about the gaps. */
+  studentMode: boolean;
 };
 export const CUSTOM_INSTRUCTIONS_MAX = 1500;
 
