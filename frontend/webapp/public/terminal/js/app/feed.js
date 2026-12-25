@@ -76,7 +76,7 @@ export class Feed extends Emitter {
       if (this.key !== instrument.key || this.tf !== tf) return; // superseded
       this.bars = toArrays(r.bars);
       this.tzoff = r.tz_offset || 0;
-      this.info = { source: r.source, src: r.src, native: r.native, aggregated: r.aggregated && !recorded, from: r.from, recordedSince: r.recorded_since ?? null, note: recorded ? r.source : null };
+      this.info = { source: r.source, src: r.src, native: r.native, aggregated: r.aggregated && !recorded, from: r.from, recordedSince: r.recorded_since ?? null, note: recorded ? r.source : null, closures: r.closures ?? null, closuresUntil: r.closures_until ?? 0 };
       logLine('info', `${instrument.display} ${tf}: ${r.bars.length} bars (${r.aggregated ? 'built from ' + r.native : 'native'})`);
     } finally { this.loading = false; this.emit('loading', false); }
     if (this.key !== instrument.key || this.tf !== tf) return;      // superseded while history was loading

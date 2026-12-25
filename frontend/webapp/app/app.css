@@ -1043,39 +1043,6 @@ html[data-nav="ai"]::view-transition-new(root) {
   30% { transform: translateY(-4px); opacity: 1; }
 }
 
-/* Voice chat: five bars that move with what it is doing (listening, thinking, speaking). */
-.voice-wave {
-  display: inline-flex;
-  height: 26px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 3px;
-}
-.voice-wave > span {
-  width: 3px;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(to top, var(--color-aurora-teal), var(--color-aurora-violet));
-  transform: scaleY(0.25);
-  animation: voice-bar 1s var(--ease-in-out) infinite;
-}
-.voice-wave--thinking > span {
-  animation-name: voice-think;
-  animation-duration: 1.4s;
-}
-.voice-wave--speaking > span {
-  animation-duration: 0.62s;
-  background: linear-gradient(to top, var(--color-aurora-green), var(--color-aurora-teal));
-}
-@keyframes voice-bar {
-  0%, 100% { transform: scaleY(0.25); }
-  50% { transform: scaleY(1); }
-}
-@keyframes voice-think {
-  0%, 100% { transform: scaleY(0.2); opacity: 0.45; }
-  50% { transform: scaleY(0.45); opacity: 1; }
-}
-
 /* Active tracking: the dot on the tracking button beats while a range is being watched. */
 .track-pulse {
   animation: track-pulse 1.8s var(--ease-in-out) infinite;
@@ -1182,7 +1149,6 @@ html[data-nav="ai"]::view-transition-new(root) {
   .toast-in,
   .toast-out,
   .typing-dot,
-  .voice-wave > span,
   .track-pulse,
   .msg-in-right,
   .logo-float,

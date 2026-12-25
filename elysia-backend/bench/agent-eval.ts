@@ -75,7 +75,7 @@ function score(task: Task, reply: Reply) {
 }
 
 export async function runModel(model: ModelProfile, providers: ChatModelProvider[], tasks: Task[]) {
-  const t = await createTestApp({ chat: { providers, models: [model], defaultModelId: model.id }, aiLimits: { turnsPerDay: 1000, tokensPerDay: 50_000_000 } });
+  const t = await createTestApp({ chat: { providers, models: [model], defaultModelId: model.id }, aiLimits: { fast: 50_000_000, normal: 50_000_000 } });
   try {
     await t.market.catalog.sync('BINANCE');
     await seedCandles(t, recentWalk(t, 1500));

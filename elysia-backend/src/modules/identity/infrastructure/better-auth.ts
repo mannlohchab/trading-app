@@ -80,6 +80,12 @@ export function createAuth({ db, config, phoneVerification, accounts, clock }: D
         async sendOTP({ phoneNumber, code }, ctx) {
           const session = ctx && (await getSessionFromCtx(ctx));
           if (!session) throw new APIError('UNAUTHORIZED', { message: 'Sign in before verifying a phone number.' });
+          // Better Auth 1.7 reads the verification row back and texts that value. A create hook that
+          // replaced the code made every SMS the placeholder, so the plaintext is removed only after
+          // this callback has the real code. Verification uses the HMAC in phone_verifications.
+          if (ctx) {
+            await ctx.context.internalAdapter.updateVerificationByIdentifier(`${PHONE_OTP_IDENTIFIER_PREFIX}${phoneNumber}`, { value: 'hashed-in-phone_verifications' });
+          }
           const result = await phoneVerification.sendCode({
             userId: session.user.id,
             phoneNumber,
@@ -143,16 +149,6 @@ export function createAuth({ db, config, phoneVerification, accounts, clock }: D
             // Better Auth uses "" for an unknown client IP; the column is INET.
             return { data: { ...session, ipAddress: session.ipAddress || null } };
           },
-        },
-      },
-      verification: {
-        create: {
-          // The phone plugin always stores its plaintext code here. We verify against the HMAC in
-          // phone_verifications instead, so replace it before it reaches the database.
-          before: async verification =>
-            verification.identifier.startsWith(PHONE_OTP_IDENTIFIER_PREFIX)
-              ? { data: { ...verification, value: 'hashed-in-phone_verifications' } }
-              : undefined,
         },
       },
     },

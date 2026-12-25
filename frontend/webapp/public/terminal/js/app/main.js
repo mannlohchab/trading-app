@@ -1,4 +1,5 @@
 // Terminal application shell.
+import { forexMarket } from './market-hours.js';
 import { api, get, post, put, del, live, log, logLine, ApiError, setHostApi } from './api.js';
 import { ICON, toast, menu, modal, promptText, confirm, download, closePop } from './ui.js';
 import { Cell } from './cell.js';
@@ -370,7 +371,7 @@ class App extends Emitter {
   cellMarket(c) {
     const ex = c.ins?.exch; if (!ex) return null;
     if (ex === 'BINANCE' || ex === 'KRAKEN') return 'open';
-    if (ex === 'MT5' || ex === 'FX') { const d = new Date(), wd = d.getUTCDay(), h = d.getUTCHours(); return wd === 6 || (wd === 0 && h < 21) || (wd === 5 && h >= 21) ? 'closed' : 'open'; }
+    if (ex === 'MT5' || ex === 'FX') return forexMarket(c.feed?.info, Date.now() / 1000);
     const now = new Date(Date.now() + 19800e3), d = now.getUTCDay(), m = now.getUTCHours() * 60 + now.getUTCMinutes();
     if (d === 0 || d === 6) return 'closed';
     const [a, b] = ex === 'MCX' ? [540, 1430] : ex === 'CDS' ? [540, 1020] : [555, 930];

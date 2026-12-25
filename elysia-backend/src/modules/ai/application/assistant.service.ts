@@ -12,7 +12,7 @@ import { groupOfTool, groupsForTurn, TOOL_GROUPS } from '../domain/tool-routing'
 import { loadToolsTool } from './load-tools';
 import { VIEW_CHART, viewChartTool } from './chart-view-tool';
 import { isSimpleRequest, needsChartPicture } from '../context/select';
-import { decideQuota, startOfUtcDay, type UsageLimits } from '../domain/usage-policy';
+import { AI_MODES, MODE_LABEL, modeOfProvider, modeUsage, nextReset, startOfUtcDay, type AiMode, type ModeUsage, type UsageLimits } from '../domain/usage-policy';
 import { AiProviderError } from './errors';
 import type {
   ChatMessage, ChatModelProvider, Clock, ConversationRepository, MessageMetadata, ModelProfile,
@@ -39,7 +39,7 @@ export type TurnEvent =
   | { type: 'block'; block: ResponseBlock }
   | { type: 'assistant_message'; message: StoredMessage };
 
-export type AssistantErrorCode = 'VALIDATION_ERROR' | 'NOT_FOUND' | 'CONVERSATION_BUSY' | 'DAILY_TURN_LIMIT' | 'DAILY_TOKEN_LIMIT' | 'UNKNOWN_MODEL' | AiProviderError['code'];
+export type AssistantErrorCode = 'VALIDATION_ERROR' | 'NOT_FOUND' | 'CONVERSATION_BUSY' | 'DAILY_TOKEN_LIMIT' | 'UNKNOWN_MODEL' | AiProviderError['code'];
 
 export class AssistantError extends Error {
   constructor(readonly code: AssistantErrorCode, message: string, readonly details?: Record<string, unknown>) {
@@ -177,11 +177,27 @@ export class AssistantService {
     return this.deps.models.filter(m => this.providers.has(m.provider));
   }
 
+  /** The modes this server can answer in, in the order the app shows them. */
+  private availableModes(): AiMode[] {
+    const configured = new Set(this.availableModels().map(m => modeOfProvider(m.provider)));
+    return AI_MODES.filter(mode => configured.has(mode));
+  }
+
   async usageToday(userId: string) {
     const now = this.deps.clock.now();
     const totals = await this.deps.usage.totals(userId, startOfUtcDay(now));
-    const decision = decideQuota(totals, this.deps.limits, now);
-    return { ...totals, limits: this.deps.limits, resetAt: new Date(startOfUtcDay(now).getTime() + 86_400_000), allowed: decision.allowed };
+    const usage = modeUsage(totals, this.deps.limits);
+    const model = this.availableModels().find(m => m.id === this.deps.defaultModelId) ?? this.availableModels()[0];
+    const modes = this.availableModes().map(id => ({ id, ...usage[id] }));
+    return {
+      turns: totals.turns,
+      inputTokens: totals.inputTokens,
+      outputTokens: totals.outputTokens,
+      modes,
+      defaultMode: model ? modeOfProvider(model.provider) : null,
+      resetAt: nextReset(now),
+      allowed: modes.some(m => m.allowed),
+    };
   }
 
   /**
@@ -189,7 +205,7 @@ export class AssistantService {
    * takes its place, and it and everything after it are deleted once the new reply is saved (a
    * failed turn leaves the chat as it was). `rework` asks for the earlier answer redone a way.
    */
-  async *sendMessage(input: { userId: string; conversationId: string; content: string; modelId?: string; context?: ClientTurnContext; replaceFrom?: string; rework?: Rework; chartImage?: string; attachments?: string[]; signal?: AbortSignal }): AsyncGenerator<TurnEvent> {
+  async *sendMessage(input: { userId: string; conversationId: string; content: string; modelId?: string; mode?: AiMode; context?: ClientTurnContext; replaceFrom?: string; rework?: Rework; chartImage?: string; attachments?: string[]; signal?: AbortSignal }): AsyncGenerator<TurnEvent> {
     const { conversations, usage, clock } = this.deps;
     const typed = input.content.trim();
     // Files alone are a question too: "what is this?"
@@ -199,15 +215,26 @@ export class AssistantService {
     if (!content || content.length > CONVERSATION_LIMITS.messageMaxChars) {
       throw new AssistantError('VALIDATION_ERROR', `Messages must be 1 to ${CONVERSATION_LIMITS.messageMaxChars} characters.`);
     }
-    const chain = this.modelChain(input.modelId);
+    // Checked before the database is touched: an unknown model, or no model at all, ends here.
+    this.modelChain({ modelId: input.modelId, mode: input.mode });
     const conversation = await conversations.find(input.userId, input.conversationId);
     if (!conversation) throw new AssistantError('NOT_FOUND', 'Conversation not found.');
 
     const now = clock.now();
-    const quota = decideQuota(await usage.totals(input.userId, startOfUtcDay(now)), this.deps.limits, now);
-    if (!quota.allowed) {
-      throw new AssistantError(quota.reason, 'Daily AI limit reached. It resets at 00:00 UTC.', { resetAt: quota.resetAt.toISOString() });
+    const allowance = modeUsage(await usage.totals(input.userId, startOfUtcDay(now)), this.deps.limits);
+    const chain = this.modelChain({ modelId: input.modelId, mode: input.mode, allowance });
+    const asked = modeOfProvider(chain[0]!.provider);
+    if (!allowance[asked].allowed) {
+      const others = this.availableModes().filter(mode => allowance[mode].allowed).map(mode => MODE_LABEL[mode]);
+      throw new AssistantError('DAILY_TOKEN_LIMIT',
+        `You've used today's ${MODE_LABEL[asked]} allowance. ${others.length ? `Switch to ${others.join(' or ')}, or wait until` : 'It resets at'} 00:00 UTC.`,
+        { mode: asked, resetAt: nextReset(now).toISOString() });
     }
+    // A stand-in (fallback, picture retry) never comes from a faster mode or from a spent allowance.
+    const usable = this.availableModels().filter(m => {
+      const mode = modeOfProvider(m.provider);
+      return allowance[mode].allowed && AI_MODES.indexOf(mode) >= AI_MODES.indexOf(asked);
+    });
     // One reply at a time per conversation (in this process), so turns can't interleave.
     if (this.busy.has(conversation.id)) throw new AssistantError('CONVERSATION_BUSY', 'A reply is already being generated in this conversation.');
     this.busy.add(conversation.id);
@@ -413,7 +440,7 @@ export class AssistantService {
             // Another model that takes pictures answers before the pictures are given up.
             if (withPictures) {
               refusedPictures.add(model.id);
-              const other = this.availableModels().find(m => m.supportsImages && !refusedPictures.has(m.id));
+              const other = usable.find(m => m.supportsImages && !refusedPictures.has(m.id));
               if (other) {
                 this.deps.log?.(`Model ${model.id} failed with the pictures (${error instanceof AiProviderError ? `${error.code}: ${error.message}` : 'unexpected'}); trying ${other.id}`);
                 model = other;
@@ -538,13 +565,35 @@ export class AssistantService {
     }
   }
 
-  private modelChain(requested?: string): ModelProfile[] {
+  /**
+   * The model that answers, then its stand-ins: the same mode first, then slower modes that still
+   * have allowance. `modelId` wins over `mode`. A mode this server lacks falls back to the default.
+   * With neither, the default's mode, or the next one with allowance once it is spent.
+   */
+  private modelChain({ modelId, mode, allowance }: { modelId?: string; mode?: AiMode; allowance?: Record<AiMode, ModeUsage> }): ModelProfile[] {
     const available = this.availableModels();
     if (!available.length) throw new AiProviderError('AI_NOT_CONFIGURED', 'The AI assistant is not configured on this server.', false);
     const byId = (id: string) => available.find(m => m.id === id);
-    if (requested && !byId(requested)) throw new AssistantError('UNKNOWN_MODEL', `Unknown or unavailable model "${requested}".`, { models: available.map(m => m.id) });
-    const first = byId(requested ?? this.deps.defaultModelId) ?? available[0]!;
-    const rest = [...new Set(this.deps.fallbackModelIds)].map(byId).filter((m): m is ModelProfile => !!m && m.id !== first.id);
+    if (modelId && !byId(modelId)) throw new AssistantError('UNKNOWN_MODEL', `Unknown or unavailable model "${modelId}".`, { models: available.map(m => m.id) });
+    const fallbacks = this.deps.fallbackModelIds.map(byId).filter((m): m is ModelProfile => !!m);
+    const preferred = [byId(this.deps.defaultModelId), ...fallbacks, ...available].filter((m): m is ModelProfile => !!m);
+    const inMode = (wanted: AiMode) => preferred.find(m => modeOfProvider(m.provider) === wanted);
+    let first = modelId ? byId(modelId) : mode ? inMode(mode) : undefined;
+    if (!first) {
+      first = preferred[0]!;
+      const own = modeOfProvider(first.provider);
+      if (allowance && !allowance[own].allowed) {
+        const next = AI_MODES.slice(AI_MODES.indexOf(own) + 1).map(inMode).find(m => m && allowance[modeOfProvider(m.provider)].allowed);
+        first = next ?? first;
+      }
+    }
+    const asked = AI_MODES.indexOf(modeOfProvider(first.provider));
+    const rank = (m: ModelProfile) => AI_MODES.indexOf(modeOfProvider(m.provider));
+    // The default stands in too: the fallback list leaves it out.
+    const rest = [...new Set([byId(this.deps.defaultModelId), ...fallbacks])]
+      .filter((m): m is ModelProfile => !!m)
+      .filter(m => m.id !== first.id && rank(m) >= asked && (allowance?.[modeOfProvider(m.provider)].allowed ?? true))
+      .sort((a, b) => rank(a) - rank(b));
     return [first, ...rest];
   }
 

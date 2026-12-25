@@ -211,6 +211,13 @@
       "when": 1798042576240,
       "tag": "0029_amazing_harpoon",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798171490151,
+      "tag": "0030_ai_student_mode",
+      "breakpoints": true
     }
   ]
 }

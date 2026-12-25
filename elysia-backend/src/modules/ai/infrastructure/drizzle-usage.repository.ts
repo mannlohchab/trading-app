@@ -25,16 +25,30 @@ export class DrizzleUsageRepository implements UsageRepository {
   }
 
   async totals(userId: string, since: Date) {
-    const [row] = await this.db
-      .select({
-        // A turn counts once it produced at least one successful model call.
-        turns: sql<number>`count(distinct ${aiUsageEvents.turnId}) filter (where ${aiUsageEvents.status} = 'SUCCEEDED')`.mapWith(Number),
-        inputTokens: sql<number>`coalesce(sum(${aiUsageEvents.inputTokens}), 0)`.mapWith(Number),
-        outputTokens: sql<number>`coalesce(sum(${aiUsageEvents.outputTokens}), 0)`.mapWith(Number),
-        costUnits: sql<number>`coalesce(sum(${aiUsageEvents.costUnits}), 0)`.mapWith(Number),
-      })
-      .from(aiUsageEvents)
-      .where(and(eq(aiUsageEvents.userId, userId), gte(aiUsageEvents.createdAt, since)));
-    return row ?? { turns: 0, inputTokens: 0, outputTokens: 0, costUnits: 0 };
+    const mine = and(eq(aiUsageEvents.userId, userId), gte(aiUsageEvents.createdAt, since));
+    const [[row], providers] = await Promise.all([
+      this.db
+        .select({
+          // A turn counts once it produced at least one successful model call.
+          turns: sql<number>`count(distinct ${aiUsageEvents.turnId}) filter (where ${aiUsageEvents.status} = 'SUCCEEDED')`.mapWith(Number),
+          inputTokens: sql<number>`coalesce(sum(${aiUsageEvents.inputTokens}), 0)`.mapWith(Number),
+          outputTokens: sql<number>`coalesce(sum(${aiUsageEvents.outputTokens}), 0)`.mapWith(Number),
+          costUnits: sql<number>`coalesce(sum(${aiUsageEvents.costUnits}), 0)`.mapWith(Number),
+        })
+        .from(aiUsageEvents)
+        .where(mine),
+      this.db
+        .select({
+          provider: aiUsageEvents.provider,
+          tokens: sql<number>`coalesce(sum(${aiUsageEvents.inputTokens} + ${aiUsageEvents.outputTokens}), 0)`.mapWith(Number),
+        })
+        .from(aiUsageEvents)
+        .where(mine)
+        .groupBy(aiUsageEvents.provider),
+    ]);
+    return {
+      ...(row ?? { turns: 0, inputTokens: 0, outputTokens: 0, costUnits: 0 }),
+      byProvider: Object.fromEntries(providers.map(p => [p.provider, p.tokens])),
+    };
   }
 }

@@ -11,7 +11,7 @@ import type { Candle, Instrument, Ticker } from '../../domain/types';
 import { makeTicker, price, type DailyStats, type ForexQuote } from '../forex-ticker';
 import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type EodhdListing } from './eodhd-catalog';
-import { forexBarTraded, forexOpen } from '../../domain/trading-hours';
+import { forexBarTraded, lastTraded, marketOpen } from '../../domain/trading-hours';
 import { INTERVAL_MS, MAX_RANGE_MS, type EodhdBar, type EodhdHttp, type EodhdInterval, type EodhdQuote } from './eodhd-http';
 
 const DAY = 86_400_000;
@@ -139,7 +139,7 @@ export class EodhdRestProvider implements MarketDataProvider {
   private async quoteFromHistory(symbol: string, now: number): Promise<EodhdQuote | undefined> {
     const today = bucketStart(now, '1d', 0, UTC_OFFSET_MS);
     const previous = (await this.options.http.daily(symbol, today - 10 * DAY, now))
-      .filter(b => b.time < today && forexBarTraded('1d', b.time))
+      .filter(b => b.time < today && forexBarTraded(symbol, '1d', b.time))
       .at(-1);
     if (!previous) return undefined;
     const minutes = dedupe((await this.intradayBars(symbol, '1m', Math.ceil((now - today) / 60_000) + 1, now)).filter(b => b.time >= today));
@@ -175,7 +175,7 @@ export class EodhdRestProvider implements MarketDataProvider {
         // wherever it has a minute; the store supplies only timestamps the provider omitted.
         const stored = await this.minuteHistory(symbol, Math.max(bars[0]!.time, now - LAG_MS), end);
         const present = new Set(bars.map(b => b.time));
-        bars.push(...stored.filter(b => !present.has(b.time)));
+        bars.push(...stored.filter(b => !present.has(b.time) && marketOpen(symbol, b.time)));
       } catch (error) {
         this.options.log?.(`Recorded minutes for ${symbol} could not be read`, error);
       }
@@ -184,7 +184,7 @@ export class EodhdRestProvider implements MarketDataProvider {
     const valid = bars.filter(b => b.time <= end && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
     // A minute group with too few minutes is a gap, not a finished candle. The current forming
     // bucket is allowed to be partial; the recorded minute wins over a stale REST copy.
-    const sourceBars = aggregated ? completeMinuteGroups(dedupe(valid), timeframe, source.ratio, now) : dedupe(valid);
+    const sourceBars = aggregated ? completeMinuteGroups(symbol, dedupe(valid), timeframe, source.ratio, now) : dedupe(valid);
     const candles: Candle[] = sourceBars
       .map(b => ({
         openTime: b.time, closeTime: b.time,
@@ -198,12 +198,13 @@ export class EodhdRestProvider implements MarketDataProvider {
   private async intradayBars(symbol: string, interval: EodhdInterval, needed: number, end: number): Promise<EodhdBar[]> {
     const step = INTERVAL_MS[interval];
     let bars: EodhdBar[] = [];
-    let cursor = end;
+    // From the last trading time: a holiday close can outlast the first page's window.
+    let cursor = lastTraded(symbol, end);
     for (let requests = 0; requests < MAX_REQUESTS && bars.length < needed; requests++) {
       const window = Math.min(MAX_RANGE_MS[interval], Math.ceil((needed - bars.length) * step * SPREAD) + LAG_MS);
       const from = cursor - window;
-      // Bars from while the market was shut are stray weekend quotes, not trading.
-      const page = (await this.page(symbol, interval, from, cursor)).filter(b => b.time >= from && b.time <= cursor && forexOpen(b.time));
+      // Bars from while the market was shut are stray quotes, not trading.
+      const page = (await this.page(symbol, interval, from, cursor)).filter(b => b.time >= from && b.time <= cursor && marketOpen(symbol, b.time));
       if (!page.length) break; // no older history
       bars = [...page, ...bars];
       cursor = from - 1;
@@ -263,7 +264,7 @@ const dedupe = (bars: EodhdBar[]) => [...new Map(bars.map(b => [b.time, b])).val
  * trading, not the full 240. The oldest bucket is dropped when short, since the page may have cut
  * off its first minutes (and so its open).
  */
-function completeMinuteGroups(bars: EodhdBar[], timeframe: Timeframe, size: number, now: number): EodhdBar[] {
+function completeMinuteGroups(symbol: string, bars: EodhdBar[], timeframe: Timeframe, size: number, now: number): EodhdBar[] {
   const counts = new Map<number, number>();
   for (const bar of bars) {
     const start = bucketStart(bar.time, timeframe, 0, UTC_OFFSET_MS);
@@ -276,7 +277,7 @@ function completeMinuteGroups(bars: EodhdBar[], timeframe: Timeframe, size: numb
     const hit = expected.get(start);
     if (hit !== undefined) return hit;
     let n = 0;
-    for (let i = 0; i < size; i++) if (forexOpen(start + i * 60_000)) n++;
+    for (let i = 0; i < size; i++) if (marketOpen(symbol, start + i * 60_000)) n++;
     expected.set(start, n);
     return n;
   };

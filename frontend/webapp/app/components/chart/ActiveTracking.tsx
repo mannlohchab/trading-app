@@ -2,7 +2,7 @@
 // is on. Switched on, TradingGurukul AI marks the range the price is trading in (its track_range tool) and
 // the engine watches live prices. When the price clearly leaves the range, the engine tells the
 // assistant in the Chart's chat, which marks the new range and says what to do; the reply also
-// shows as a notice (and is read aloud when "read replies aloud" or voice chat is on).
+// shows as a notice.
 import { useEffect, useRef, useState } from "react";
 import { useAiChat } from "../../lib/ai-chat";
 import { formatPrice } from "../../lib/format";
@@ -27,7 +27,7 @@ import {
   type TrackedRange,
 } from "../../lib/tracking";
 import { useQuote, useTradingStore } from "../../lib/trading-store";
-import { speakable } from "../../lib/voice";
+import { plainText } from "../../lib/plain-text";
 import { RadarIcon } from "../ai/chat-parts";
 import { useToast } from "../ui/Toast";
 import { applyChartChange } from "./chart-control";
@@ -54,6 +54,12 @@ function stopHere(symbol: string, interval: string) {
  * range, or watching it. Another pair or timeframe shows "Track" again until it is pressed there;
  * coming back to a tracked chart picks its range up without asking the assistant again.
  */
+/** The start of a reply, on one line, for a notice. */
+function preview(reply: string): string {
+  const text = plainText(reply).replace(/\s+/g, " ");
+  return text.length > 150 ? `${text.slice(0, 149)}…` : text;
+}
+
 export function TrackingToggle() {
   const tracking = useTracking();
   const { symbol, interval, pricePrecision } = useTradingStore();
@@ -187,7 +193,7 @@ export function TrackingEngine() {
       id: "ai-chart",
       tone: "info",
       title: `${sym} · watching ${priceText(set.low)} – ${priceText(set.high)}`,
-      description: speakable(result.text, 150) || undefined,
+      description: preview(result.text) || undefined,
       duration: 12_000,
       action: { label: "Open chat", onClick: openChartChat },
     });

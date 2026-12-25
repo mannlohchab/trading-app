@@ -720,3 +720,42 @@ describe('a pair the delayed quote has no prices for (gold)', () => {
     expect(daily.at(-1)!.openTime).toBe(utc(0, 0, 0, 9));
   });
 });
+
+describe('gold over the Christmas close', () => {
+  const CLOSE = Date.UTC(2026, 11, 24, 18, 45);
+  // Real minutes up to the early close, then one stray quote an hour until Sunday.
+  const bars: EodhdBar[] = [];
+  for (let t = CLOSE - 12 * HOUR; t < CLOSE; t += MIN) bars.push({ time: t, open: 3637, high: 3638, low: 3636, close: 3637 });
+  for (let t = CLOSE + 15 * MIN; t < CLOSE + 76 * HOUR; t += HOUR) bars.push({ time: t, open: 3600, high: 3600, low: 3600, close: 3600 });
+  const http = {
+    intraday: async (_s: string, _i: string, from: number, to: number) => bars.filter(b => b.time >= from && b.time <= to),
+    daily: async () => [{ time: Date.UTC(2026, 11, 23), open: 3630, high: 3650, low: 3620, close: 3640 }], quotes: async () => new Map(),
+  } as unknown as EodhdHttp;
+
+  test('charts end at the close, even when it is longer ago than one request looks back', async () => {
+    // Sunday 27 December, just before gold opens again: more than three days after the close.
+    const provider = new EodhdRestProvider({ http, now: () => Date.UTC(2026, 11, 27, 22, 50) });
+    provider.live = { prices: () => new Map(), minuteBars: () => [] };
+    provider.minuteHistory = async (_s, from, to) => bars.filter(b => b.time >= from && b.time <= to);
+    const m1 = await provider.fetchCandles('XAUUSD', '1m', { limit: 5 });
+    expect(m1).toHaveLength(5);
+    expect(m1.at(-1)!.openTime).toBe(CLOSE - MIN);
+    const h1 = await provider.fetchCandles('XAUUSD', '1h', { limit: 3 });
+    expect(h1.map(c => c.openTime)).toEqual([16, 17, 18].map(h => Date.UTC(2026, 11, 24, h)));
+    expect(h1.every(c => c.low === '3636')).toBe(true);
+  });
+
+  test('stray live quotes move no price, for gold or currency pairs', () => {
+    const h = feedHarness();
+    h.feed.setTopics([ticker('XAUUSD'), candles('XAUUSD'), ticker('EURUSD')]);
+    h.sockets[0]!.receive({ status_code: 200, message: 'Authorized' });
+    const christmas = Date.UTC(2026, 11, 25, 6, 32);
+    h.setNow(christmas);
+    h.tick('XAUUSD', 3634.75);
+    h.tick('EURUSD', 1.07);
+    h.advance(1000);
+    expect(h.events).toEqual([]);
+    expect(h.feed.minuteBars('EURUSD', 0, christmas)).toEqual([]);
+    expect(h.feed.minuteBars('XAUUSD', 0, christmas)).toEqual([]);
+  });
+});

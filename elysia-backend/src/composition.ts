@@ -4,7 +4,7 @@ import { config } from './config';
 import { db } from './db/client';
 import { clientIpResolver } from './http/client-ip';
 import { createLogger } from './logger';
-import { createAiModule, FREE_VISION_PROFILE, MIMO_DEFAULT_MODEL, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS, OpenRouterChatProvider, WorkersAiProvider } from './modules/ai';
+import { CEREBRAS_MODELS, CerebrasChatProvider, createAiModule, FREE_VISION_PROFILE, MIMO_DEFAULT_MODEL, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS, OpenRouterChatProvider, WorkersAiProvider } from './modules/ai';
 import { backtestGateway } from './modules/ai/infrastructure/gateways';
 import { backtestResearchGateway } from './modules/ai/infrastructure/backtest-research.gateway';
 import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testing.gateway';
@@ -102,13 +102,13 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     requireActiveUser: identity.requireActiveUser,
     // With a MiMo key, MiMo answers chat and OpenRouter's free models back it up, unless free Nemotron is made
     // first (config.ai.nemotronFirst). Without one: free Nemotron / Workers AI.
-    providers: config.ai.mimo
+    providers: [...(config.ai.cerebras ? [new CerebrasChatProvider(config.ai.cerebras)] : []), ...(config.ai.mimo
       ? [...(config.ai.openRouter ? [new OpenRouterChatProvider(config.ai.openRouter)] : []), new MimoChatProvider(config.ai.mimo)]
       : [
         ...(config.ai.openRouter ? [new OpenRouterChatProvider(config.ai.openRouter)] : []),
         ...(config.ai.cloudflare ? [new WorkersAiProvider(config.ai.cloudflare)] : []),
-      ],
-    models: config.ai.mimo
+      ])],
+    models: [...(config.ai.cerebras ? CEREBRAS_MODELS : []), ...(config.ai.mimo
       ? [...(config.ai.nemotronFirst ? [NEMOTRON_FREE_MODEL] : []), ...(config.ai.mimo.chatModel
         ? [{
           id: MIMO_DEFAULT_MODEL,
@@ -125,7 +125,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
       : [
         ...(config.ai.openRouter ? [NEMOTRON_FREE_MODEL, FREE_VISION_PROFILE] : []),
         ...WORKERS_AI_MODELS,
-      ],
+      ])],
     defaultModelId: config.ai.defaultModel,
     fallbackModelIds: config.ai.fallbackModels,
     limits: config.ai.limits,

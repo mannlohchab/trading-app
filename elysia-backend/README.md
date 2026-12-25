@@ -245,7 +245,7 @@ All require an ACTIVE user (signed in, phone verified).
 
 - **general:** `language` (BCP 47), `timezone`, `currency`, `theme` (`LIGHT`/`DARK`/`SYSTEM`), `notificationsEnabled`
 - **trading:** `exchange` (code, e.g. `BINANCE`), `marketType` (`SPOT`/`PERPETUAL`/`FUTURES`/`FOREX`), `tradingPair` (an active symbol on that exchange, matching the market type), `timeframe` (`1m`…`1M`), `chartType` (`CANDLES`/`HEIKIN_ASHI`/`BARS`/`LINE`/`AREA`)
-- **ai:** `responseStyle` (`CONCISE`/`BALANCED`/`DETAILED`), `explanationLevel` (`BEGINNER`/`INTERMEDIATE`/`ADVANCED`), `language` (`null` = app language)
+- **ai:** `responseStyle` (`CONCISE`/`BALANCED`/`DETAILED`), `explanationLevel` (`BEGINNER`/`INTERMEDIATE`/`ADVANCED`), `language` (`null` = app language), `studentMode` (`true` = the assistant learns the user's method and asks about its gaps)
 
 Timezone is a single setting, shown in both the profile and `general.timezone`. Errors are `{ error, code, fields? }`; invalid input returns 400 `VALIDATION_ERROR` with a message per field.
 
@@ -501,7 +501,7 @@ not evidence that its position closed.
 - **Workers AI:** `llama-4-scout`, then `mistral-small-3.1`, answer when free Nemotron fails before producing output. `gpt-oss-120b` stays selectable. It uses `reasoning_effort: low` and a 4096-token budget. In a live comparison on 2026-11-12 it was the only Workers Free model that called every tool correctly and refused to write code. GLM-5.3 and DeepSeek V4.1 need the Workers Paid plan.
 - **Persona:** the user's AI preferences (style, explanation level, language) and timezone shape the system prompt.
 
-**Usage and cost.** Every model call is a row in `ai_usage_events` with tokens, Cloudflare neurons, latency, model and status. Daily per-user limits (`AI_DAILY_TURN_LIMIT`, `AI_DAILY_TOKEN_LIMIT`) are checked against it. Measured live: about 150 to 200 neurons per question, while the Workers AI free allowance is 10,000 neurons a day per account.
+**Usage and cost.** Every model call is a row in `ai_usage_events` with tokens, Cloudflare neurons, latency, model and status. Users pick Fast (Cerebras), Normal (MiMo) or Lite (free Nemotron). Per-user daily token limits for Fast and Normal (`AI_DAILY_FAST_TOKEN_LIMIT`, default 800,000; `AI_DAILY_NORMAL_TOKEN_LIMIT`, default 3,000,000) are checked against it; Lite has no limit. Measured live: about 150 to 200 neurons per question, while the Workers AI free allowance is 10,000 neurons a day per account.
 
 ## Strategies (`modules/strategies`)
 

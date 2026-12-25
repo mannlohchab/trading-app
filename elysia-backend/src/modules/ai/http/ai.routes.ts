@@ -17,6 +17,7 @@ import { APP_SCREENS, ASSISTANT_MODES } from '../domain/turn-context';
 import { APP_PAGES, CHART_STYLES } from '../domain/blocks';
 import { isTimeZone } from '../domain/indicator-readings';
 import { TIMEFRAMES } from '../../market/domain/market-options';
+import { AI_MODES } from '../domain/usage-policy';
 
 /** An indicator as the chart labels it: "EMA(20)", "MACD(12, 26, 9)", "Volume". */
 const CHART_INDICATOR_LABEL = /^[A-Za-z][A-Za-z ]{0,19}(\([0-9., ]{1,30}\))?$/;
@@ -41,7 +42,7 @@ const indicatorReading = z.strictObject({
 
 const STATUS: Record<string, 400 | 404 | 409 | 429 | 502 | 503 | 504> = {
   VALIDATION_ERROR: 400, UNKNOWN_MODEL: 400, NOT_FOUND: 404, CONVERSATION_BUSY: 409, LIMIT_REACHED: 409,
-  DAILY_TURN_LIMIT: 429, DAILY_TOKEN_LIMIT: 429, AI_RATE_LIMITED: 429,
+  DAILY_TOKEN_LIMIT: 429, AI_RATE_LIMITED: 429,
   AI_NOT_CONFIGURED: 503, AI_PROVIDER_QUOTA: 503, AI_AUTH_ERROR: 503, AI_MODEL_UNAVAILABLE: 503,
   AI_TIMEOUT: 504, AI_PROVIDER_ERROR: 502,
 };
@@ -162,6 +163,8 @@ const messageBody = z.strictObject({
   /** May be empty when files are attached. */
   content: z.string().max(CONVERSATION_LIMITS.messageMaxChars),
   model: z.string().max(60).optional(),
+  /** Fast, Normal or Lite; `model` wins when both are sent. */
+  mode: z.enum(AI_MODES).optional(),
   stream: z.boolean().default(true),
   context: turnContext.optional(),
   /** Answer again from this question of the user's: it and what follows are replaced (edit, regenerate). */
@@ -406,7 +409,7 @@ export function aiRoutes(deps: {
 
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, c.request.signal]);
-    const turn = assistant.sendMessage({ userId: c.user.id, conversationId, content: body.data.content, modelId: body.data.model, context: body.data.context, replaceFrom: body.data.replaceFrom, rework: body.data.rework, chartImage: body.data.chartImage, attachments: body.data.attachments, signal })[Symbol.asyncIterator]();
+    const turn = assistant.sendMessage({ userId: c.user.id, conversationId, content: body.data.content, modelId: body.data.model, mode: body.data.mode, context: body.data.context, replaceFrom: body.data.replaceFrom, rework: body.data.rework, chartImage: body.data.chartImage, attachments: body.data.attachments, signal })[Symbol.asyncIterator]();
     // Pull the first event before responding so validation/quota/config errors get real status codes.
     const first = await turn.next();
 
