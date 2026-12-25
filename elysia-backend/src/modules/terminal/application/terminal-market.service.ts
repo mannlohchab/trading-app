@@ -4,6 +4,7 @@ import { MarketError } from '../../market/application/errors';
 import type { MarketDataService } from '../../market/application/market-data.service';
 import type { Timeframe } from '../../market/domain/market-options';
 import { LIMITS } from '../../market/domain/rules';
+import { closuresBetween } from '../../market/domain/trading-hours';
 import { terminalExchange, terminalKey, ourExchange, ourTimeframe, parseTerminalKey, SUPPORTED_TERMINAL_TIMEFRAMES, toTerminalBar, toTerminalInstrument, toTerminalQuote, type TerminalInstrument } from '../domain/terminal-shapes';
 
 export type TerminalMarketErrorCode = 'UNKNOWN_INSTRUMENT' | 'UNSUPPORTED_TIMEFRAME';
@@ -25,6 +26,9 @@ const STEP_MS: Record<Timeframe, number> = {
 };
 /** Most stored bars one history request may union in — the most the provider path can return too. */
 const STORED_UNION_LIMIT = CANDLES_PER_CALL * MAX_PAGES;
+
+/** How far ahead a chart is told when a forex or gold market is closed; a page rarely stays open longer. */
+const CLOSURES_AHEAD_MS = 10 * 86_400_000;
 
 const SOURCE_LABEL: Record<string, string> = {
   BINANCE: 'Binance market data',
@@ -97,6 +101,7 @@ export class TerminalMarketService {
       for (const c of stored) if (!byTime.has(c.openTime)) byTime.set(c.openTime, toTerminalBar(c));
     }
     const bars = [...byTime.values()].sort((a, b) => a[0] - b[0]);
+    const now = this.clock.now().getTime();
     return {
       bars,
       tf: input.tf,
@@ -107,6 +112,11 @@ export class TerminalMarketService {
       source: source === 'store' ? 'Stored history (the exchange is unavailable right now)' : SOURCE_LABEL[parsed.exchange] ?? `${terminalExchange(parsed.exchange)} market data`,
       instrument,
       utc_sessions: parsed.exchange !== 'NSE',
+      // Unix seconds, for the chart's "Market open / closed" label.
+      ...(parsed.exchange === 'FOREX' && {
+        closures: closuresBetween(parsed.symbol, now, now + CLOSURES_AHEAD_MS).map(([a, b]) => [a / 1000, b / 1000]),
+        closures_until: Math.floor((now + CLOSURES_AHEAD_MS) / 1000),
+      }),
     };
   }
 

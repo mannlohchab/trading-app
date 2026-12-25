@@ -9,7 +9,7 @@ import type { Timeframe } from '../../domain/market-options';
 import type { Candle, Topic } from '../../domain/types';
 import { makeTicker, price, type DailyStats, type ForexQuote } from '../forex-ticker';
 import { bucketStart, nextBucketStart, UTC_OFFSET_MS } from '../ist-time';
-import { forexOpen } from '../../domain/trading-hours';
+import { forexOpen, marketOpen } from '../../domain/trading-hours';
 import { LiveCandleBuilder } from '../live-candles';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, type EodhdListing } from './eodhd-catalog';
 import type { EodhdBar } from './eodhd-http';
@@ -127,8 +127,8 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   }
 
   minuteBars(symbol: string, from: number, to: number): EodhdBar[] {
-    // Weekend minutes recorded before prices were checked against the market's hours stay hidden.
-    return (this.minutes.get(symbol) ?? []).filter(b => b.time >= from && b.time <= to && forexOpen(b.time)).map(b => ({ ...b }));
+    // Minutes from a close recorded before prices were checked against the market's hours stay hidden.
+    return (this.minutes.get(symbol) ?? []).filter(b => b.time >= from && b.time <= to && marketOpen(symbol, b.time)).map(b => ({ ...b }));
   }
 
   /**
@@ -230,7 +230,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
 
   private onPrice(symbol: string, q: ForexQuote) {
     // The market is shut: a stray quote is not a price, so it moves no candle, minute or ticker.
-    if (!forexOpen(q.time)) return;
+    if (!marketOpen(symbol, q.time)) return;
     this.quoteBook.set(symbol, q);
     this.record(symbol, q.bid, q.time);
     const listing = this.bySymbol.get(symbol)!;
@@ -326,7 +326,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   private mergeStored(symbol: string, stored: EodhdBar[]) {
     const now = this.now();
     const incoming = stored.filter(b =>
-      b.time > 0 && b.time <= now && forexOpen(b.time) && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
+      b.time > 0 && b.time <= now && marketOpen(symbol, b.time) && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
     if (!incoming.length) return;
     const byTime = new Map<number, EodhdBar>();
     for (const bar of incoming) byTime.set(bar.time, { ...bar });

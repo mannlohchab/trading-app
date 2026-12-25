@@ -117,7 +117,7 @@ export class MarketDataService {
       const candles = await this.deps.cache
         .getOrLoad(key, ttl, async () => {
           const now = this.deps.clock.now().getTime();
-          const fetched = withoutClosedMarket(provider.exchange, input.timeframe, await provider.fetchCandles(symbol, input.timeframe, { limit }))
+          const fetched = withoutClosedMarket(provider.exchange, symbol, input.timeframe, await provider.fetchCandles(symbol, input.timeframe, { limit }))
             .filter(isValidCandle)
             .map(c => ({ ...c, isClosed: c.isClosed && c.closeTime < now }));
           const closed = fetched.filter(c => c.isClosed);
@@ -127,7 +127,7 @@ export class MarketDataService {
           return fetched;
         })
         .catch(async () => {
-          const stored = withoutClosedMarket(provider.exchange, input.timeframe, await this.deps.candles.latest(instrument.id, input.timeframe, { limit }).catch(() => []));
+          const stored = withoutClosedMarket(provider.exchange, symbol, input.timeframe, await this.deps.candles.latest(instrument.id, input.timeframe, { limit }).catch(() => []));
           const newest = stored.at(-1);
           return newest && this.deps.clock.now().getTime() - newest.closeTime <= SPARKLINE_STORED_MAX_AGE_MS ? stored : [];
         });
@@ -151,7 +151,7 @@ export class MarketDataService {
       const key = `candles:${provider.exchange}:${instrument.symbol}:${input.timeframe}:${limit}:${input.endTime ?? 'latest'}`;
       const candles = await this.deps.cache.getOrLoad(key, input.endTime === undefined ? 3_000 : 60_000, async () =>
         // Forex bars from while the market was shut are stray quotes: never shown, never stored.
-        withoutClosedMarket(provider.exchange, input.timeframe, await provider.fetchCandles(instrument.symbol, input.timeframe, { limit, endTime: input.endTime }))
+        withoutClosedMarket(provider.exchange, instrument.symbol, input.timeframe, await provider.fetchCandles(instrument.symbol, input.timeframe, { limit, endTime: input.endTime }))
           .filter(isValidCandle)
           .map(c => ({ ...c, isClosed: c.closeTime < now })),
       );
@@ -163,7 +163,7 @@ export class MarketDataService {
     } catch (error) {
       if (!(error instanceof ProviderUnavailableError)) throw error;
       // Also hides weekend bars stored before the market-hours check existed.
-      const stored = withoutClosedMarket(provider.exchange, input.timeframe, await this.deps.candles.latest(instrument.id, input.timeframe, { limit, endTime: input.endTime }));
+      const stored = withoutClosedMarket(provider.exchange, instrument.symbol, input.timeframe, await this.deps.candles.latest(instrument.id, input.timeframe, { limit, endTime: input.endTime }));
       this.deps.log?.(`${provider.exchange} ${instrument.symbol} ${input.timeframe} candles failed (${error.message}); serving ${stored.length} stored candle(s)`);
       if (!stored.length) throw new MarketError('PROVIDER_UNAVAILABLE', `${provider.exchange} market data is temporarily unavailable.`);
       return { ...result, source: 'store', candles: stored };
@@ -180,7 +180,7 @@ export class MarketDataService {
     }
     const provider = this.provider(input.exchange);
     const instrument = await this.instrument(provider.exchange, input.symbol);
-    return withoutClosedMarket(provider.exchange, input.timeframe, await this.deps.candles.range(instrument.id, input.timeframe, { start: input.start, end: input.end, limit: input.limit }));
+    return withoutClosedMarket(provider.exchange, instrument.symbol, input.timeframe, await this.deps.candles.range(instrument.id, input.timeframe, { start: input.start, end: input.end, limit: input.limit }));
   }
 
   /** How much history is stored for one symbol, per timeframe (Unix milliseconds). */
