@@ -44,10 +44,9 @@ test('gold opens an hour after forex on Sunday and breaks for an hour every day'
   expect(marketOpen('EURUSD', at(16, 22))).toBe(true); // currencies have no daily break
 });
 
-test('gold closes for holidays; currency pairs keep the forex week', () => {
+test('gold closes for holidays', () => {
   expect([gold(at(24, 18, 44)), gold(at(24, 18, 45)), gold(at(24, 23, 30)), gold(at(25, 6, 32)), gold(at(27, 22, 59)), gold(at(27, 23))])
     .toEqual([true, false, false, false, false, true]);
-  expect(marketOpen('EURUSD', at(25, 6, 32))).toBe(true);
   expect([gold(at(31, 21, 59)), gold(at(31, 23, 30)), gold(Date.UTC(2027, 0, 1, 15)), gold(Date.UTC(2027, 0, 3, 23))]).toEqual([true, false, false, true]);
   // A Monday holiday stops at 14:30 New York and carries on at 18:00.
   expect([gold(Date.UTC(2027, 0, 18, 19, 29)), gold(Date.UTC(2027, 0, 18, 19, 30)), gold(Date.UTC(2027, 0, 18, 23))]).toEqual([true, false, true]);
@@ -67,5 +66,26 @@ test('the last trading time looks back over a long close', () => {
 
 test('upcoming closes are listed for the chart', () => {
   expect(closuresBetween('XAUUSD', at(23, 20), at(28, 0))).toEqual([[at(23, 22), at(23, 23)], [at(24, 18, 45), at(27, 23)]]);
-  expect(closuresBetween('EURUSD', at(23, 20), at(28, 0))).toEqual([[at(25, 22), at(27, 22)]]);
+  expect(closuresBetween('EURUSD', at(23, 20), at(28, 0))).toEqual([[at(24, 22), at(27, 22)]]);
+});
+
+test('currency pairs close for Christmas and New Year from 17:00 New York the evening before', () => {
+  const open = (y: number, m: number, d: number, h: number, min = 0) => forexOpen(Date.UTC(y, m - 1, d, h, min));
+  // 2026: both are Fridays, so each close runs into the weekend.
+  expect([open(2026, 12, 24, 21, 59), open(2026, 12, 24, 22), open(2026, 12, 25, 14, 38), open(2026, 12, 27, 21, 59), open(2026, 12, 27, 22)])
+    .toEqual([true, false, false, false, true]);
+  expect([open(2026, 12, 31, 21, 59), open(2026, 12, 31, 22), open(2027, 1, 1, 15), open(2027, 1, 3, 22)]).toEqual([true, false, false, true]);
+  // 2025: Christmas is a Thursday, and trading is back that evening.
+  expect([open(2025, 12, 24, 22), open(2025, 12, 25, 21, 59), open(2025, 12, 25, 22), open(2025, 12, 26, 12)]).toEqual([false, false, true, true]);
+  // 2028: Christmas is a Monday, so Sunday evening does not open.
+  expect([open(2028, 12, 24, 23), open(2028, 12, 25, 22)]).toEqual([false, true]);
+  // American holidays do not close forex.
+  expect([open(2026, 11, 26, 20), open(2027, 7, 5, 15)]).toEqual([true, true]);
+});
+
+test('the stray currency candles of Christmas 2026 are hidden, the real ones kept', () => {
+  const kept = (tf: '1m' | '1h' | '1d', ...times: number[]) => withoutClosedMarket('FOREX', 'EURUSD', tf, times.map(bar)).map(c => c.openTime);
+  expect(kept('1m', at(24, 21, 59), at(24, 22), at(25, 14, 38), at(27, 22))).toEqual([at(24, 21, 59), at(27, 22)]);
+  expect(kept('1h', at(24, 21), at(25, 3), at(27, 22))).toEqual([at(24, 21), at(27, 22)]);
+  expect(kept('1d', at(24, 0), at(25, 0), at(26, 0), at(27, 0))).toEqual([at(24, 0), at(27, 0)]);
 });

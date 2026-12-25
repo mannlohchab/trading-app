@@ -1,7 +1,8 @@
 // When spot forex and spot gold trade. Pure: no framework or I/O.
 //
 // Forex runs from Sunday 17:00 to Friday 17:00 New York time: 22:00 UTC in winter and 21:00 UTC in
-// summer, which New York time follows by itself. Gold follows the CME metals session: Sunday 18:00
+// summer, which New York time follows by itself. It also closes for Christmas and New Year's Day.
+// Gold follows the CME metals session: Sunday 18:00
 // to Friday 17:00, with a break from 17:00 to 18:00 every day, and it closes for holidays. Outside
 // those hours data vendors still send the odd quote, often far from the price; those are not
 // trading and must not become candles.
@@ -30,9 +31,20 @@ function newYork(ms: number): NewYorkTime {
 
 const at = (hour: number, minute = 0) => hour * 60 + minute;
 
+/**
+ * The two days currency pairs do not trade, as New York month and day. A forex day runs from 17:00 to
+ * 17:00, so each close starts at 17:00 the evening before. The same dates every year: nothing to
+ * update. Other bank holidays only thin the market; it stays open.
+ */
+const FOREX_HOLIDAYS = new Set(['12-25', '01-01']);
+const FOREX_HOLIDAY_EVES = new Set(['12-24', '12-31']);
+
+/** Whether currency pairs are trading. Forex has no exchange: these are the hours brokers usually keep. */
 export function forexOpen(ms: number): boolean {
-  const { day, minutes } = newYork(ms);
-  return day === 6 ? false : day === 0 ? minutes >= at(17) : day === 5 ? minutes < at(17) : true;
+  const { date, day, minutes } = newYork(ms);
+  const evening = minutes >= at(17);
+  if (day === 6 || (day === 0 && !evening) || (day === 5 && evening)) return false;
+  return !(evening ? FOREX_HOLIDAY_EVES : FOREX_HOLIDAYS).has(date.slice(5));
 }
 
 /**
@@ -69,7 +81,7 @@ function goldOpen(ms: number): boolean {
   return evening && day !== 5 && (holiday?.reopens ?? true);
 }
 
-/** Whether a FOREX-exchange symbol is trading: gold keeps its own hours, every currency pair the forex week. */
+/** Whether a FOREX-exchange symbol is trading: gold keeps its own hours, every currency pair the forex week and its two holidays. */
 export const marketOpen = (symbol: string, ms: number): boolean => (symbol === 'XAUUSD' ? goldOpen(ms) : forexOpen(ms));
 
 /** Every open and close falls on a quarter hour. */

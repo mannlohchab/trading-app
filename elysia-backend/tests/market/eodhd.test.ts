@@ -745,7 +745,7 @@ describe('gold over the Christmas close', () => {
     expect(h1.every(c => c.low === '3636')).toBe(true);
   });
 
-  test('stray live quotes move no price, while currency pairs still trade', () => {
+  test('stray live quotes move no price, for gold or currency pairs', () => {
     const h = feedHarness();
     h.feed.setTopics([ticker('XAUUSD'), candles('XAUUSD'), ticker('EURUSD')]);
     h.sockets[0]!.receive({ status_code: 200, message: 'Authorized' });
@@ -754,7 +754,8 @@ describe('gold over the Christmas close', () => {
     h.tick('XAUUSD', 3634.75);
     h.tick('EURUSD', 1.07);
     h.advance(1000);
-    expect(new Set(h.events.map(e => (e as { topic: Topic }).topic.symbol))).toEqual(new Set(['EURUSD']));
+    expect(h.events).toEqual([]);
+    expect(h.feed.minuteBars('EURUSD', 0, christmas)).toEqual([]);
     expect(h.feed.minuteBars('XAUUSD', 0, christmas)).toEqual([]);
   });
 });
