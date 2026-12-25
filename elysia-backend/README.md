@@ -245,7 +245,7 @@ All require an ACTIVE user (signed in, phone verified).
 
 - **general:** `language` (BCP 47), `timezone`, `currency`, `theme` (`LIGHT`/`DARK`/`SYSTEM`), `notificationsEnabled`
 - **trading:** `exchange` (code, e.g. `BINANCE`), `marketType` (`SPOT`/`PERPETUAL`/`FUTURES`/`FOREX`), `tradingPair` (an active symbol on that exchange, matching the market type), `timeframe` (`1m`…`1M`), `chartType` (`CANDLES`/`HEIKIN_ASHI`/`BARS`/`LINE`/`AREA`)
-- **ai:** `responseStyle` (`CONCISE`/`BALANCED`/`DETAILED`), `explanationLevel` (`BEGINNER`/`INTERMEDIATE`/`ADVANCED`), `language` (`null` = app language)
+- **ai:** `responseStyle` (`CONCISE`/`BALANCED`/`DETAILED`), `explanationLevel` (`BEGINNER`/`INTERMEDIATE`/`ADVANCED`), `language` (`null` = app language), `studentMode` (`true` = the assistant learns the user's method and asks about its gaps)
 
 Timezone is a single setting, shown in both the profile and `general.timezone`. Errors are `{ error, code, fields? }`; invalid input returns 400 `VALIDATION_ERROR` with a message per field.
 

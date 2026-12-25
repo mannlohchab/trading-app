@@ -1,0 +1,1 @@
+ALTER TABLE "user_preferences" ADD COLUMN "ai_student_mode" boolean DEFAULT false NOT NULL;

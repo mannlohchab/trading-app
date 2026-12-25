@@ -6,15 +6,15 @@ export type Preferences = {
   general: { language: string; timezone: string; currency: string; theme: Theme; notificationsEnabled: boolean };
   /** `exchange` is an exchange code (e.g. "BINANCE"), `tradingPair` a symbol on it (e.g. "BTCUSDT"). */
   trading: { exchange: string | null; marketType: MarketType; tradingPair: string | null; timeframe: Timeframe; chartType: ChartType };
-  /** `language` null = reply in the app language. `customInstructions`: the user's own standing instructions to the assistant. */
-  ai: { responseStyle: AiResponseStyle; explanationLevel: AiExplanationLevel; language: string | null; customInstructions: string | null };
+  /** `language` null = reply in the app language. `customInstructions`: the user's own standing instructions to the assistant. `studentMode`: the assistant is the student and the user its mentor. */
+  ai: { responseStyle: AiResponseStyle; explanationLevel: AiExplanationLevel; language: string | null; customInstructions: string | null; studentMode: boolean };
 };
 
 /** Must match the column defaults in db/schema/profiles/user-preferences.ts (a test checks this). */
 export const DEFAULT_PREFERENCES: Preferences = {
   general: { language: 'en', timezone: 'UTC', currency: 'USDT', theme: 'SYSTEM', notificationsEnabled: true },
   trading: { exchange: null, marketType: 'SPOT', tradingPair: null, timeframe: '1h', chartType: 'CANDLES' },
-  ai: { responseStyle: 'BALANCED', explanationLevel: 'BEGINNER', language: null, customInstructions: null },
+  ai: { responseStyle: 'BALANCED', explanationLevel: 'BEGINNER', language: null, customInstructions: null, studentMode: false },
 };
 
 export const CUSTOM_INSTRUCTIONS_MAX_CHARS = 1500;

@@ -55,6 +55,22 @@ describe('lesson rules', () => {
     // Without a lesson store (older setups) nothing about lessons is said.
     expect(buildSystemPrompt(persona)).not.toContain('Learning from the user');
   });
+
+  test('student mode makes the assistant the student, with or without lessons', () => {
+    const persona = { responseStyle: 'BALANCED' as const, explanationLevel: 'INTERMEDIATE' as const, language: null, timezone: 'UTC', studentMode: true };
+    const none = buildSystemPrompt(persona, { lessons: [] });
+    expect(none).toContain('## Student mode');
+    expect(none).toContain('They have not taught you any of their method yet');
+    const some = buildSystemPrompt(persona, { lessons: [lesson({ title: 'London breakout' })] });
+    expect(some).toContain('## Student mode');
+    expect(some).toContain('- [l1] London breakout');
+    // One identity at a time: the student replaces the colleague who already knows the playbook.
+    expect(some).not.toContain('sharp colleague');
+    expect(some).not.toContain('They have not taught you any');
+    // Off, or with nowhere to save lessons, it is not mentioned.
+    expect(buildSystemPrompt({ ...persona, studentMode: false }, { lessons: [] })).not.toContain('Student mode');
+    expect(buildSystemPrompt(persona)).not.toContain('Student mode');
+  });
 });
 
 describe('assistant lessons', () => {
@@ -72,6 +88,21 @@ describe('assistant lessons', () => {
     return http.post(`/api/v1/ai/conversations/${id}/messages`, { content, stream: false });
   };
   const toolResults = (i: number) => t.model.requests[i]!.messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content as string));
+
+  test('switching student mode on in the preferences reaches the next answer, and off again', async () => {
+    const other = await activeUser(t);
+    const systemPrompt = async () => {
+      t.model.script([text('Hi.'), done()]);
+      expect((await ask('Hello', other.c)).status).toBe(201);
+      return t.model.requests.at(-1)!.messages[0]!.content as string;
+    };
+    expect(await systemPrompt()).not.toContain('## Student mode');
+    const saved = await other.c.patch('/api/v1/me/preferences', { ai: { studentMode: true } });
+    expect(saved.body.ai).toMatchObject({ studentMode: true, responseStyle: 'BALANCED' });
+    expect(await systemPrompt()).toContain('## Student mode');
+    await other.c.patch('/api/v1/me/preferences', { ai: { studentMode: false } });
+    expect(await systemPrompt()).not.toContain('## Student mode');
+  });
 
   test('a taught strategy is saved, shown under the answer, and in every later prompt', async () => {
     t.model.script(

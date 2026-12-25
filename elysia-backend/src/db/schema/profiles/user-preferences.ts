@@ -44,6 +44,8 @@ export const userPreferences = pgTable(
     aiLanguage: varchar({ length: 16 }),
     /** What the user told the assistant to keep in mind in every answer (Customize AI); null = none. */
     aiCustomInstructions: varchar({ length: 1500 }),
+    /** Student mode: the assistant learns the user's method and asks about its gaps. */
+    aiStudentMode: boolean().notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
