@@ -194,3 +194,16 @@ test('times the assistant reads from a backtest also come as UTC dates, not only
   expect(summary.rangeUtc).toEqual({ start: '2026-11-26T04:00:00.000Z', end: '2026-11-27T13:00:00.000Z' });
   expect(summary.range).toEqual({ start: entryTime, end: exitTime });
 });
+
+test('a backtest asked to end in the future runs to now and says so; one that starts there is passed on as asked', async () => {
+  const ranges: { start?: number; end?: number }[] = [];
+  const research = { create: async (_: string, input: { range: { start?: number; end?: number } }) => { ranges.push(input.range); return { id: runId, status: 'PENDING' }; } } as unknown as BacktestResearchGateway;
+  const tool = createResearchTools({ research: { gateway: research, userId }, drafts: new Map() }).find(t => t.spec.name === 'run_backtest')!;
+  const now = Date.now(), day = 86_400_000;
+  const out = await tool.run({ strategyId: runId, range: { start: now - 30 * day, end: now + day } });
+  // No end: the backtest service runs to its own current time.
+  expect(ranges[0]).toEqual({ start: now - 30 * day });
+  expect(out.result).toMatchObject({ id: runId, rangeNote: expect.stringContaining('runs to now') });
+  await tool.run({ strategyId: runId, range: { start: now + day, end: now + 2 * day } });
+  expect(ranges[1]).toEqual({ start: now + day, end: now + 2 * day });
+});

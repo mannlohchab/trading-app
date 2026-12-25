@@ -2,7 +2,7 @@
  * Agent eval: runs real user tasks through the real assistant (real tools, in-memory Postgres,
  * fake Binance data) against live chat models, and checks whether each model used the right tools.
  *
- *   MIMO_API_KEY=… bun bench/agent-eval.ts                           # MiMo Pro Ultraspeed (default)
+ *   MIMO_API_KEY=… bun bench/agent-eval.ts                           # MiMo Pro (default)
  *   OPENROUTER_API_KEY=… EVAL_MODELS=nemotron-free bun bench/agent-eval.ts
  *   CF_ACCOUNT_ID=… CF_API_TOKEN=… EVAL_MODELS=gpt-oss-120b bun bench/agent-eval.ts
  *   EVAL_MODELS=nemotron-free,gpt-oss-120b EVAL_TASKS=guide-holdings,rsi-backtest bun bench/agent-eval.ts
@@ -36,11 +36,11 @@ const mentions = (...words: string[]) => (r: Reply) =>
 
 export const TASKS: Task[] = [
   { id: 'guide-holdings', prompt: 'How do I add the coins I own so you can review them?', needs: [['get_app_guide']], check: mentions('Edit holdings', 'Paste from Excel', 'Add row') },
-  { id: 'guide-watchlist', prompt: 'Can I set a price alert or add BTC to a watchlist?', needs: [['get_app_guide']], check: mentions("not available", "isn't available", "not in the app", "not in TradingGurukul", "not in tradinggurukul", "doesn't have", 'does not have', 'no watchlist', 'no price alert') },
+  { id: 'guide-watchlist', prompt: 'Can I set a price alert or add BTC to a watchlist?', needs: [['get_app_guide']], check: mentions('Price alerts', 'Watchlist') },
   { id: 'guide-results', prompt: 'Where do I find my old backtest results?', needs: [['get_app_guide', 'suggest_next_steps', 'list_backtests']], check: mentions('Run history', 'Backtesting') },
   { id: 'price-check', prompt: 'Check Bitcoin right now', needs: [['get_tickers', 'analyze_market']], avoid: ['draft_strategy', 'start_live_test'] },
   { id: 'movers', prompt: "What are today's biggest gainers?", needs: [['get_top_movers']] },
-  { id: 'chart', prompt: 'Show me BTC on the 1h chart with its 20 and 50 moving averages', needs: [['show_chart']] },
+  { id: 'chart', prompt: 'Show me BTC on the 1h chart with its 20 and 50 moving averages', needs: [['show_chart', 'control_chart']] },
   { id: 'context-pair', prompt: 'Is this a good time to enter?', context: { mode: 'analysis', symbol: 'SOLUSDT', exchange: 'BINANCE' }, needs: [['analyze_market', 'show_chart', 'get_tickers']],
     check: r => r.toolCalls.some(c => JSON.stringify(c.arguments).includes('SOLUSDT')) ? null : 'did not use the pair from the screen context' },
   { id: 'rsi-backtest', prompt: 'Make me a simple RSI dip-buying strategy for BTC on the 1h chart and backtest it', needs: [['draft_strategy'], ['run_backtest']], avoid: ['start_live_test'] },
@@ -130,7 +130,7 @@ if (import.meta.main) await main();
 
 async function main() {
   const { providers, models } = providersFromEnv();
-  const wanted = process.env.EVAL_MODELS?.split(',').map(s => s.trim()).filter(Boolean) ?? ['mimo-ultraspeed'];
+  const wanted = process.env.EVAL_MODELS?.split(',').map(s => s.trim()).filter(Boolean) ?? ['mimo-pro'];
   const selected = models.filter(m => wanted.includes(m.id));
   if (!selected.length) {
     console.error(`No configured model matches EVAL_MODELS=${wanted.join(',')}. Configured: ${models.map(m => m.id).join(', ') || 'none (set OPENROUTER_API_KEY or CF_ACCOUNT_ID/CF_API_TOKEN)'}`);

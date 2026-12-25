@@ -377,7 +377,7 @@ export class AssistantService {
               maxOutputTokens: model.maxOutputTokens,
               temperature: 0.3,
               ...(model.reasoningEffort && { reasoningEffort: model.reasoningEffort }),
-              ...((thinkingOff || (simple && loaded.size === startingGroups)) && { disableThinking: true }),
+              ...((thinkingOff || model.thinkingOff || (simple && loaded.size === startingGroups)) && { disableThinking: true }),
               signal: input.signal,
             })) {
               firstOutputMs ??= Date.now() - started;
@@ -395,7 +395,7 @@ export class AssistantService {
             await usage.record({ userId: input.userId, conversationId: conversation.id, turnId, provider: model.provider, model: model.id, status: 'SUCCEEDED', usage: done?.usage ?? { inputTokens: 0, outputTokens: 0 }, toolCalls: round.calls.length, latencyMs: Date.now() - started, firstOutputMs, context });
             // Hidden thinking used the whole output budget, so nothing came out: redo this step once
             // without thinking rather than end the turn with an empty reply.
-            if (done?.finishReason === 'length' && !round.text && !round.calls.length && !markup.removed && !thinkingOff) {
+            if (done?.finishReason === 'length' && !round.text && !round.calls.length && !markup.removed && !thinkingOff && !model.thinkingOff) {
               this.deps.log?.(`Model ${model.id} spent its output budget thinking; retrying the step without thinking`);
               thinkingOff = true;
               total = sumUsage(total, done.usage);
@@ -544,7 +544,7 @@ export class AssistantService {
     const byId = (id: string) => available.find(m => m.id === id);
     if (requested && !byId(requested)) throw new AssistantError('UNKNOWN_MODEL', `Unknown or unavailable model "${requested}".`, { models: available.map(m => m.id) });
     const first = byId(requested ?? this.deps.defaultModelId) ?? available[0]!;
-    const rest = this.deps.fallbackModelIds.map(byId).filter((m): m is ModelProfile => !!m && m.id !== first.id);
+    const rest = [...new Set(this.deps.fallbackModelIds)].map(byId).filter((m): m is ModelProfile => !!m && m.id !== first.id);
     return [first, ...rest];
   }
 

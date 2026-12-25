@@ -68,6 +68,8 @@ export type ModelProfile = {
   /** For reasoning models this budget also covers their hidden thinking. */
   maxOutputTokens: number;
   reasoningEffort?: 'low' | 'medium' | 'high';
+  /** Never does hidden thinking: every call is sent with thinking switched off. */
+  thinkingOff?: boolean;
 };
 
 // ---------------------------------------------------------------------------

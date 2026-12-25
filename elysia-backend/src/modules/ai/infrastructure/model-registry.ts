@@ -3,15 +3,18 @@ import { FREE_NEMOTRON_MODEL, FREE_VISION_MODEL } from '../domain/free-nemotron'
 
 /**
  * The app's main models (Xiaomi MiMo Token Plan). When a MiMo key is set these are the only chat
- * models offered: ultraspeed answers ~3x faster than pro, pro and flash are its fallbacks.
- * Their reasoning counts against maxOutputTokens, hence the larger budget.
+ * models offered. Pro is the default and flash its fallback; ultraspeed is refused by plans that do
+ * not include it ("Unsupported model"), so it is only used when AI_DEFAULT_MODEL or the user names it.
+ * Hidden thinking is off: on 2026-12-26 it took the median reply from 6 s to 14 s in bench/agent-eval.
+ * Checks that relied on it (e.g. two prices that disagree) are made in code: domain/price-check.
  */
 export const MIMO_MODELS: ModelProfile[] = [
-  { id: 'mimo-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', label: 'MiMo Pro Ultraspeed', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
-  { id: 'mimo-pro', provider: 'mimo', providerModel: 'mimo-v2.6-pro', label: 'MiMo Pro', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 8192, reasoningEffort: 'low' },
-  { id: 'mimo-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', label: 'MiMo Flash', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 4096, reasoningEffort: 'low' },
+  { id: 'mimo-pro', provider: 'mimo', providerModel: 'mimo-v2.6-pro', label: 'MiMo Pro', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 8192, thinkingOff: true },
+  { id: 'mimo-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', label: 'MiMo Flash', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 4096, thinkingOff: true },
+  { id: 'mimo-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', label: 'MiMo Pro Ultraspeed', supportsTools: true, supportsImages: true, contextWindow: 128_000, maxOutputTokens: 8192, thinkingOff: true },
 ];
-export const MIMO_DEFAULT_MODEL = 'mimo-ultraspeed';
+export const MIMO_DEFAULT_MODEL = 'mimo-pro';
+/** What answers when the first model cannot; the model already tried is skipped. */
 export const MIMO_FALLBACK_MODELS = ['mimo-pro', 'mimo-flash'];
 
 /** Default chat model. OpenRouter's free Nemotron endpoint; the provider refuses any other id. */

@@ -32,6 +32,10 @@ function requestHeaders(baseUrl: string, apiKey: string, sessionId?: string): Re
   };
 }
 
+/** Thinking off, for MiMo's own endpoint only: another OpenAI-compatible service may refuse the field. */
+const noThinking = (options: MimoOptions) =>
+  /(^|\.)xiaomimimo\.com$/i.test(new URL(options.baseUrl ?? MIMO_DEFAULT_BASE_URL).hostname) ? { thinking: { type: 'disabled' } } : {};
+
 /** POSTs to /chat/completions and maps failures to AiProviderError (never echoing the key). */
 async function post(options: MimoOptions, body: Record<string, unknown>, signal: AbortSignal | undefined, defaultTimeoutMs: number, what: string, sessionId?: string): Promise<{ response: Response; timeout: AbortSignal }> {
   const timeout = AbortSignal.timeout(options.timeoutMs ?? defaultTimeoutMs);
@@ -218,6 +222,7 @@ export class MimoResearchModel implements ResearchModel {
       messages: input.messages.map(toWire),
       max_tokens: input.maxOutputTokens,
       temperature: 0.2,
+      ...noThinking(this.options),
       ...wireTools(input.tools),
     }, input.signal, 45_000, 'research', input.sessionId);
     const json = await response.json() as { choices?: { message?: { content?: unknown; reasoning_content?: unknown; tool_calls?: WireToolCall[] | null } }[] };
@@ -244,6 +249,7 @@ export class MimoScriptLlm implements BriefScriptLlm {
       model: this.options.model,
       temperature: 0.4,
       max_tokens: 6000,
+      ...noThinking(this.options),
       messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.user }],
     }, input.signal, 180_000, 'write the briefing');
     const json = await response.json() as { choices?: { message?: { content?: string } }[] };

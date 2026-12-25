@@ -23,7 +23,7 @@ const mimoConfig = (() => {
     /** Token Plan keys work only on their region's endpoint (sgp, or cn for China keys). */
     baseUrl: env.MIMO_BASE_URL?.trim() || 'https://token-plan-sgp.xiaomimimo.com/v1',
     /** For non-chat text (research sub-agent, Morning Decode script). */
-    textModel: env.MIMO_TEXT_MODEL?.trim() || 'mimo-v2.6-pro-ultraspeed',
+    textModel: env.MIMO_TEXT_MODEL?.trim() || 'mimo-v2.6-pro',
     /**
      * Chat model id sent to the endpoint. Unset = MiMo's own chat models. Setting it (with a
      * matching MIMO_BASE_URL) points the whole assistant at any OpenAI-compatible API, e.g.
@@ -139,7 +139,8 @@ export const config = {
     // A custom chat model is a single profile, so MiMo's own fallback ids don't apply.
     fallbackModels: mimoConfig
       ? (Boolean(env.OPENROUTER_API_KEY?.trim()) && env.AI_DEFAULT_MODEL?.trim() === 'nemotron-free'
-        ? [MIMO_DEFAULT_MODEL, ...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)]
+        // The default is also in the fallback list; a model listed twice would be tried again and again.
+        ? [...new Set([MIMO_DEFAULT_MODEL, ...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS)])]
         // MiMo first: free Nemotron on OpenRouter is the last resort.
         : [...(mimoConfig.chatModel ? [] : MIMO_FALLBACK_MODELS), ...(env.OPENROUTER_API_KEY?.trim() ? ['nemotron-free'] : [])])
       : list(env.AI_FALLBACK_MODELS ?? 'llama-4-scout,mistral-small-3.1'),

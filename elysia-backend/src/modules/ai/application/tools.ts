@@ -7,6 +7,7 @@ import type { strategyDraftSchema } from '../../strategies';
 import { buildChart, CHART_OVERLAYS, CHART_WARMUP, type ChartCandleInput } from '../domain/chart';
 import { AI_EXCHANGES, normalizeSymbol, resolveExchange } from '../domain/market-symbol';
 import { previousDay } from '../domain/previous-day';
+import { createPriceCheck } from '../domain/price-check';
 import { createAppControlTools } from './app-control-tools';
 import { createTerminalTools } from './terminal-tools';
 import { APP_GUIDE, GUIDE_TOPICS, guideIndex } from '../domain/app-guide';
@@ -103,6 +104,7 @@ export function createTools(
 ): AssistantTool[] {
   let draftCount = 0;
   let chartCount = 0;
+  const prices = createPriceCheck();
   let backtestCount = 0;
   let webResearchCount = 0;
   /** Drafts produced earlier in this turn, so run_backtest can reference draftId. */
@@ -147,8 +149,9 @@ export function createTools(
         }
         const pages = await Promise.all([...groups].map(async ([ex, list]) => (await market.tickers(list, ex)).map(t => ({ exchange: ex, ...t }))));
         const tickers = pages.flat();
+        const priceWarnings = tickers.flatMap(t => prices.note(t.exchange, t.symbol, t.lastPrice, 'the live quote') ?? []);
         return {
-          result: { observedAt: new Date().toISOString(), tickers },
+          result: { ...(priceWarnings.length && { priceWarnings }), observedAt: new Date().toISOString(), tickers },
           blocks: tickers.map(t => ({ type: 'ticker' as const, data: t })),
         };
       },
@@ -183,13 +186,17 @@ export function createTools(
       async ({ symbol, exchange, timeframe, candles, showCard }) => {
         const upper = normalizeSymbol(symbol);
         const ex = resolveExchange(upper, exchange);
-        const [{ summary, source }, daily] = await Promise.all([
+        const [{ summary, source }, daily, quote] = await Promise.all([
           market.analyze(upper, timeframe, candles, ex),
           market.candles(upper, '1d', 5, ex).catch(() => null),
+          // Only to check the candles against; the analysis stands without it.
+          (async () => (await market.tickers([upper], ex))[0])().catch(() => undefined),
         ]);
         if (!summary) throw new ToolInputError(`Not enough candle data for ${upper} on ${timeframe}.`);
         const data = { exchange: ex, symbol: upper, timeframe, source, ...summary };
-        const result = { ...data, previousDay: daily && previousDay(daily.candles, Date.now(), ex) };
+        if (quote) prices.note(ex, upper, quote.lastPrice, 'the live quote');
+        const priceWarning = prices.note(ex, upper, summary.lastClose, `the last closed ${timeframe} candle`, timeframe);
+        const result = { ...(priceWarning && { priceWarning }), ...data, previousDay: daily && previousDay(daily.candles, Date.now(), ex) };
         return { result, blocks: showCard ? [{ type: 'market_analysis' as const, data }] : [] };
       },
     ),
@@ -213,9 +220,11 @@ export function createTools(
         const chart = buildChart({ exchange: ex, symbol: upper, timeframe, chartType, candles: history.candles, visible: candles, overlays, source: history.source });
         if (!chart) throw new ToolInputError(`Not enough candle data for ${upper} on ${timeframe}.`);
         chartCount++;
+        const priceWarning = prices.note(ex, upper, chart.lastClose, `the ${timeframe} chart`, timeframe);
         const first = chart.candles[0]!, last = chart.candles.at(-1)!;
         return {
           result: {
+            ...(priceWarning && { priceWarning }),
             shownToUser: true, exchange: chart.exchange, symbol: upper, timeframe, candles: chart.candles.length,
             from: new Date(first[0]).toISOString(), to: new Date(last[0]).toISOString(),
             lastClose: chart.lastClose, changePercent: chart.changePercent,

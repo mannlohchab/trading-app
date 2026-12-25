@@ -132,6 +132,10 @@ export function createResearchTools(deps: {
     add('list_strategies', 'List this user’s saved strategies and latest version numbers. Use get_strategy to obtain the immutable version identifier and exact definition before pinning it.', page, async args => ({ result: await g.strategies(userId, args) }));
     add('get_strategy', 'Read this user’s full saved strategy definition before testing or changing it.', z.strictObject({ strategyId: uuid }), async ({ strategyId }) => ({ result: await g.strategy(userId, strategyId) }));
     add('run_backtest', 'Backtest supported rules on real historical closed candles for requested dates and timeframe. Default saved mode queues a persistent run and returns its id/status, not completed metrics. Preview is optional and limited to 3,000 bars. Specify capital, fees, slippage, spread, participation and sampling statistics when requested. Use one saved strategyId, current draftId or full definition. Never invent missing market history. After a saved run, call analyze_backtest with its id to wait for the result and get the full analysis.', runSchema, async args => mutate('run_backtest', args, async () => {
+      // "Until today" is often sent as the coming midnight: leave the end out, which means now, instead of refusing it.
+      const now = Date.now();
+      const range = args.range?.end !== undefined && args.range.end > now && (args.range.start ?? 0) < now ? { start: args.range.start } : args.range;
+      const endNote = range !== args.range && { rangeNote: `The requested end is in the future, so the test runs to now (${new Date(now).toISOString()}).` };
       let draft: { name: string; definition: unknown } | undefined;
       if (args.draftId) {
         const prior = deps.drafts.get(args.draftId);
@@ -146,12 +150,12 @@ export function createResearchTools(deps: {
           const saved = await g.strategy(userId, args.strategyId) as any;
           draft = { name: args.name ?? saved.name, definition: saved.definition };
         }
-        const value = await deps.preview.gateway.preview(userId, { ...draft!, candles: args.candles, range: args.range, market: args.market, settings: args.settings, riskStatistics: args.riskStatistics });
-        return { result: { ...value, saved: false, trades: value.trades.slice(-10), equityCurve: undefined }, blocks: [{ type: 'backtest_result', data: { ...value, saved: false, trades: value.trades.slice(-25) } }] };
+        const value = await deps.preview.gateway.preview(userId, { ...draft!, candles: args.candles, range, market: args.market, settings: args.settings, riskStatistics: args.riskStatistics });
+        return { result: { ...value, ...endNote, saved: false, trades: value.trades.slice(-10), equityCurve: undefined }, blocks: [{ type: 'backtest_result', data: { ...value, saved: false, trades: value.trades.slice(-25) } }] };
       }
-      const input = historicalRunSchema.parse({ strategyId: args.strategyId, strategyVersionId: args.strategyVersionId, draft, market: args.market, range: args.range, candles: args.candles, settings: args.settings, riskStatistics: args.riskStatistics });
+      const input = historicalRunSchema.parse({ strategyId: args.strategyId, strategyVersionId: args.strategyVersionId, draft, market: args.market, range, candles: args.candles, settings: args.settings, riskStatistics: args.riskStatistics });
       const run = await g.create(userId, input);
-      return { result: run, blocks: [runCard('backtest', run)] };
+      return { result: endNote ? { ...(run as object), ...endNote } : run, blocks: [runCard('backtest', run)] };
     }, true));
     add('get_backtest', 'Read current status and engine-computed results of an owned saved backtest. Pending/running has no performance yet. Request paginated trades or a bounded equity curve for detail.', z.strictObject({ id: uuid, section: z.enum(['summary', 'trades', 'equity']).default('summary'), limit: z.number().int().min(1).max(100).default(20), offset: z.number().int().nonnegative().default(0) }), async ({ id, section, limit, offset }) => {
       if (section === 'trades') return { result: withTradeDates(await g.trades(userId, id, { limit, offset })) };

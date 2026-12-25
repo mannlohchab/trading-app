@@ -106,8 +106,9 @@ test('research and Morning Decode use the same endpoint without streaming', asyn
 
 test('every MiMo profile supports tools and is served by the mimo provider', () => {
   expect(MIMO_MODELS.map(m => [m.id, m.provider, m.supportsTools])).toEqual([
-    ['mimo-ultraspeed', 'mimo', true], ['mimo-pro', 'mimo', true], ['mimo-flash', 'mimo', true],
+    ['mimo-pro', 'mimo', true], ['mimo-flash', 'mimo', true], ['mimo-ultraspeed', 'mimo', true],
   ]);
+  expect(MIMO_MODELS.every(m => m.thinkingOff && !m.reasoningEffort)).toBe(true);
 });
 
 test('reasoning effort is sent; a no-thinking retry switches thinking off instead', async () => {
@@ -153,4 +154,14 @@ test('a model the plan does not include is unavailable, so another can answer; o
   const failing = (message: string) => new MimoChatProvider({ apiKey: 'k', fetch: async () => Response.json({ error: { code: '400', message } }, { status: 400 }) });
   await expect(collect(failing('Unsupported model mimo-v2.6-pro-ultraspeed'))).rejects.toMatchObject({ code: 'AI_MODEL_UNAVAILABLE', retryable: true });
   await expect(collect(failing('max_tokens is too large'))).rejects.toMatchObject({ code: 'AI_PROVIDER_ERROR', retryable: false });
+});
+
+test('research and the briefing script run without hidden thinking, but only MiMo gets the field for it', async () => {
+  const bodies: any[] = [];
+  const fetch = async (_u: string, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body))); return Response.json({ choices: [{ message: { content: 'ok' } }] }); };
+  for (const baseUrl of [undefined, 'https://api.openai.com/v1']) {
+    await new MimoResearchModel({ apiKey: 'k', model: 'm', fetch, baseUrl }).complete({ messages: [{ role: 'user', content: 'q' }], maxOutputTokens: 10 });
+    await new MimoScriptLlm({ apiKey: 'k', model: 'm', fetch, baseUrl }).complete({ system: 's', user: 'u' });
+  }
+  expect(bodies.map(b => b.thinking)).toEqual([{ type: 'disabled' }, { type: 'disabled' }, undefined, undefined]);
 });
