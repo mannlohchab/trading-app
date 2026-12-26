@@ -27,6 +27,7 @@ export default [
     ]),
     route("backtests/new", "routes/backtest-new.tsx"),
     route("portfolio", "routes/portfolio.tsx"),
+    route("portfolio/analytics", "routes/portfolio-analytics.tsx"),
     route("news", "routes/news.tsx"),
     route("calendar", "routes/calendar.tsx"),
     // Notion-style trading journals.

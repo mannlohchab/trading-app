@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/portfolio";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
+import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
 import { EmptyNote, Page, Panel, Segmented, Stat } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
@@ -33,16 +34,19 @@ export default function PortfolioPage() {
         title="Portfolio"
       subtitle={accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with 100,000 USDT, no real money."}
       actions={
-        <button
-          type="button"
-          onClick={() => {
-            navigate("/home");
-            void send("Review my paper portfolio: what am I exposed to, how are my positions doing, and what risks should I watch?", { page: "home" });
-          }}
-          className="press sheen rounded-full bg-fg/[0.08] px-4 py-1.5 text-label font-medium text-ex-text hover:bg-fg/[0.12]"
-        >
-          Review with AI
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              navigate("/home");
+              void send("Review my paper portfolio: what am I exposed to, how are my positions doing, and what risks should I watch?", { page: "home" });
+            }}
+            className="press sheen rounded-full bg-fg/[0.08] px-4 py-1.5 text-label font-medium text-ex-text hover:bg-fg/[0.12]"
+          >
+            Review with AI
+          </button>
+          <PortfolioTabs value="overview" />
+        </>
       }
     >
       <div className="stagger mb-6 grid grid-cols-4 gap-3 max-lg:grid-cols-2">

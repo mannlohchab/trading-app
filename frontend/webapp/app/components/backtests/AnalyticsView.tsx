@@ -2,11 +2,13 @@ import { useMemo, useState } from "react";
 import { EquityChart } from "../charts/EquityChart";
 import type { Analytics, BreakdownKind } from "../../lib/backtests/insights";
 import { money, pct, rFmt } from "../../lib/backtests/stats";
+import { formatUsd } from "../../lib/format";
 
 const card = "lg lg-rim relative rounded-2xl p-5";
 const tone = (n: number) => (n > 0 ? "text-ex-up" : n < 0 ? "text-ex-down" : "text-ex-text");
 
-const KINDS: [BreakdownKind, string][] = [
+type Kind = BreakdownKind | "duration" | "exit";
+const KINDS: [Kind, string][] = [
   ["weekday", "Weekday"],
   ["hour", "Hour"],
   ["session", "Session"],
@@ -15,22 +17,44 @@ const KINDS: [BreakdownKind, string][] = [
   ["side", "Side"],
   ["tag", "Tag"],
   ["playbook", "Playbook"],
+  ["duration", "Time held"],
+  ["exit", "Closed by"],
 ];
 
-/** The analytics dashboard: headline numbers, equity, calendar P&L and breakdowns. Used by the owner and the public share page. */
-export function AnalyticsView({ analytics: a, currency, startingBalance, playbookNames, timezone }: { analytics: Analytics; currency: string; startingBalance: number; playbookNames?: Record<string, string>; timezone?: string }) {
+type Tile = [label: string, value: string, tone?: string];
+
+/** The analytics dashboard: headline numbers, equity, calendar P&L and breakdowns. Used by the owner, the public share page and the portfolio. */
+export function AnalyticsView({
+  analytics: a,
+  currency,
+  startingBalance,
+  playbookNames,
+  timezone,
+  rMultiple = true,
+  extraTiles = [],
+}: {
+  analytics: Analytics;
+  currency: string;
+  startingBalance: number;
+  playbookNames?: Record<string, string>;
+  timezone?: string;
+  /** False for trades without a planned risk: shows the average win and loss instead of the average R. */
+  rMultiple?: boolean;
+  extraTiles?: Tile[];
+}) {
   const s = a.summary;
   const curve = useMemo(() => a.equity.map((p) => ({ time: p.t, equity: p.balance })), [a.equity]);
   if (!s.trades) return <p className="mt-4 text-body text-ex-muted">No closed trades match these filters.</p>;
-  const tiles: [string, string, string?][] = [
+  const tiles: Tile[] = [
     ["Net P&L", money(s.net, currency, true), tone(s.net)],
     ["Return", pct(s.return_pct * 100, 2), tone(s.return_pct)],
     ["Win rate", `${pct(s.win_rate * 100, 1)} · ${s.wins}W ${s.losses}L`],
     ["Profit factor", s.profit_factor == null ? "∞" : s.profit_factor.toFixed(2)],
     ["Expectancy", money(s.expectancy, currency, true), tone(s.expectancy)],
-    ["Average R", rFmt(s.avg_r)],
+    rMultiple ? ["Average R", rFmt(s.avg_r)] : ["Average win / loss", `${s.wins ? formatUsd(s.avg_win) : "—"} / ${s.losses ? `−${formatUsd(-s.avg_loss)}` : "—"}`],
     ["Max drawdown", s.max_drawdown ? `${money(-s.max_drawdown, currency)} · ${pct(s.max_drawdown_pct * 100, 1)}` : "—"],
     ["Streaks", `${s.max_win_streak} wins · ${s.max_loss_streak} losses`],
+    ...extraTiles,
   ];
   return (
     <div className="mt-4 grid gap-4">
@@ -98,10 +122,10 @@ function CalendarPnl({ daily, currency }: { daily: Analytics["daily"]; currency:
 }
 
 function Breakdowns({ analytics: a, currency, playbookNames, timezone }: { analytics: Analytics; currency: string; playbookNames?: Record<string, string>; timezone?: string }) {
-  const available = KINDS.filter(([k]) => a.breakdowns[k].length);
-  const [kind, setKind] = useState<BreakdownKind>("weekday");
+  const available = KINDS.filter(([k]) => a.breakdowns[k]?.length);
+  const [kind, setKind] = useState<Kind>("weekday");
   const active = available.find(([k]) => k === kind)?.[0] ?? available[0]?.[0] ?? "weekday";
-  const rows = a.breakdowns[active];
+  const rows = a.breakdowns[active] ?? [];
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.net)));
   const label = (key: string) => (active === "playbook" ? (playbookNames?.[key] ?? "Deleted playbook") : key.split(":").pop() ?? key);
   return (

@@ -38,7 +38,7 @@ export function AppBackground() {
   const page = PAGES[path] ?? PAGES[`/${path.split("/")[1]}`] ?? FALLBACK;
   const colors = useMemo<FieldColors>(() => (theme === "light" ? LIGHT_COLORS : readLandingTheme()), [theme]);
   // /home and /portfolio draw their own backgrounds instead of the particle field.
-  if (path === "/home" || path === "/portfolio") return null;
+  if (path === "/home" || path === "/portfolio" || path === "/portfolio/analytics") return null;
 
   return (
     <>

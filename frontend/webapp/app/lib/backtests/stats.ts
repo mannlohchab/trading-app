@@ -156,7 +156,8 @@ export const money = (value: number, currency = "USD", signed = false) => {
   try {
     return sign + new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(abs);
   } catch {
-    return `${sign}${abs.toFixed(2)} ${currency}`;
+    // USDT is not an ISO currency code.
+    return `${sign}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
   }
 };
 export const pct = (value: number | null, digits = 1) => (value == null ? "—" : `${value.toFixed(digits)}%`);

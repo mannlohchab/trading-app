@@ -41,7 +41,8 @@ export interface Analytics {
   };
   equity: { t: number; balance: number }[];
   daily: { date: string; net: number; trades: number }[];
-  breakdowns: Record<BreakdownKind, BreakdownRow[]>;
+  /** duration and exit: paper trades only. */
+  breakdowns: Record<BreakdownKind, BreakdownRow[]> & Partial<Record<"duration" | "exit", BreakdownRow[]>>;
 }
 
 export interface AnalyticsFilter {
