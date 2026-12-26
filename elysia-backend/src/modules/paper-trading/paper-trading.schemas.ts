@@ -55,6 +55,27 @@ export const listOrdersQuery = z.object({
 });
 export const listPositionsQuery = z.object({ ...page, accountId: z.uuid().optional(), status: z.enum(['OPEN', 'CLOSED']).optional() });
 export const pageQuery = z.object(page);
+
+const timestamp = z.coerce.number().int().min(0).max(8_640_000_000_000_000);
+const isTimezone = (zone: string) => {
+  try {
+    return !!new Intl.DateTimeFormat('en-US', { timeZone: zone });
+  } catch {
+    return false;
+  }
+};
+/** Past trades and their figures. from and to are inclusive Unix milliseconds on the closing time. */
+export const tradeAnalyticsQuery = z.object({
+  ...page,
+  symbols: z.string().max(2000).transform(v => v.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)).optional(),
+  side: z.enum(['LONG', 'SHORT']).optional(),
+  outcome: z.enum(['win', 'loss']).optional(),
+  from: timestamp.optional(),
+  to: timestamp.optional(),
+  timezone: z.string().max(60).refine(isTimezone, 'Unknown timezone.').optional(),
+});
+export type TradeAnalyticsQuery = z.infer<typeof tradeAnalyticsQuery>;
+
 export const listStrategiesQuery = z.object({ ...page, status: z.enum(['CREATED', 'RUNNING', 'PAUSED', 'STOPPED', 'FAILED']).optional() });
 
 export const startStrategySchema = z.strictObject({

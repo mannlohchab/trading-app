@@ -125,7 +125,7 @@ export function filterTrades<T extends AnalyticsTrade>(trades: T[], f: Analytics
     (f.to === undefined || t.exit_time <= f.to));
 }
 
-function breakdown(trades: AnalyticsTrade[], keysOf: (t: AnalyticsTrade) => string[], order?: string[]): BreakdownRow[] {
+export function breakdown<T extends AnalyticsTrade>(trades: T[], keysOf: (t: T) => string[], order?: string[]): BreakdownRow[] {
   const map = new Map<string, { trades: number; wins: number; net: number; profit: number; loss: number }>();
   for (const t of trades) {
     for (const key of keysOf(t)) {

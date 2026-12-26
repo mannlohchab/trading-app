@@ -667,6 +667,7 @@ Simulated trading with virtual funds on **live Binance market data**. It never c
 | GET | `/api/v1/paper/accounts` | The user's accounts |
 | GET / PATCH | `/api/v1/paper/accounts/:id` | Read the account, or rename it and change its settings. Funds cannot be changed. |
 | GET | `/api/v1/paper/accounts/:id/portfolio` | Cash, reserved, available, equity, realized and unrealized P&L, fees, return, and open positions marked to market |
+| GET | `/api/v1/paper/accounts/:id/analytics?symbols&side&outcome&from&to&timezone&limit&offset` | Past trades (one per closed position, net of fees): summary, equity curve, daily P&L, breakdowns, and a page of the trades, newest first |
 | GET | `/api/v1/paper/accounts/:id/transactions?limit&offset` | The append-only ledger |
 | POST | `/api/v1/paper/orders` | `{ accountId, symbol, side, type: MARKET\|LIMIT\|STOP_MARKET, quantity, price?, stopPrice?, reduceOnly?, stopLoss?, takeProfit?, clientOrderId? }`. Also accepts an `Idempotency-Key` header. |
 | GET | `/api/v1/paper/orders?accountId&status&symbol&limit&before` | Orders, newest first |

@@ -1,5 +1,5 @@
-import { and, count, desc, eq } from 'drizzle-orm';
-import { exchanges, paperPositions, tradingSymbols } from '../../../db/schema';
+import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
+import { exchanges, paperOrders, paperPositions, paperTransactions, tradingSymbols } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import { paperAccounts } from '../../../db/schema';
 import type { Db } from '../paper-trading.repository';
@@ -32,6 +32,20 @@ export class PositionRepository {
   async openForAccount(accountId: string) {
     const rows = await this.base().where(and(eq(paperPositions.paperAccountId, accountId), eq(paperPositions.status, 'OPEN')));
     return rows.map(r => ({ ...r.p, symbol: r.symbol }));
+  }
+  async closedForAccount(accountId: string) {
+    const rows = await this.base().where(and(eq(paperPositions.paperAccountId, accountId), eq(paperPositions.status, 'CLOSED')));
+    return rows.map(r => ({ ...r.p, symbol: r.symbol }));
+  }
+  /** Every reduction of the account's positions, in ledger order, with the order that made it. */
+  releasesForAccount(accountId: string) {
+    return this.db.select({
+      positionId: sql<string | null>`${paperTransactions.metadata}->>'positionId'`,
+      quantity: sql<string | null>`${paperTransactions.metadata}->>'quantity'`,
+      reservedDelta: paperTransactions.reservedDelta, source: paperOrders.source, orderType: paperOrders.orderType,
+    }).from(paperTransactions).leftJoin(paperOrders, eq(paperOrders.id, paperTransactions.orderId))
+      .where(and(eq(paperTransactions.paperAccountId, accountId), eq(paperTransactions.transactionType, 'POSITION_MARGIN_RELEASE')))
+      .orderBy(asc(paperTransactions.sequence));
   }
   /** All open positions with symbols, for the engine (marks and short liquidation). */
   openForEngine() {

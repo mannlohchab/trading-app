@@ -6,7 +6,9 @@ import type { AccountRepository } from '../accounts/account.repository';
 import { PaperError } from '../paper-trading.errors';
 import type { PositionRepository } from '../positions/position.repository';
 import type { PositionService } from '../positions/position.service';
+import type { TradeAnalyticsQuery } from '../paper-trading.schemas';
 import { returnPercent } from './pnl.service';
+import { pastTrades, tradeAnalytics } from './trade-analytics';
 
 export class PortfolioService {
   constructor(private readonly deps: { accounts: AccountRepository; positions: PositionRepository; positionService: PositionService }) {}
@@ -36,6 +38,40 @@ export class PortfolioService {
       openPositions: positions,
       unpricedSymbols: unpriced,
       valuedAt: new Date().toISOString(),
+    };
+  }
+
+  /** The account's past trades: figures over the ones that match the filters, and a page of them, newest first. */
+  async trades(userId: string, accountId: string, q: TradeAnalyticsQuery) {
+    const account = await this.deps.accounts.getForUser(userId, accountId);
+    if (!account) throw new PaperError('NOT_FOUND', 'Paper account not found.');
+    const [closed, releases] = await Promise.all([this.deps.positions.closedForAccount(accountId), this.deps.positions.releasesForAccount(accountId)]);
+    const all = pastTrades(
+      closed.map(p => ({
+        id: p.id, symbol: p.symbol, side: p.side, averageEntryPrice: dec.from(p.averageEntryPrice),
+        realizedPnl: dec.from(p.realizedPnl), totalFees: dec.from(p.totalFees), openedAt: p.openedAt, closedAt: p.closedAt ?? p.updatedAt,
+      })),
+      releases.flatMap(r => (r.positionId && r.quantity
+        ? [{ positionId: r.positionId, quantity: dec.from(r.quantity), released: dec.abs(dec.from(r.reservedDelta)), source: r.source, orderType: r.orderType }]
+        : [])),
+    );
+    const result = tradeAnalytics(all, Number(account.initialBalance), {
+      symbols: q.symbols, side: q.side, outcome: q.outcome, from: q.from, to: q.to, timezone: q.timezone,
+    });
+    return {
+      accountId, currency: account.currency,
+      startingBalance: result.startingBalance,
+      analytics: result.analytics,
+      fees: result.fees,
+      averageHoldingMs: result.averageHoldingMs,
+      /** Closed trades on the account, whatever the filters. */
+      allTrades: all.length,
+      symbols: [...new Set(all.map(t => t.symbol_key))].sort(),
+      trades: result.trades.slice(q.offset, q.offset + q.limit).map(t => ({
+        id: t.id, symbol: t.symbol_key, side: t.side, quantity: t.quantity, entryPrice: t.entry_price, exitPrice: t.exit_price,
+        openedAt: t.entry_time, closedAt: t.exit_time, grossPnl: t.gross, fees: t.fees, netPnl: t.net, returnPct: t.return_pct, exit: t.exit,
+      })),
+      total: result.trades.length, limit: q.limit, offset: q.offset,
     };
   }
 }

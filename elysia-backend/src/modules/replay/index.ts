@@ -14,6 +14,8 @@ import { DrizzleReplayHistoryRepository } from './infrastructure/drizzle-replay-
 import { replayRoutes } from './http/replay.routes';
 import { DrizzleReplayPlaybookRepository, DrizzleReplaySessionRepository, DrizzleReplayTradeRepository } from './infrastructure/drizzle-replay.repository';
 
+export { breakdown, computeAnalytics, filterTrades, type AnalyticsFilter, type AnalyticsTrade } from './domain/analytics';
+
 export function createReplayModule(deps: { db: AppDatabase; requireActiveUser: UserGuard; events: EconomicEventsReader }) {
   const sessionRepo = new DrizzleReplaySessionRepository(deps.db);
   const tradeRepo = new DrizzleReplayTradeRepository(deps.db);
