@@ -38,6 +38,10 @@ import { LAYOUT_ROWS, parseLayout, layoutIcon, isLayout } from './layouts.js';
 const DEFAULT_WS = { layout: '1', cells: [{ key: 'NSE:NIFTY', tf: '1D', settings: { type: 'candles' }, indicators: [{ def: 'ema', inputs: { length: 20 } }] }],
   sync: { symbol: false, tf: false, crosshair: true, time: false, drawings: true, range: false }, drawings: [] };
 
+/** Side panels offered in a backtesting session. The rest show live prices or news, or read candles from after the
+ *  session's clock; the bottom panels are hidden there. */
+const SESSION_PANELS = new Set(['objects']);
+
 class App extends Emitter {
   constructor() {
     super();
@@ -206,12 +210,15 @@ class App extends Emitter {
   renderFavBar() { renderFavBarEl(this); }
   setTool(t) { for (const c of this.cells) c.drawings.setTool(c === this.activeCell ? t : 'cursor'); this.renderLeft(); }
 
+  /** A backtesting session is on the chart, or opening. */
+  inSession() { return !!this.replay?.session || this._anchorAt != null; }
   renderStrip() {
     const el = document.getElementById('strip');
-    const right = PANELS.filter(p => p.area === 'right' && !p.admin);
+    const inSession = this.inSession();
+    const right = PANELS.filter(p => p.area === 'right' && !p.admin && (!inSession || SESSION_PANELS.has(p.id)));
     const ticket = this.replay?.ticketUI;
     el.innerHTML = (ticket ? `<button class="lt${ticket.visible ? ' on' : ''}" data-x="order" title="Order panel">${ICON.plusCircle}</button>` : '') + right.slice(0, 4).map(p => `<button class="lt${this.rightOpen === p.id ? ' on' : ''}" data-p="${p.id}" title="${esc(p.title)}">${p.icon}</button>`).join('')
-      + `<button class="lt" data-b="screener" title="Screeners">${ICON.screener}</button><button class="lt" data-b="script" title="Script editor (Script)">${ICON.code}</button>`
+      + (inSession ? '' : `<button class="lt" data-b="screener" title="Screeners">${ICON.screener}</button><button class="lt" data-b="script" title="Script editor (Script)">${ICON.code}</button>`)
       + right.slice(4).map(p => `<button class="lt${this.rightOpen === p.id ? ' on' : ''}" data-p="${p.id}" title="${esc(p.title)}">${p.icon}</button>`).join('')
       + `<div style="flex:1"></div><button class="lt" data-x="help" title="Help and shortcuts">${ICON.help}</button>`;
     el.onclick = e => { const b = e.target.closest('[data-p],[data-b],[data-x]'); if (!b) return; if (b.dataset.b) return this.openBottom(b.dataset.b); if (b.dataset.x === 'order') { const t = this.replay.ticketUI, show = !t.visible; if (show) this.openRight(null); return t.show(show); } if (b.dataset.x === 'help') return menu(b, [{ label: 'Keyboard shortcuts', icon: 'keyboard', action: () => this.dialogs.shortcuts() }, { label: 'Guided tour', action: () => this.tour() }, { label: 'Command palette', key: 'Ctrl K', action: () => this.dialogs.palette() }], { right: false }); this.openRight(this.rightOpen === b.dataset.p ? null : b.dataset.p); };
@@ -425,7 +432,7 @@ class App extends Emitter {
     this.drawingStore.replaceAll(ws.drawings || []);
     this.buildGrid();
     this.prefs.lastWs = this.wsId; this.savePrefs();
-    this.openRight(this.embedded || innerWidth < 760 ? null : (this.prefs.right === undefined ? 'watchlist' : this.prefs.right));
+    this.openRight(this.embedded || this.inSession() || innerWidth < 760 ? null : (this.prefs.right === undefined ? 'watchlist' : this.prefs.right));
   }
   buildGrid() {
     for (const c of this.cells) c.destroy();
@@ -770,7 +777,7 @@ class App extends Emitter {
     const review = !!opts.review || session.phase === 'finished';
     if (!review && session.phase === 'ready') {
       try { Object.assign(session, await post(`/api/replay/sessions/${session.id}/start`, {})); }
-      catch (e) { return toast('Could not start this session: ' + e.message, 'error'); }
+      catch (e) { this._anchorAt = null; this.renderStrip(); return toast('Could not start this session: ' + e.message, 'error'); }
     }
     if (this.replay) this.replay.destroy();
     const c = this.activeCell; if (!c) return;
@@ -787,8 +794,8 @@ class App extends Emitter {
       for (let i = 0; i < 150 && !c.chart.raw.time.length; i++) await new Promise(r => setTimeout(r, 100));
       if (!c.chart.raw.time.length) return toast('No history is available for this session\'s symbol', 'warn');
       this.replay = new Replay(this, c, session, { review });
-    } finally { this._anchorAt = null; }
-    this.renderTop(); this.renderStrip();
+    } finally { this._anchorAt = null; this.renderStrip(); }
+    this.renderTop();
     await this.replay.startSession();
   }
   stopReplay() { this.replay?.destroy(); }
@@ -887,6 +894,7 @@ class App extends Emitter {
     for (const d of Object.values(INDICATORS)) cmds.push({ group: 'Add indicator', label: d.name, run: () => this.addIndicator(c, d) });
     for (const [id, t] of Object.entries(TOOLS)) cmds.push({ group: 'Drawing tool', label: t.name, key: t.key, run: () => this.setTool(id) });
     for (const p of PANELS) {
+      if (this.inSession() && !SESSION_PANELS.has(p.id)) continue;
       if (this.embedded && p.area === 'bottom' && !RIGHT_DOCK_TOOLS.has(p.id)) continue;
       cmds.push({ group: 'Panel', label: 'Open ' + p.title, run: () => (p.area === 'right' || (this.embedded && RIGHT_DOCK_TOOLS.has(p.id))) ? this.openRight(p.id) : this.openBottom(p.id) });
     }
