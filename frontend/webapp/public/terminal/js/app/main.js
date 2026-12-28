@@ -160,8 +160,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="type" title="${esc(CHART_TYPES.find(t => t.id === s?.type)?.name || 'Chart type')}">${typeIcon}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="indicators" title="Indicators, metrics, and strategies (/)">${ICON.indicators}<span>Indicators</span></button>
       <button class="tb-btn" data-a="templates" title="Save and apply indicator templates">${ICON.templates}<span>Templates</span></button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
-      <button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button>
-      <button class="tb-btn${c?.chart.replayCut != null || this.replay ? ' on' : ''}" data-a="replay" title="Bar replay">${ICON.replay}<span>Replay</span></button><div class="tb-sep"></div>
+      <button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="undo" title="Undo (Ctrl+Z)" ${this.undo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.undo}</button><button class="tb-btn" data-a="redo" title="Redo (Ctrl+Shift+Z)" ${this.redo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.redo}</button>
       <div style="flex:1"></div>
       <button class="tb-btn" data-a="layout" title="Select layout">${layoutIcon(this.ws?.layout || 'a', 22)}</button>
@@ -194,7 +193,7 @@ class App extends Emitter {
       home: () => { this.page.location.assign('/'); },
       symbol: async () => { const i = await D.symbolSearch(); if (i) this.openSymbol(i); },
       addsym: () => D.compare(c), interval: () => D.interval(c, anchor), type: () => D.chartType(c, anchor), indicators: () => D.indicators(c),
-      templates: () => this.templatesMenu(anchor), alert: () => D.alert(c), replay: () => this.toggleReplay(anchor),
+      templates: () => this.templatesMenu(anchor), alert: () => D.alert(c),
       undo: () => this.doUndo(), redo: () => this.doRedo(), layout: () => this.layoutMenu(anchor), save: () => this.workspaceMenu(anchor),
       palette: () => D.palette(), trade: () => this.openRight('trade'),
       liquidity: () => this.liquidity.toggle(),
@@ -751,10 +750,10 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- replay (web/js/app/replay.js)
-  /** Toolbar button / command palette entry: exits a running replay, otherwise offers the replay menu. */
-  toggleReplay(anchor) {
+  /** Command palette entry ("Bar replay"): exits a running replay, otherwise offers the replay menu. */
+  toggleReplay() {
     if (this.replay) return this.replay.exit();
-    const el = anchor || document.querySelector('#topbar [data-a="replay"]') || document.body;
+    const el = document.querySelector('#topbar [data-a="palette"]') || document.body;
     menu(el, [
       { label: 'Quick replay', icon: 'replay', action: () => this.quickReplay() },
       { sep: 1 },
