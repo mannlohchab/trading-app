@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { assembleBlocks } from '../../src/modules/ai/domain/blocks';
 import { CONVERSATION_LIMITS, selectHistory, titleFromMessage } from '../../src/modules/ai/domain/conversation';
 import { buildSystemPrompt } from '../../src/modules/ai/domain/prompt';
-import { modeUsage } from '../../src/modules/ai/domain/usage-policy';
+import { modeUsage, limitsFor, parseUserLimits } from '../../src/modules/ai/domain/usage-policy';
 
 test('titles come from the first message, cut at a word', () => {
   expect(titleFromMessage('  Is   BTC trending up? ')).toBe('Is BTC trending up?');
@@ -108,4 +108,14 @@ describe('code filter', () => {
     expect(run(['Before ```json\n{"a":', '1']).out).toBe('Before ');
     expect(run(['Use the `RSI` line', ' here.'])).toEqual({ out: 'Use the `RSI` line here.', removed: false });
   });
+});
+
+test('one user can have their own Fast limit', () => {
+  const limits = { fast: 100, normal: 300, fastByUser: parseUserLimits(' a=250 , b=0 ') };
+  expect(limitsFor(limits, 'a').fast).toBe(250);
+  expect(limitsFor(limits, 'b').fast).toBe(0);
+  expect(limitsFor(limits, 'c').fast).toBe(100);
+  expect(limitsFor(limits, 'a').normal).toBe(300);
+  expect(parseUserLimits(undefined)).toEqual({});
+  for (const bad of ['a', 'a=', '=5', 'a=1.5', 'a=1=2']) expect(() => parseUserLimits(bad)).toThrow();
 });

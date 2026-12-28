@@ -1,6 +1,7 @@
 import { assertFreeNemotronModel, FREE_NEMOTRON_MODEL } from './modules/ai/domain/free-nemotron';
 import { CEREBRAS_MODELS, MIMO_DEFAULT_MODEL, MIMO_FALLBACK_MODELS, MIMO_MODELS } from './modules/ai/infrastructure/model-registry';
 import { clientIdFromToken, tokenExpiry } from './modules/market/infrastructure/dhan/dhan-http';
+import { parseUserLimits } from './modules/ai/domain/usage-policy';
 
 const env = process.env;
 const isProduction = env.NODE_ENV === 'production';
@@ -156,6 +157,8 @@ export const config = {
       // Tokens per user per UTC day. Lite (the free models) has no limit.
       fast: Number(env.AI_DAILY_FAST_TOKEN_LIMIT || 800_000),
       normal: Number(env.AI_DAILY_NORMAL_TOKEN_LIMIT || 3_000_000),
+      // A higher or lower Fast allowance for single users: "userId=tokens,userId=tokens".
+      fastByUser: parseUserLimits(env.AI_DAILY_FAST_TOKEN_OVERRIDES),
     },
     /** Mem0 long-term memory. Unset keeps facts in Postgres. */
     mem0: (() => {

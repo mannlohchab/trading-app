@@ -12,7 +12,7 @@ import { groupOfTool, groupsForTurn, TOOL_GROUPS } from '../domain/tool-routing'
 import { loadToolsTool } from './load-tools';
 import { VIEW_CHART, viewChartTool } from './chart-view-tool';
 import { isSimpleRequest, needsChartPicture } from '../context/select';
-import { AI_MODES, MODE_LABEL, modeOfProvider, modeUsage, nextReset, startOfUtcDay, type AiMode, type ModeUsage, type UsageLimits } from '../domain/usage-policy';
+import { AI_MODES, MODE_LABEL, modeOfProvider, modeUsage, nextReset, startOfUtcDay, limitsFor, type AiMode, type ModeUsage, type UsageLimits } from '../domain/usage-policy';
 import { AiProviderError } from './errors';
 import type {
   ChatMessage, ChatModelProvider, Clock, ConversationRepository, MessageMetadata, ModelProfile,
@@ -186,7 +186,7 @@ export class AssistantService {
   async usageToday(userId: string) {
     const now = this.deps.clock.now();
     const totals = await this.deps.usage.totals(userId, startOfUtcDay(now));
-    const usage = modeUsage(totals, this.deps.limits);
+    const usage = modeUsage(totals, limitsFor(this.deps.limits, userId));
     const model = this.availableModels().find(m => m.id === this.deps.defaultModelId) ?? this.availableModels()[0];
     const modes = this.availableModes().map(id => ({ id, ...usage[id] }));
     return {
@@ -221,7 +221,7 @@ export class AssistantService {
     if (!conversation) throw new AssistantError('NOT_FOUND', 'Conversation not found.');
 
     const now = clock.now();
-    const allowance = modeUsage(await usage.totals(input.userId, startOfUtcDay(now)), this.deps.limits);
+    const allowance = modeUsage(await usage.totals(input.userId, startOfUtcDay(now)), limitsFor(this.deps.limits, input.userId));
     const chain = this.modelChain({ modelId: input.modelId, mode: input.mode, allowance });
     const asked = modeOfProvider(chain[0]!.provider);
     if (!allowance[asked].allowed) {
