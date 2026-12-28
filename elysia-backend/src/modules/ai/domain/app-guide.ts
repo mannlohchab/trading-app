@@ -98,10 +98,10 @@ export const APP_GUIDE = {
   },
   trading_terminal: {
     title: 'Trading terminal (web Chart page) and what the assistant can do on it',
-    where: ['Web app: sidebar "Chart". Top bar: pair, timeframes, chart style, "Indicators", layout menu. Left rail: drawing tools. Right rail: order ticket, TradingGurukul AI, Watchlist, Order book, Price alerts, Flow radar, Objects & data, Trade journal, Community. Bottom: "Paper trading" panel.'],
+    where: ['Web app: sidebar "Chart". Top bar: pair, timeframes, chart style, "Indicators", layout menu. Left rail: drawing tools. Right rail: TradingGurukul AI, Watchlist, Order book, Price alerts, Objects & data, Trade journal, Symbol details, Economic calendar, News, Script editor. Bottom: "Paper trading" bar, click it to open the panel.'],
     actions: [
       'Drawing tools (left rail): Trend line, Ray, Extended line, Arrow, Horizontal line, Horizontal ray, Vertical line, Fib retracement, Parallel channel, Long position, Short position, Rectangle, Brush, Path, Text, Callout, Measure. Select a drawing to move it, change its colour or delete it; undo and redo are under the tools.',
-      'Order ticket ("Trade" in the top bar, or the first right-rail button): "Buy" / "Sell", "Market" / "Limit" / "Stop", "Amount (USDT)" with 25% / 50% / 75% / 100%, then "Buy BTC" / "Sell BTC". Paper money only.',
+      'Order ticket ("Trade" in the top bar, or Shift+T): "Buy" / "Sell", "Market" / "Limit" / "Stop", "Amount (USDT)" with 25% / 50% / 75% / 100%, then "Buy BTC" / "Sell BTC". Paper money only.',
       '"Paper trading" panel tabs: "Positions" (with "Close"), "Open orders" and "Stop orders" (with "Cancel"), "Fills", "Order history", "Screener"; "This pair only" filters them.',
       'Price alerts panel: "Alert me when <pair> crosses" Above / Below a price → "Create alert". A fired alert shows a notice and lands in the bell.',
       'Watchlist: star a pair in the symbol search or with the button in the Watchlist panel.',

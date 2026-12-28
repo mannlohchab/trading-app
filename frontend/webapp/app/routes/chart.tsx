@@ -194,12 +194,8 @@ function Terminal() {
         </SidePanelFrame>
       )}
       <RightDock
-        orderOpen={layout.orderOpen}
-        onToggleOrder={() => setPanel("order", !layout.orderOpen)}
         aiOpen={layout.aiOpen}
         onToggleAi={() => setPanel("ai", !layout.aiOpen)}
-        blotterOpen={layout.blotterOpen}
-        onToggleBlotter={() => setLayout((l) => ({ ...l, blotterOpen: !l.blotterOpen }))}
         dockTool={layout.dockTool}
         onToggleTool={setTool}
         onShowShortcuts={() => setShortcutsOpen(true)}

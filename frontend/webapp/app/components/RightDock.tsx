@@ -11,15 +11,11 @@ import { Separator } from "./ui/Separator";
 import { ThemeSwitcher } from "./ui/ThemeSwitcher";
 
 /** Tools of our charting terminal, opened in its right panel, not in the page's dock. */
-export type TerminalTool = "details" | "calendar" | "news" | "screener" | "script";
+export type TerminalTool = "details" | "calendar" | "news" | "script";
 
 interface RightDockProps {
-  orderOpen: boolean;
-  onToggleOrder: () => void;
   aiOpen: boolean;
   onToggleAi: () => void;
-  blotterOpen: boolean;
-  onToggleBlotter: () => void;
   dockTool: DockTool | null;
   onToggleTool: (tool: DockTool) => void;
   onShowShortcuts: () => void;
@@ -126,13 +122,10 @@ function ThemeDockButton() {
   );
 }
 
+/** Only what the page does not already offer elsewhere: the order ticket opens from the chart's Trade button and the blotter from its bar. */
 export function RightDock({
-  orderOpen,
-  onToggleOrder,
   aiOpen,
   onToggleAi,
-  blotterOpen,
-  onToggleBlotter,
   dockTool,
   onToggleTool,
   onShowShortcuts,
@@ -145,9 +138,6 @@ export function RightDock({
       aria-label="Panels"
       className="relative flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-ex-border bg-ex-panel py-2 [scrollbar-width:none]"
     >
-      <DockButton active={orderOpen} label="Trade" shortcut="Shift+T" onClick={onToggleOrder}>
-        <path d="M7 7h11M15 4l3 3-3 3M17 17H6M9 14l-3 3 3 3" />
-      </DockButton>
       <DockButton active={aiOpen} label="AI assistant" shortcut="Shift+A" onClick={onToggleAi}>
         <path d="M12 3.5 13.4 8 18 9.4 13.4 10.8 12 15.5 10.6 10.8 6 9.4 10.6 8 12 3.5z" />
         <path d="M18 14.5 18.7 16.6 20.8 17.3 18.7 18 18 20.1 17.3 18 15.2 17.3 17.3 16.6 18 14.5z" />
@@ -163,13 +153,6 @@ export function RightDock({
       <DockButton active={dockTool === "alerts"} label="Price alerts" shortcut="Shift+L" onClick={() => onToggleTool("alerts")}>
         <path d="M18 15v-5a6 6 0 1 0-12 0v5l-1.6 2.4a.5.5 0 0 0 .42.77h14.36a.5.5 0 0 0 .42-.77L18 15z" />
         <path d="M10 19a2 2 0 0 0 4 0" />
-      </DockButton>
-      <DockButton active={dockTool === "flow"} label="Flow radar" shortcut="Shift+R" onClick={() => onToggleTool("flow")}>
-        <circle cx="12" cy="12" r="8.5" />
-        <circle cx="12" cy="12" r="4.5" opacity=".55" />
-        <path d="M12 12l5.5-5.5" />
-        <circle cx="15" cy="14.5" r="1" fill="currentColor" stroke="none" />
-        <circle cx="9" cy="9.5" r="1" fill="currentColor" stroke="none" />
       </DockButton>
       <DockButton active={dockTool === "objects"} label="Objects & data window" shortcut="Shift+O" onClick={() => onToggleTool("objects")}>
         <path d="M5 5h6M5 12h6M5 19h6" />
@@ -192,15 +175,8 @@ export function RightDock({
         <path d="M5 5h11v14H7a2 2 0 0 1-2-2V5z" />
         <path d="M16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 12.5h5M8 16h3" />
       </DockButton>
-      <DockButton active={termOn("screener")} label="Screener" onClick={() => onTerminalTool("screener")}>
-        <path d="M4 5h16l-6 7.5V18l-4 1.5v-7L4 5z" />
-      </DockButton>
       <DockButton active={termOn("script")} label="Script editor" onClick={() => onTerminalTool("script")}>
         <path d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" />
-      </DockButton>
-      <Separator orientation="horizontal" className="!w-8" />
-      <DockButton active={blotterOpen} label="Paper trading" shortcut="Shift+P" onClick={onToggleBlotter}>
-        <path d="M5 6h14M5 12h14M5 18h9" />
       </DockButton>
       <div className="mt-auto flex flex-col items-center gap-1">
         <ThemeDockButton />
