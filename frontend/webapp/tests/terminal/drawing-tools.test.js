@@ -85,3 +85,20 @@ test('an unticked fib level is not drawn', () => {
   expect(left.some((x) => x.startsWith('0.236'))).toBe(false);
   expect(TOOLS.fibret.fib).toBe(true);
 });
+
+test('double-clicking to place a drawing does not open its settings; double-clicking it later does', () => {
+  const hit = (x, y) => ({ x, y }), left = { button: 0 };
+  for (const [tool, points] of [['long', [[50, 100]]], ['hline', [[50, 100]]], ['trend', [[50, 100], [150, 60]]], ['rect', [[50, 100], [150, 60]]]]) {
+    const dm = setup(); let opened = 0;
+    dm.on('edit', () => opened++);
+    const press = ([x, y]) => { dm.pointerDown(hit(x, y), left); dm.pointerUp(hit(x, y), left); };
+    const last = points.at(-1);
+    dm.setTool(tool);
+    points.forEach(press);
+    press(last);                                   // the second half of the double-click
+    expect(dm.dblclick(hit(...last))).toBe(true);  // handled, so the chart's own settings stay closed too
+    expect([tool, dm.items.length, opened]).toEqual([tool, 1, 0]);
+    press(last); press(last); dm.dblclick(hit(...last));
+    expect([tool, opened]).toEqual([tool, 1]);
+  }
+});

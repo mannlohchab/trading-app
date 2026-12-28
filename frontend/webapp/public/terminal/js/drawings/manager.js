@@ -247,6 +247,7 @@ export class DrawingManager extends Emitter {
   // ---------- pointer
   pointerDown(h, e) {
     this._mods(e);
+    this._prevPlaced = this._placed; this._placed = false;   // did the press before this one place a drawing? (see dblclick)
     const tool = TOOLS[this.tool];
     // a throw-away measure: Shift+click starts it, the next click fixes it, the click after removes it
     if (this.measure) {
@@ -377,6 +378,7 @@ export class DrawingManager extends Emitter {
   dblclick(h) {
     if (this.creating && TOOLS[this.creating.tool].n === -1) { this.finishPoly(); return true; }
     if (!CURSOR_TOOLS.has(this.tool)) return !!TOOLS[this.tool];
+    if (this._prevPlaced) return true;   // its first click placed a drawing: not a request for settings
     const d = this.hitTest(h.x, h.y);
     if (d) { this.sel = d.id; if (TOOLS[d.tool].text) this.emit('edittext', d); else this.emit('edit', d); return true; }
     return false;
@@ -398,7 +400,7 @@ export class DrawingManager extends Emitter {
     delete d._k; delete d._downX; delete d._downY;
     if (T.n > 0 && d.pts.length < T.n) return;
     if (T.n < 0 && d.pts.length < 2) return;
-    this.store.add(d); this.sel = d.id;
+    this.store.add(d); this.sel = d.id; this._placed = true;
     if (!this.stay) this.setTool('cursor');
     this.emit('select', d);
     // text tools open the editor at once; the dialog commits (one undo step) or removes an empty drawing on cancel
