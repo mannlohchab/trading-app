@@ -159,7 +159,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="interval" title="Interval" style="padding:0 2px">${ICON.chevron}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="type" title="${esc(CHART_TYPES.find(t => t.id === s?.type)?.name || 'Chart type')}">${typeIcon}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="indicators" title="Indicators, metrics, and strategies (/)">${ICON.indicators}<span>Indicators</span></button>
-      <button class="tb-btn" data-a="templates" title="Indicator templates">${ICON.templates}</button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
+      <button class="tb-btn" data-a="templates" title="Save and apply indicator templates">${ICON.templates}<span>Templates</span></button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
       <button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button>
       <button class="tb-btn${c?.chart.replayCut != null || this.replay ? ' on' : ''}" data-a="replay" title="Bar replay">${ICON.replay}<span>Replay</span></button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="undo" title="Undo (Ctrl+Z)" ${this.undo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.undo}</button><button class="tb-btn" data-a="redo" title="Redo (Ctrl+Shift+Z)" ${this.redo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.redo}</button>
@@ -323,9 +323,9 @@ class App extends Emitter {
     bar.innerHTML = `<span class="db-grip" title="Drag">⋮⋮</span><span class="db-btn db-tool" title="${esc(T?.name || '')}">${toolIcon(d.tool)}</span>
       <label class="db-btn" title="Line color"><span class="db-sw" style="background:${esc(st.color)}"></span><input type="color" data-k="color" value="${toHexColor(st.color)}"></label>
       ${dm.geom(d).some(p => p.fill === true) ? `<label class="db-btn" title="Fill color"><span class="db-sw fill" style="background:${esc(st.fill || st.color)}"></span><input type="color" data-k="fill" value="${toHexColor(st.fill || st.color)}"></label>` : ''}
-      <button class="db-btn" data-a="width" title="Line width"><span class="db-line" style="height:${st.width}px"></span><small>${st.width}px</small></button>
+      <button class="db-btn" data-a="width" title="Line width"><span class="db-line" style="height:${st.border === false ? 0 : st.width}px"></span><small>${st.border === false ? 'None' : st.width + 'px'}</small></button>
       <button class="db-btn" data-a="dash" title="Line style"><span class="db-dash ${st.dash}"></span></button>
-      ${T?.text ? `<button class="db-btn" data-a="text" title="Edit text">T</button>` : ''}
+      ${T?.text || T?.label ? `<button class="db-btn" data-a="text" title="Edit text">T</button>` : ''}
       <span class="db-sep"></span>
       <button class="db-btn" data-a="settings" title="Settings">${ICON.settings}</button>
       <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert || (T?.lineAlert && !this.embedded) ? '' : 'style="display:none"'}>${ICON.alert}</button>
@@ -335,7 +335,7 @@ class App extends Emitter {
     bar.oninput = e => { const k = e.target.dataset.k; if (k) { dm.setStyle(d, { [k]: e.target.value }); bar.querySelector(k === 'color' ? '.db-sw:not(.fill)' : '.db-sw.fill').style.background = e.target.value; } };
     bar.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-      if (a === 'width') return menu(e.target.closest('button'), W.map(w => ({ html: `<span class="db-line" style="height:${w}px;width:60px;display:inline-block;background:currentColor"></span> ${w}px`, on: st.width === w, action: () => { dm.setStyle(d, { width: w }); this.drawBar(cell, d); } })));
+      if (a === 'width') return menu(e.target.closest('button'), [...(T?.border ? [{ label: 'No border', on: st.border === false, action: () => { dm.setStyle(d, { border: false }); this.drawBar(cell, d); } }] : []), ...W.map(w => ({ html: `<span class="db-line" style="height:${w}px;width:60px;display:inline-block;background:currentColor"></span> ${w}px`, on: st.width === w && st.border !== false, action: () => { dm.setStyle(d, T?.border ? { width: w, border: true } : { width: w }); this.drawBar(cell, d); } }))]);
       if (a === 'dash') return menu(e.target.closest('button'), ['solid', 'dashed', 'dotted'].map(x => ({ html: `<span class="db-dash ${x}" style="width:60px"></span> ${x}`, on: st.dash === x, action: () => { dm.setStyle(d, { dash: x }); this.drawBar(cell, d); } })));
       if (a === 'text') return this.dialogs.drawingText(cell, d);
       if (a === 'settings') return this.dialogs.drawingSettings(cell, d);
@@ -457,6 +457,7 @@ class App extends Emitter {
   setActive(c) {
     if (this.activeCell === c) return;
     this.activeCell = c;
+    for (const x of this.cells) if (x !== c) x.drawings.deselect();
     for (const x of this.cells) x.el.classList.toggle('active', x === c && this.cells.length > 1);
     this._lastSnap = this.snapshotOf(c);
     for (const x of this.cells) x.feed.reconcileOn = x === c;   // bar correction only on the active chart (saves data requests)
@@ -864,11 +865,31 @@ class App extends Emitter {
     download(`${cell.ins.display}-${cell.tf}.csv`, s, 'text/csv');
   }
   async templatesMenu(anchor) {
-    const c = this.activeCell;
-    const list = await get('/api/docs/indicator_template').catch(() => []);
-    menu(anchor, [{ head: 'Indicator templates' }, ...list.map(t => ({ label: t.name, action: async () => { const d = await get('/api/docs/indicator_template/' + t.id); this.history(c); for (const x of d.data.indicators) this.restoreIndicator(c, x); this.dirty(c); } })),
-      { label: 'Save current indicators as template…', action: async () => { const n = await promptText('Indicator template', 'Name', 'My indicators'); if (!n) return; await post('/api/docs/indicator_template', { name: n, data: { indicators: c.chart.getState().indicators } }); toast('Template saved', 'ok'); } },
-      { sep: 1 }, { head: 'Chart templates' }, { label: 'Apply chart template…', action: () => this.dialogs.templates(c) }, { label: 'Save chart style as template…', action: () => this.dialogs.chartSettings(c) }]);
+    const c = this.activeCell, D = this.dialogs, api = '/api/docs/indicator_template';
+    let list; try { list = await get(api); } catch (e) { return toast('Could not load your templates: ' + e.message, 'error'); }
+    const apply = async t => {
+      const d = await get(`${api}/${t.id}`);
+      this.history(c);
+      for (const id of [...c.chart.indicators.keys()]) c.chart.removeIndicator(id);
+      for (const x of d.data.indicators || []) this.restoreIndicator(c, x);
+      this.dirty(c); toast(`${t.name} applied`, 'ok');
+    };
+    const save = async () => {
+      const name = (await promptText('Indicator template', 'Name', 'My indicators'))?.trim(); if (!name) return;
+      const same = list.find(t => t.name === name), body = { name, data: { indicators: c.chart.getState().indicators } };
+      if (same && !await confirm('Replace template', `You already have a template named “${name}”. Replace it?`)) return;
+      await (same ? put(`${api}/${same.id}`, body) : post(api, body)); toast('Template saved', 'ok');
+    };
+    const remove = async t => {
+      if (!await confirm('Delete template', `Delete the template “${t.name}”?`, true)) return;
+      await del(`${api}/${t.id}`); toast('Template deleted', 'ok');
+    };
+    const run = f => (...a) => f(...a).catch(e => toast(e.message, 'error'));
+    const none = !c.chart.indicators.size;
+    menu(anchor, [{ head: 'Indicator templates' },
+      ...(list.length ? list.map(t => ({ label: t.name, action: () => run(apply)(t), onDel: () => run(remove)(t) })) : [{ label: 'No templates yet', disabled: true }]),
+      { label: 'Save current indicators as template…', icon: 'plus', disabled: none, title: none ? 'Add an indicator to the chart first' : '', action: run(save) },
+      { sep: 1 }, { head: 'Chart templates' }, { label: 'Apply chart template…', action: () => D.templates(c) }, { label: 'Save chart style as template…', action: () => D.chartSettings(c) }]);
   }
   onAlert(m) {
     // TradingView-style popup + repeating sound until acknowledged (or the alert's sound duration runs out)

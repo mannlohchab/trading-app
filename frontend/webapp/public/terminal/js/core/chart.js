@@ -46,6 +46,12 @@ const X_SVG = SV('<path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/>');
 const MORE_SVG = SV('<circle cx="4" cy="9" r=".8" fill="currentColor"/><circle cx="9" cy="9" r=".8" fill="currentColor"/><circle cx="14" cy="9" r=".8" fill="currentColor"/>');
 const AXIS_W = 70, TIME_H = 28, SEP = 4, MIN_PANE = 40;
 
+/** Candle spacing while the time axis is dragged from x0 to x: the candle grabbed at x0 stays under the pointer. */
+export function timeScaleSpacing(spacing, x0, x, right) {
+  const from = Math.max(20, right - x0), to = Math.max(1, right - x);
+  return clamp(spacing * to / from, 0.5, 80);
+}
+
 export class Chart extends Emitter {
   constructor(el, opts = {}) {
     super();
@@ -140,6 +146,7 @@ export class Chart extends Emitter {
     // A live tick redraws the legend. Replacing a button between press and release would lose the click.
     const release = () => setTimeout(() => { this._pressed = false; });
     for (const el of [this.legend, this.badges]) el.addEventListener('pointerdown', () => {
+      this.drawings?.deselect();   // outside the selected drawing
       this._pressed = true;
       addEventListener('pointerup', release, { once: true }); addEventListener('pointercancel', release, { once: true });
     });
@@ -821,6 +828,7 @@ export class Chart extends Emitter {
     if (!this.n) return h;
     const i = Math.max(0, h.i);   // the crosshair may go into the future area (drawings can be placed there)
     h.snapX = this.xOf(i);
+    if (h.pane?.id === 'main' && this.drawings?.ctrlSnap) { h.snapY = this.drawings._magnetY(i, h.y); return h; }
     if ((this.settings.magnet || this.drawings?.magnet) && h.pane?.id === 'main' && i < this.n) {
       const d = this.disp; let best = null, bd = Infinity;
       for (const v of [d.open[i], d.high[i], d.low[i], d.close[i]]) { const yy = this.yOf(h.pane, v), dd = Math.abs(yy - h.y); if (dd < bd) { bd = dd; best = yy; } }
@@ -845,12 +853,13 @@ export class Chart extends Emitter {
     if (e.button === 0 && h.area === 'plot' && this.drawings?.pointerDown(h, e)) { this._drag = { kind: 'drawing' }; return; }
     if (e.button !== 0) return;
     if (h.sep >= 0) { this._drag = { kind: 'sep', k: h.sep, y: h.y, h0: this.panes[h.sep].h, h1: this.panes[h.sep + 1].h }; return; }
-    if (h.area === 'price') { this._drag = { kind: 'pscale', y: h.y, pane: h.pane, min: h.pane.min, max: h.pane.max }; h.pane.auto = false; return; }
-    if (h.area === 'time') { this._drag = { kind: 'tscale', x: h.x, sp: this.view.spacing }; return; }
+    if (h.area === 'price') { this._drag = { kind: 'pscale', cx: e.clientX, cy: e.clientY, y: h.y, pane: h.pane, min: h.pane.min, max: h.pane.max }; h.pane.auto = false; return; }
+    if (h.area === 'time') { this._drag = { kind: 'tscale', cx: e.clientX, cy: e.clientY, x: h.x, sp: this.view.spacing }; return; }
     this._drag = { kind: 'pan', x: h.x, y: h.y, end: this.view.end, pane: h.pane, min: h.pane.min, max: h.pane.max, moved: false };
   }
   _move(e) {
     const h = this._hit(e);
+    this.drawings?._mods(e);   // Ctrl held: the crosshair shows where the point will stick
     const d = this._drag;
     if (d?.kind === 'drawing') { this.hover = this._snap(h); this.drawings.pointerMove(this.hover, e); this.invalidate(); return; }
     if (d?.kind === 'trading') { this.trading.pointerMove(h, e); this.hover = this._snap(h); this.top.style.cursor = 'ns-resize'; this._drawTop(); return; }
@@ -869,7 +878,10 @@ export class Chart extends Emitter {
       const f = Math.exp((h.y - d.y) / 120), mid = (d.min + d.max) / 2, half = (d.max - d.min) / 2 * f;
       d.pane.min = mid - half; d.pane.max = mid + half; this.invalidate(); return;
     }
-    if (d?.kind === 'tscale') { this.view.spacing = clamp(d.sp * Math.exp((h.x - d.x) / 150), 0.5, 80); this._userView(); this.invalidate(); return; }
+    if (d?.kind === 'tscale') {   // TradingView: the right edge stays, the grabbed candle follows the pointer (right = squeeze, left = stretch)
+      this.view.spacing = timeScaleSpacing(d.sp, d.x, h.x, this.plotX0 + this.plotW);
+      this._userView(); this.invalidate(); this.emit('viewport', this.visibleRange()); return;
+    }
     if (d?.kind === 'pan') {
       const dx = h.x - d.x; if (Math.abs(dx) > 2 || Math.abs(h.y - d.y) > 2) d.moved = true;
       this.view.end = clamp(d.end - dx / this.view.spacing, -5, this.n - 1 + 0.9 * this.plotW / this.view.spacing);
@@ -896,6 +908,8 @@ export class Chart extends Emitter {
     if (d?.kind === 'trading') { this.trading.pointerUp(this._hit(e), e); this.invalidate(); return; }
     if (d?.kind === 'alert') { if (d.moved && d.a.price !== d.price0) this.emit('alertline', 'move', d.a, d.a.price, d.price0); else if (!d.moved && d.part === 'label') this.emit('alertline', 'edit', d.a); this.invalidate(); return; }
     if (d?.kind === 'pan' && !d.moved) this.emit('click', this._hit(e), e);
+    // a plain click on an axis is a click outside the selected drawing (dragging one to rescale keeps it selected)
+    if ((d?.kind === 'pscale' || d?.kind === 'tscale') && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 4) this.drawings?.deselect();
   }
   _wheel(e) {
     e.preventDefault();

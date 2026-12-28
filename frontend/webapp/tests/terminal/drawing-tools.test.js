@@ -1,0 +1,87 @@
+import { expect, test } from 'bun:test';
+import { timeScaleSpacing } from '../../public/terminal/js/core/chart.js';
+import { DrawingManager, DrawingStore } from '../../public/terminal/js/drawings/manager.js';
+import { TOOLS, FIB_LEVELS, distanceText, pipSize } from '../../public/terminal/js/drawings/tools.js';
+
+const EURUSD = { key: 'FX:EURUSD', symbol: 'EURUSD', type: 'FOREX', tick: 0.00001 };
+
+/** A chart stand-in: 10px a bar, price 0-200 over 0-200px (y down), ten bars of O 100 H 120 L 80 C 110. */
+function setup(instrument = EURUSD) {
+  const n = 10, fill = (v) => Array(n).fill(v);
+  const pane = { id: 'main', top: 0, height: 200 };
+  const ch = {
+    n, plotX0: 0, plotW: 400, mainPane: pane, priceDec: 5, settings: {}, view: { spacing: 10 },
+    meta: { instrument, tf: '1m' }, disp: { open: fill(100), high: fill(120), low: fill(80), close: fill(110) },
+    xOf: (i) => i * 10, indexAtX: (x) => x / 10, indexToTime: (i) => i * 60, timeToIndex: (t) => t / 60,
+    yOf: (_, p) => 200 - p, priceAt: (_, y) => 200 - y, invalidate() {},
+  };
+  return new DrawingManager(ch, new DrawingStore());
+}
+const add = (dm, tool, pts, style = {}) => { const d = { id: tool, tool, symbol: EURUSD.key, pts, style }; dm.store.add(d); return d; };
+const texts = (dm, d) => dm.geom(d).filter((p) => p.k === 'text').map((p) => p.text);
+
+test('dragging the time axis keeps the grabbed candle under the pointer', () => {
+  const right = 1000, x0 = 300, bars = (right - x0) / 10;       // the candle grabbed is 70 bars from the right edge
+  for (const x of [100, 299, 500, 900]) expect(right - bars * timeScaleSpacing(10, x0, x, right)).toBeCloseTo(x, 6);
+  expect(timeScaleSpacing(10, 300, 500, right)).toBeLessThan(10);    // right squeezes
+  expect(timeScaleSpacing(10, 300, 100, right)).toBeGreaterThan(10); // left stretches
+  expect(timeScaleSpacing(10, 300, 5000, right)).toBe(0.5);          // past the edge: the limit, never negative
+});
+
+test('Ctrl sticks a point to the high or low, never the open or close', () => {
+  const dm = setup();
+  const at = (y, ctrl) => { dm.mods.ctrl = ctrl; return dm.fromPx(30, y).p; };
+  expect(at(92, true)).toBe(120);       // price 108: the close (110) is nearer, the high wins
+  expect(at(105, true)).toBe(80);
+  expect(at(150, false)).toBe(50);      // no Ctrl, no magnet: where it was clicked
+  dm.magnet = true;
+  expect(at(92, true)).toBe(120);       // Ctrl still sticks with the magnet on
+  expect(at(92, false)).toBe(110);      // the magnet alone keeps open / high / low / close
+});
+
+test('the crosshair follows Ctrl only for tools that snap', () => {
+  const dm = setup(); dm.mods.ctrl = true;
+  expect(dm.ctrlSnap).toBe(false);
+  for (const [tool, on] of [['fibret', true], ['long', true], ['rect', true], ['text', false], ['brush', false]]) { dm.tool = tool; expect(dm.ctrlSnap).toBe(on); }
+});
+
+test('long and short labels carry the ratio and pips, only while selected', () => {
+  const dm = setup();
+  const d = add(dm, 'long', [{ t: 0, p: 100 }, { t: 600, p: 90 }, { t: 600, p: 125 }]);
+  expect(texts(dm, d)).toEqual([]);
+  expect(dm.geom(d).filter((p) => p.k === 'rect')).toHaveLength(2);
+  dm.sel = d.id;
+  const t = texts(dm, d);
+  expect(t).toHaveLength(3);
+  expect(t.some((x) => x.includes('Risk/Reward 1 : 2.50'))).toBe(true);
+  expect(t.filter((x) => x.includes('pips'))).toHaveLength(2);
+  dm.deselect();
+  expect(texts(dm, d)).toEqual([]);
+});
+
+test('pips by market', () => {
+  expect(distanceText(0.00245, EURUSD)).toBe('24.5 pips');
+  expect(distanceText(0.245, { type: 'FOREX', symbol: 'USDJPY', tick: 0.001 })).toBe('24.5 pips');
+  expect(distanceText(2.5, { type: 'FOREX', symbol: 'XAUUSD', tick: 0.01 })).toBe('25.0 pips');
+  expect(pipSize({ type: 'CRYPTO', symbol: 'BTCUSDT' })).toBeNull();
+  expect(distanceText(5, { type: 'EQ', symbol: 'RELIANCE', tick: 0.05 })).toBe('100 ticks');
+});
+
+test('rectangle: border can go, text shows only while selected', () => {
+  const dm = setup(), pts = [{ t: 0, p: 100 }, { t: 600, p: 50 }];
+  const d = add(dm, 'rect', pts, { text: 'Supply' });
+  expect(dm.geom(d)[0].stroke).toBe(true);
+  expect(texts(dm, d)).toEqual([]);
+  dm.sel = d.id; expect(texts(dm, d)).toEqual(['Supply']);
+  d.style.border = false; expect(dm.geom(d)[0].stroke).toBe(false);
+});
+
+test('an unticked fib level is not drawn', () => {
+  const dm = setup(), pts = [{ t: 0, p: 100 }, { t: 600, p: 50 }];
+  const all = texts(dm, add(dm, 'fibret', pts)).length;
+  const levels = FIB_LEVELS.map((l) => ({ ...l, on: l.v !== 0.236 }));
+  const left = texts(dm, { id: 'b', tool: 'fibret', pts, style: { levels } });
+  expect(left).toHaveLength(all - 1);
+  expect(left.some((x) => x.startsWith('0.236'))).toBe(false);
+  expect(TOOLS.fibret.fib).toBe(true);
+});

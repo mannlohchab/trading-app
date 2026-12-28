@@ -87,10 +87,11 @@ export function menu(anchor, items, opts = {}) {
     if (it.head) { el.insertAdjacentHTML('beforeend', `<div class="mh">${esc(it.head)}</div>`); continue; }
     const m = document.createElement('div');
     m.className = 'mi' + (it.on ? ' on' : '') + (it.disabled ? ' dis' : '');
-    m.innerHTML = (it.icon ? ICON[it.icon] || it.icon : '') + `<span>${it.html || esc(it.label)}</span>` + (it.key ? `<span class="k">${esc(it.key)}</span>` : '') + (it.star != null ? `<span class="star${it.star ? ' on' : ''}" data-star="1">★</span>` : '');
+    m.innerHTML = (it.icon ? ICON[it.icon] || it.icon : '') + `<span>${it.html || esc(it.label)}</span>` + (it.key ? `<span class="k">${esc(it.key)}</span>` : '') + (it.star != null ? `<span class="star${it.star ? ' on' : ''}" data-star="1">★</span>` : '') + (it.onDel ? `<span class="mdel" data-del="1" title="Delete">✕</span>` : '');
     if (it.title) m.title = it.title;
     m.onclick = e => {
       if (e.target.dataset.star) { e.stopPropagation(); it.onStar?.(); e.target.classList.toggle('on'); return; }
+      if (e.target.dataset.del) { e.stopPropagation(); closePop(); it.onDel(); return; }
       if (it.disabled) { if (it.title) toast(it.title, 'warn'); return; }
       closePop(); it.action?.();
     };

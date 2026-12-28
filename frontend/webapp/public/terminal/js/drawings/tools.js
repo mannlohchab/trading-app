@@ -177,7 +177,12 @@ export const TOOLS = {
   insidefork: { name: 'Inside pitchfork', group: 'Pitchfork', n: 3, geom: (P, d) => fork(mid(P[0], mid(P[1], P[2])), P[1], P[2], d, P[0]) },
 
   // ---------------------------------------------------------------- shapes
-  rect: { name: 'Rectangle', group: 'Shapes', n: 2, key: 'Alt+Shift+R', geom: (P, d) => [{ k: 'rect', x: Math.min(P[0][0], P[1][0]), y: Math.min(P[0][1], P[1][1]), w: Math.abs(P[1][0] - P[0][0]), h: Math.abs(P[1][1] - P[0][1]), fill: true, stroke: true, ext: ext2(d) }] },
+  rect: {
+    name: 'Rectangle', group: 'Shapes', n: 2, key: 'Alt+Shift+R', border: true, label: true, geom: (P, d) => {
+      const out = [{ k: 'rect', x: Math.min(P[0][0], P[1][0]), y: Math.min(P[0][1], P[1][1]), w: Math.abs(P[1][0] - P[0][0]), h: Math.abs(P[1][1] - P[0][1]), fill: true, stroke: d.style.border !== false, ext: ext2(d) }];
+      if (d.style.text) out.push(T((P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2, d.style.text, { align: 'center', baseline: 'middle', selOnly: true }));
+      return out;
+    } },
   rotrect: {
     name: 'Rotated rectangle', group: 'Shapes', n: 3, geom: P => {
       const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], len = Math.hypot(ux, uy) || 1, nx = -uy / len, ny = ux / len;
@@ -359,6 +364,19 @@ function measure(P, ch, price, time) {
 function fmtVol(v) { return v >= 1e7 ? (v / 1e7).toFixed(2) + ' Cr' : v >= 1e5 ? (v / 1e5).toFixed(2) + ' L' : v >= 1e3 ? (v / 1e3).toFixed(1) + ' K' : String(Math.round(v)); }
 function dur(s) { const neg = s < 0; s = Math.abs(s); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (neg ? '−' : '') + (d ? `${d}d${h ? ' ' + h + 'h' : ''}` : h ? `${h}h${m ? ' ' + m + 'm' : ''}` : `${m}m`); }
 
+/** One pip: 0.01 for yen quotes, 0.1 for gold, 0.0001 for the other currency pairs; null when the market has no pips. */
+export function pipSize(ins) {
+  if (ins?.type !== 'FOREX') return null;
+  const s = String(ins.symbol || '').toUpperCase();
+  return s.startsWith('XAU') ? 0.1 : s.endsWith('JPY') ? 0.01 : 0.0001;
+}
+/** A price distance as "24.5 pips" on currency pairs, else in ticks. */
+export function distanceText(dist, ins) {
+  const pip = pipSize(ins);
+  if (pip) return `${(dist / pip).toFixed(1)} pips`;
+  return ins?.tick ? `${Math.round(dist / ins.tick).toLocaleString('en-US')} ticks` : '';
+}
+
 // Long / short position. pts[0] = entry (time, price); pts[1].p = stop, pts[2].p = target; pts[1].t = pts[2].t = right edge.
 // Handles (TradingView): 0 entry (moves the whole position), 1 stop (price only), 2 target (price only), 3 right edge (time only).
 function positionHandles(P) { const x0 = P[0][0], x1 = Math.max(P[1][0], P[2][0], x0 + 8); return [P[0], [x0, P[1][1]], [x0, P[2][1]], [x1, P[0][1]]]; }
@@ -369,13 +387,14 @@ function position(P, d, ch, long) {
   const qty = d.style.riskAmount && risk ? Math.max(1, Math.floor(d.style.riskAmount / risk)) : (d.style.qty || 1);
   const pct = v => `${v >= e ? '' : '−'}${Math.abs((v / e - 1) * 100).toFixed(2)}%`, cx = (x0 + x1) / 2;
   const tUp = P[2][1] < P[0][1], sUp = P[1][1] < P[0][1];
+  const ins = ch.meta?.instrument, far = v => { const x = distanceText(Math.abs(v - e), ins); return x ? ', ' + x : ''; };
   return [
     { k: 'rect', x: x0, y: Math.min(P[0][1], P[2][1]), w: x1 - x0, h: Math.abs(P[2][1] - P[0][1]), fill: 'rgba(8,153,129,0.2)', noStroke: true },
     { k: 'rect', x: x0, y: Math.min(P[0][1], P[1][1]), w: x1 - x0, h: Math.abs(P[1][1] - P[0][1]), fill: 'rgba(242,54,69,0.2)', noStroke: true },
     L([x0, P[0][1]], [x1, P[0][1]], { width: 1, color: '#787b86' }),
-    T(cx, P[2][1] + (tUp ? -4 : 4), `Target: ${fmtP(ch, t)} (${pct(t)}), Amount: ${fmtPrice(reward * qty, 2)}`, { align: 'center', baseline: tUp ? 'bottom' : 'top', size: 11, bg: '#089981', color: '#fff' }),
-    T(cx, P[1][1] + (sUp ? -4 : 4), `Stop: ${fmtP(ch, s)} (${pct(s)}), Amount: ${fmtPrice(risk * qty, 2)}`, { align: 'center', baseline: sUp ? 'bottom' : 'top', size: 11, bg: '#f23645', color: '#fff' }),
-    T(cx, P[0][1] - 6, `${long ? 'Long' : 'Short'}  ${pct(s)} / ${pct(t)}`, { align: 'center', baseline: 'bottom', size: 9, bg: long ? '#089981' : '#f23645', color: '#fff' }),
+    T(cx, P[2][1] + (tUp ? -4 : 4), `Target: ${fmtP(ch, t)} (${pct(t)})${far(t)}, Amount: ${fmtPrice(reward * qty, 2)}`, { selOnly: true, align: 'center', baseline: tUp ? 'bottom' : 'top', size: 11, bg: '#089981', color: '#fff' }),
+    T(cx, P[1][1] + (sUp ? -4 : 4), `Stop: ${fmtP(ch, s)} (${pct(s)})${far(s)}, Amount: ${fmtPrice(risk * qty, 2)}`, { selOnly: true, align: 'center', baseline: sUp ? 'bottom' : 'top', size: 11, bg: '#f23645', color: '#fff' }),
+    T(cx, P[0][1] - 6, `${long ? 'Long' : 'Short'}  Risk/Reward ${risk ? '1 : ' + (reward / risk).toFixed(2) : '–'}`, { selOnly: true, align: 'center', baseline: 'bottom', size: 11, bg: long ? '#089981' : '#f23645', color: '#fff' }),
   ];
 }
 

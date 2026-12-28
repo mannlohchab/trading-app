@@ -2,7 +2,7 @@
 // Points are stored as {t, p} (time, price) so drawings survive timeframe changes; anchored text uses {fx, fy}.
 // Interaction follows TradingView: click-click or press-drag-release for 2-point tools, one click per point (with a
 // live preview) for 3+ point tools, double-click / Enter to finish a polyline, Esc to cancel; Shift constrains lines
-// to 0/45/90 degrees; Ctrl/Cmd held flips the magnet; Shift+click with the cursor is a throw-away measure.
+// to 0/45/90 degrees; Ctrl/Cmd held sticks the point to the candle's high or low; Shift+click with the cursor is a throw-away measure.
 import { TOOLS } from './tools.js';
 import { DrawingAnimator } from './ai-cursors.js';
 import { visibleOnTf, Emitter, uid, hexA, fmtPrice, fmtDate, fmtTime, clamp } from '../core/util.js';
@@ -52,7 +52,7 @@ export class DrawingManager extends Emitter {
     return [this.ch.xOf(this.ch.timeToIndex(pt.t)), this.ch.yOf(this.ch.mainPane, pt.p)];
   }
   /** pixel -> stored point. Time snaps to the nearest bar (also beyond the last bar, extrapolated with the timeframe);
-   *  price snaps to the nearest OHLC when the magnet is on (Ctrl/Cmd held flips it). free = no bar snapping. */
+   *  price snaps to the nearest OHLC when the magnet is on, and to the nearer of high / low while Ctrl/Cmd is held. free = no bar snapping. */
   fromPx(x, y, { anchored = false, free = false } = {}) {
     const ch = this.ch;
     if (anchored) return { fx: (x - ch.plotX0) / ch.plotW, fy: y / ch.mainPane.height };
@@ -60,12 +60,19 @@ export class DrawingManager extends Emitter {
     return { t: ch.indexToTime(i), p: ch.priceAt(ch.mainPane, free ? y : this._magnetY(Math.round(fi), y)) };
   }
   fromHit(h, anchored = false, free = false) { return this.fromPx(h.x, h.y, { anchored, free }); }
-  _magnetOn() { const on = !!(this.magnet || this.ch.settings.magnet); return this.mods.ctrl ? !on : on; }
+  _magnetOn() { return this.mods.ctrl || !!(this.magnet || this.ch.settings.magnet); }
+  /** Ctrl/Cmd held while a point is being placed or dragged: the crosshair snaps with it */
+  get ctrlSnap() {
+    if (!this.mods.ctrl) return false;
+    if (this.drag && this.drag.k < 0) return false;
+    const T = TOOLS[this.drag ? this.drag.d.tool : this.tool];
+    return !!T && !T.free && !T.anchored && T.n !== -2;
+  }
   _magnetY(i, y) {
     const ch = this.ch, d = ch.disp;
     if (!this._magnetOn() || !d || i < 0 || i >= ch.n) return y;
     let best = null, bd = Infinity;
-    for (const v of [d.open[i], d.high[i], d.low[i], d.close[i]]) { if (!isFinite(v)) continue; const yy = ch.yOf(ch.mainPane, v), dd = Math.abs(yy - y); if (dd < bd) { bd = dd; best = yy; } }
+    for (const v of this.mods.ctrl ? [d.high[i], d.low[i]] : [d.open[i], d.high[i], d.low[i], d.close[i]]) { if (!isFinite(v)) continue; const yy = ch.yOf(ch.mainPane, v), dd = Math.abs(yy - y); if (dd < bd) { bd = dd; best = yy; } }
     return best != null && (this.magnetStrong || ch.settings.magnetStrong || this.mods.ctrl || bd < 30) ? best : y;
   }
   _mods(e) { if (e) this.mods = { shift: !!e.shiftKey, ctrl: !!(e.ctrlKey || e.metaKey) }; }
@@ -87,7 +94,9 @@ export class DrawingManager extends Emitter {
     // preview of a drawing still being placed: pad the missing points with the last one so every tool renders
     if (T.n > 0 && P.length < T.n && !T.partial && P.length) while (P.length < T.n) P.push(P[P.length - 1]);
     if (this.anim.active) P = this.anim.shape(d, P);
-    try { return T.geom(P, d, this.ch) || []; } catch (e) { return []; }
+    // selOnly: labels that show only while the drawing is selected (or being placed)
+    const active = this.sel === d.id || this.creating === d;
+    try { return (T.geom(P, d, this.ch) || []).filter(pr => active || !pr.selOnly); } catch (e) { return []; }
   }
   /** pixel positions of a drawing's handles; handle k edits d.pts[k] unless the tool says otherwise */
   handles(d, g = null) {
