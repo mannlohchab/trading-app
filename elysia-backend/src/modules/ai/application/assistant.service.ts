@@ -20,6 +20,8 @@ import type {
 } from './ports';
 import { containsSensitive, type Memory } from '../domain/memory';
 import type { Lesson } from '../domain/lessons';
+import type { Insight } from '../domain/insights';
+import { renderSummary } from '../domain/chat-summary';
 import { looksLikeTeaching, TEACHING_NOTE } from '../domain/lessons';
 import { renderTurnContext, type ClientTurnContext, type UserSnapshot } from '../domain/turn-context';
 import { ToolInputError, type AssistantTool } from './tools';
@@ -60,7 +62,7 @@ type Deps = {
   /** What the user has saved and running, summarised into the system prompt each turn. */
   snapshot?: UserSnapshotSource;
   /** Tools for one turn, scoped to the user who is asking; `files` are the ones sent with this question. */
-  tools: (userId: string, turn?: { files: string[] }) => AssistantTool[];
+  tools: (userId: string, turn?: { files: string[]; conversationId?: string }) => AssistantTool[];
   limits: UsageLimits;
   clock: Clock;
   /** When set, the system prompt may delegate public-source questions to research_web. */
@@ -78,6 +80,13 @@ type Deps = {
   attachments?: TurnAttachments;
   /** What the user taught the assistant; every lesson goes into the prompt (domain/lessons). */
   lessons?: { list(userId: string): Promise<Lesson[]> };
+  /** Patterns the app noticed in the user's replay trades, for the turn context (domain/insights). Never throws. */
+  insights?: { forPrompt(userId: string): Promise<Insight[]> };
+  /**
+   * The running summary of a chat's messages that no longer fit the history window. `get` is read
+   * before a reply and never throws; `update` runs after one, in the background.
+   */
+  chatSummary?: { get(conversationId: string): Promise<string | null>; update(conversationId: string): Promise<boolean> };
   /** How tool results are written for the model (context/encode); tables unless set to json. */
   encoding?: ContextEncoding;
   newId?: () => string;
@@ -133,7 +142,7 @@ export class AssistantService {
   }
 
   /** Relevant memories for the prompt. An empty search falls back to the full list; a timeout omits them. */
-  private async recallForTurn(userId: string, content: string): Promise<{ id: string; content: string }[] | undefined> {
+  private async recallForTurn(userId: string, content: string): Promise<{ id: string; content: string; createdAt: Date }[] | undefined> {
     const recall = this.deps.recall;
     if (!recall) return undefined;
     const deadline = Date.now() + RECALL_MS;
@@ -156,7 +165,7 @@ export class AssistantService {
         clearTimeout(timer);
       }
     };
-    const view = (rows: Memory[]) => rows.map(m => ({ id: m.id, content: m.content }));
+    const view = (rows: Memory[]) => rows.map(m => ({ id: m.id, content: m.content, createdAt: m.createdAt }));
     try {
       const hits = await within(recall.search(userId, content));
       if (hits?.length) return view(hits);
@@ -287,14 +296,24 @@ export class AssistantService {
       const lessonsPromise: Promise<Lesson[] | undefined> = this.deps.lessons
         ? this.deps.lessons.list(input.userId).catch(error => { this.deps.log?.('Listing lessons failed', error); return undefined; })
         : Promise.resolve(undefined);
-      const [persona, snapshot, uploads, lessons, memories] = await Promise.all([
+      // Both promise never to throw; the catches keep a broken store from failing the reply anyway.
+      const insightsPromise: Promise<Insight[]> = this.deps.insights
+        ? this.deps.insights.forPrompt(input.userId).catch(error => { this.deps.log?.('Reading insights failed', error); return []; })
+        : Promise.resolve([]);
+      const summaryPromise: Promise<string | null> = this.deps.chatSummary
+        ? this.deps.chatSummary.get(conversation.id).catch(error => { this.deps.log?.('Reading the chat summary failed', error); return null; })
+        : Promise.resolve(null);
+      const [persona, snapshot, uploads, lessons, memories, insights, earlierSummary] = await Promise.all([
         this.deps.persona.forUser(input.userId),
         snapshotPromise,
         uploadsPromise,
         lessonsPromise,
         this.recallForTurn(input.userId, content),
+        insightsPromise,
+        summaryPromise,
       ]);
       if (memories) snapshot.memories = memories;
+      if (insights.length) snapshot.insights = insights;
       // Only the tool groups this turn seems to need are offered (and their prompt sections sent):
       // the full set is most of every request and made each step slow. load_tools adds a group.
       const needed = groupsForTurn({
@@ -303,6 +322,7 @@ export class AssistantService {
         recent: history.filter(m => m.role === 'USER').slice(-3).map(m => m.content),
         hasRunCards: history.some(m => m.role === 'ASSISTANT' && (m.references?.length ?? 0) > 0),
         hasFiles: files.length > 0 || history.some(m => (m.attachments?.length ?? 0) > 0),
+        hasNewInsights: insights.some(i => i.status === 'NEW'),
       });
       // Always in the same order; a group loaded during the reply goes on the end.
       const loaded = new Set(TOOL_GROUPS.filter(group => needed.has(group)));
@@ -315,7 +335,7 @@ export class AssistantService {
       const simple = isSimpleRequest({ message: content, teaching, hasFiles: files.length > 0, rework: !!input.rework });
       const startingGroups = loaded.size;
       const tools = [
-        ...this.deps.tools(input.userId, { files: files.map(f => f.id) }),
+        ...this.deps.tools(input.userId, { files: files.map(f => f.id), conversationId: conversation.id }),
         loadToolsTool(loaded, group => groupGuidance(group, persona)),
         // Offered whether or not the picture is attached: a tool list that changes between messages
         // cannot be reused from the provider's cache.
@@ -338,6 +358,8 @@ export class AssistantService {
         ...renderTurnContext(snapshot, input.context),
         ...(refs.length ? [attachedNowLine(refs)] : []),
         ...renderRecentUploads(uploads),
+        // Only when the history really starts mid-chat: a short chat has nothing older than what is sent.
+        ...(earlierSummary && earlier.length > history.length ? renderSummary(earlierSummary) : []),
       ];
       const historyReferences = renderHistoryReferences(history.filter(m => m.role === 'ASSISTANT').map(m => m.references ?? []));
       // Says what the model can see of the chart, so it never claims candles it was not shown.
@@ -548,6 +570,8 @@ export class AssistantService {
       answered = true;
       if (replaced) await conversations.deleteRange(conversation.id, replaced, userMessage);
       await conversations.touch(conversation.id);
+      // Folds the messages that just left the history window into the chat's summary; the reply does not wait.
+      if (this.deps.chatSummary) void this.deps.chatSummary.update(conversation.id).catch(error => this.deps.log?.('Chat summary update failed', error));
       yield { type: 'assistant_message', message: assistant };
     } finally {
       // The turn failed, or the client went away (the stream closes this generator without an

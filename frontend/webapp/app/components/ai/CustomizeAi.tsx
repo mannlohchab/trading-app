@@ -1,9 +1,12 @@
 // Customize AI: how TradingGurukul AI answers this user in every chat. Their own standing
-// instructions plus answer length and level, saved in their AI preferences on the server, and
-// "What I've learned": the strategies, corrections, style and terms they taught it.
+// instructions plus answer length and level, saved in their AI preferences on the server.
+// Four tabs: Instructions, Lessons (learned in chat), Facts (short facts from chats), and
+// Noticed (patterns the app spotted in replay trades).
 import { useEffect, useState } from "react";
-import { aiErrorMessage, CUSTOM_INSTRUCTIONS_MAX, getAiPreferences, saveAiPreferences, type AiPreferences } from "../../lib/api/ai";
+import { aiErrorMessage, CUSTOM_INSTRUCTIONS_MAX, getAiPreferences, listInsights, saveAiPreferences, type AiPreferences } from "../../lib/api/ai";
 import { LessonsPanel } from "./LessonsPanel";
+import { FactsPanel } from "./FactsPanel";
+import { NoticedPanel } from "./NoticedPanel";
 import { IconButton } from "../ui/IconButton";
 import { Modal } from "../ui/Modal";
 import { Skeleton } from "../ui/Skeleton";
@@ -90,7 +93,29 @@ function StudentModeSwitch({ on, onChange }: { on: boolean; onChange: (on: boole
   );
 }
 
-export type CustomizeTab = "instructions" | "learned";
+export type CustomizeTab = "instructions" | "learned" | "facts" | "noticed";
+
+/** Fetches the new-insight count so the "Noticed" tab can show a badge when there are new ones. */
+function useNewInsightCount(open: boolean) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    // Only while the dialog is open: it is mounted, closed, under every chat header and note.
+    if (!open) return;
+    let live = true;
+    listInsights()
+      .then((d) => { if (live) setCount(d.insights.filter((i) => i.status === "NEW").length); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [open]);
+  return [count, setCount] as const;
+}
+
+const TABS: { id: CustomizeTab; label: string }[] = [
+  { id: "instructions", label: "Instructions" },
+  { id: "learned", label: "Lessons" },
+  { id: "facts", label: "Facts" },
+  { id: "noticed", label: "Noticed" },
+];
 
 export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }: { open: boolean; onClose: () => void; initialTab?: CustomizeTab }) {
   const [tab, setTab] = useState<CustomizeTab>(initialTab);
@@ -98,6 +123,8 @@ export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
+
+  const [newInsights, setNewInsights] = useNewInsightCount(open);
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -140,17 +167,22 @@ export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }
       <div className="flex h-11 items-center gap-2 border-b border-ex-border px-4">
         <SlidersIcon className="size-4 text-ex-muted" />
         <h2 className="text-control font-semibold text-ex-text">Customize AI</h2>
-        <div role="tablist" aria-label="Customize AI" className="ml-auto flex rounded-full bg-fg/[0.05] p-0.5">
-          {([["instructions", "Instructions"], ["learned", "What I've learned"]] as const).map(([id, label]) => (
+        <div role="tablist" aria-label="Customize AI" className="ml-auto flex overflow-x-auto rounded-full bg-fg/[0.05] p-0.5 no-scrollbar">
+          {TABS.map(({ id, label }) => (
             <button
               key={id}
               type="button"
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={`press h-7 rounded-full px-3 text-label transition-colors ${tab === id ? "bg-ex-text font-medium text-ex-bg" : "text-ex-text-2 hover:text-ex-text"}`}
+              className={`press relative h-7 shrink-0 focus-visible:-outline-offset-2! rounded-full px-3 text-label transition-colors ${tab === id ? "bg-ex-text font-medium text-ex-bg" : "text-ex-text-2 hover:text-ex-text"}`}
             >
               {label}
+              {id === "noticed" && newInsights > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-ex-accent px-1 font-mono text-[9px] font-bold leading-none text-white">
+                  {newInsights}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -158,6 +190,24 @@ export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }
       {tab === "learned" ? (
         <>
           <LessonsPanel />
+          <div className="flex items-center justify-end gap-2 border-t border-ex-border px-4 py-3">
+            <button type="button" onClick={onClose} className="press h-8 rounded-full bg-ex-text px-4 text-label font-medium text-ex-bg hover:bg-fg">
+              Done
+            </button>
+          </div>
+        </>
+      ) : tab === "facts" ? (
+        <>
+          <FactsPanel />
+          <div className="flex items-center justify-end gap-2 border-t border-ex-border px-4 py-3">
+            <button type="button" onClick={onClose} className="press h-8 rounded-full bg-ex-text px-4 text-label font-medium text-ex-bg hover:bg-fg">
+              Done
+            </button>
+          </div>
+        </>
+      ) : tab === "noticed" ? (
+        <>
+          <NoticedPanel onNewCount={setNewInsights} />
           <div className="flex items-center justify-end gap-2 border-t border-ex-border px-4 py-3">
             <button type="button" onClick={onClose} className="press h-8 rounded-full bg-ex-text px-4 text-label font-medium text-ex-bg hover:bg-fg">
               Done

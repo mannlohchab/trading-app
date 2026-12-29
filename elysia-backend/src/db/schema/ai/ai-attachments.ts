@@ -36,7 +36,7 @@ export const aiAttachments = pgTable(
   t => [
     index('ai_attachments_user_created_idx').on(t.userId, t.createdAt.desc()),
     index('ai_attachments_message_idx').on(t.messageId),
-    check('ai_attachments_size_chk', sql`${t.byteSize} BETWEEN 1 AND 10000000 AND octet_length(${t.data}) = ${t.byteSize}`),
+    check('ai_attachments_size_chk', sql`${t.byteSize} BETWEEN 1 AND 50000000 AND octet_length(${t.data}) = ${t.byteSize}`),
   ],
 );
 

@@ -13,6 +13,11 @@ import { SessionCharts } from "./SessionCharts";
 import { SessionSettings } from "./SessionSettings";
 import { card, Checks, Empty, FilterPill, Glyph, glassButton, PHASE, primary, roundButton, toneOf } from "./ui";
 
+/** Message pre-filled in the AI composer when "Review with AI" is clicked. Not sent automatically. */
+function reviewPrompt(name: string): string {
+  return `Review my replay session "${name}": what did I do well, where did I break my own rules, and what should I practise next?`;
+}
+
 type SortKey = "newest" | "oldest" | "used" | "net" | "trades";
 const SORTS: { id: SortKey; label: string }[] = [
   { id: "newest", label: "Newest to oldest" },
@@ -166,6 +171,15 @@ function SessionRow({ session: s, onChanged }: { session: ReplaySession; onChang
             }}
           >
             <Glyph name="search" size={13} /> Summary
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(`/home?ask=${encodeURIComponent(reviewPrompt(s.name))}`)}
+            aria-label={`Review ${s.name} with AI`}
+            title="Review with AI"
+            className={glassButton}
+          >
+            Review with AI
           </button>
           <button
             type="button"

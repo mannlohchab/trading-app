@@ -3,6 +3,7 @@ import type { AuthConfig } from '../../src/config';
 import { clientIpResolver } from '../../src/http/client-ip';
 import { createIdentityModule, type SmsSender } from '../../src/modules/identity';
 import { createAiModule } from '../../src/modules/ai';
+import { replayTradeHistory } from '../../src/modules/ai/infrastructure/trade-history';
 import { backtestGateway } from '../../src/modules/ai/infrastructure/gateways';
 import { backtestResearchGateway } from '../../src/modules/ai/infrastructure/backtest-research.gateway';
 import { createLiveTestingGateway } from '../../src/modules/ai/infrastructure/live-testing.gateway';
@@ -107,6 +108,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   const journal = createJournalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
   const ai = createAiModule({
     practice: { practiceStats: (userId, since) => replay.services.trades.practiceStats(userId, since) },
+    tradeHistory: replayTradeHistory({ closedTrades: userId => replay.services.history.closedTrades(userId) }),
     journal: journal.service, attachmentDescriber: options.attachmentDescriber ?? describer,
     db: database.appDb, requireActiveUser: identity.requireActiveUser,
     ...(options.chat

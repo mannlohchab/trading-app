@@ -1,6 +1,7 @@
 // What the assistant knows about the user and their screen when a turn starts. Pure: the snapshot
 // is gathered elsewhere (infrastructure/user-snapshot) and the client context is validated at the
 // HTTP edge. Everything rendered here is data for the model, never instructions.
+import { renderInsights, type Insight } from './insights';
 import { describeReadings, type IndicatorReading } from './indicator-readings';
 
 /** Screens the app can say the assistant was opened from. */
@@ -123,8 +124,10 @@ export type UserSnapshot = {
   /** Trades of their replay sessions over the last ACTIVITY_DAYS. */
   practice?: PracticeActivity;
   journals?: { title: string; rows: number }[];
-  /** Facts saved with the remember tool, oldest first. */
-  memories?: { id: string; content: string }[];
+  /** Facts saved with the remember tool. `createdAt` dates each one in the prompt, so a newer fact can win over an older one. */
+  memories?: { id: string; content: string; createdAt?: Date }[];
+  /** Patterns the app noticed in their replay trades (domain/insights); dismissed ones left out. */
+  insights?: Insight[];
 };
 
 export const SNAPSHOT_LIMITS = { strategies: 3, backtests: 3, liveTests: 3, assets: 8, journals: 3 } as const;
@@ -266,6 +269,9 @@ function describeActivity({ chats, practice, journals }: UserSnapshot): string[]
   return lines;
 }
 
+/** " (saved 2026-12-01)"; nothing when the store gave no date (Mem0 leaves it out of some answers). */
+const savedOn = (at: Date | undefined) => (at && at.getTime() > 0 ? ` (saved ${at.toISOString().slice(0, 10)})` : '');
+
 /** The "This user right now" section of the system prompt. */
 export function renderTurnContext(snapshot: UserSnapshot, client: ClientTurnContext = {}): string[] {
   const lines: string[] = [];
@@ -313,14 +319,15 @@ export function renderTurnContext(snapshot: UserSnapshot, client: ClientTurnCont
       : '- Portfolio table: empty.');
   }
   lines.push(...describeActivity(snapshot));
+  if (snapshot.insights) lines.push(...renderInsights(snapshot.insights));
   const isNew = strategies?.total === 0 && backtests?.recent.length === 0 && liveTests?.active.length === 0 && holdings?.lots === 0;
   if (isNew) lines.push('- They have not used the research features yet: when it fits, suggest one concrete first step.');
   if (snapshot.memories) {
     lines.push(snapshot.memories.length
-      ? '- What you remember (they told you earlier; use it quietly, keep it current with remember / forget_memory):'
+      ? '- What you remember (they told you earlier; use it quietly. When two disagree the later date is right: replace the old one with remember and replaces, or forget_memory it):'
       : '- What you remember: nothing yet. Save lasting preferences or goals they mention with remember.');
     // Stored text was checked when saved; flatten again so a row can never pose as prompt structure.
-    for (const m of snapshot.memories) lines.push(`  - [${m.id}] ${m.content.replace(/[\r\n\t]+/g, ' ')}`);
+    for (const m of snapshot.memories) lines.push(`  - [${m.id}] ${m.content.replace(/[\r\n\t]+/g, ' ')}${savedOn(m.createdAt)}`);
   }
   return lines;
 }

@@ -1,8 +1,9 @@
 // The first page after sign-in: a calm, chat-first home over flowing threads. The assistant
 // answers from 68 forex books, live prices and the web, and drives the app: ask for a chart with
 // indicators or marked levels and it opens the chart and applies them (with undo).
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, useEffect, type CSSProperties, type ReactNode } from "react";
 import type { Route } from "./+types/ai-home";
+import { useSearchParams } from "react-router";
 import { ChatHistory, ChatLog, Composer } from "../components/ai/chat-parts";
 import { CustomizeAiDialog, SlidersIcon } from "../components/ai/CustomizeAi";
 import { HomeThreads } from "../components/bg/HomeThreads";
@@ -87,6 +88,17 @@ export default function AiHome() {
   const started = messages.length > 0 || loading;
   const name = user ? displayName(user) : "";
 
+  // Read the ?ask= query param once: pre-fill the composer, then drop the param from the URL.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialInput] = useState<string | undefined>(() => {
+    // Already decoded by URLSearchParams: decoding again would throw on a session named "50% rule".
+    return searchParams.get("ask")?.slice(0, 1000) || undefined;
+  });
+  useEffect(() => {
+    if (!searchParams.has("ask")) return;
+    setSearchParams((p) => { p.delete("ask"); return p; }, { replace: true });
+  }, []);
+
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
       <HomeThreads soft={started} />
@@ -146,7 +158,7 @@ export default function AiHome() {
             Ask about any market. I can open charts, add indicators and mark levels for you, and I answer from 68 forex books.
           </p>
           <div className="reveal mt-8" style={{ "--reveal-delay": "360ms" } as CSSProperties}>
-            <Composer variant="hero" contextLabel={symbol} placeholder="Ask anything, or tell me what to do on the chart…" autoFocus />
+            <Composer variant="hero" contextLabel={symbol} placeholder="Ask anything, or tell me what to do on the chart…" autoFocus initialInput={initialInput} />
           </div>
           <div className="stagger mt-5 grid grid-cols-2 gap-2.5 max-sm:grid-cols-1" style={{ "--reveal-delay": "460ms" } as CSSProperties}>
             {SUGGESTIONS.map((s) => (
@@ -174,7 +186,7 @@ export default function AiHome() {
         <>
           <ChatLog className="relative z-10 flex-1 px-5 pb-6 pt-2 [&>div]:mx-auto [&>div]:max-w-[720px]" />
           <div className="reveal relative z-10 mx-auto w-full max-w-[760px] shrink-0 px-5 pb-5">
-            <Composer variant="hero" contextLabel={symbol} placeholder="Ask a follow-up…" />
+            <Composer variant="hero" contextLabel={symbol} placeholder="Ask a follow-up…" initialInput={initialInput} />
             <p className="mt-2 text-center text-micro text-ex-muted">Educational information, not investment advice.</p>
           </div>
         </>

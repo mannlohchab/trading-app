@@ -470,15 +470,18 @@ export function Composer({
   contextLabel,
   placeholder = "Ask about any market…",
   autoFocus,
+  initialInput,
 }: {
   variant?: "hero" | "compact";
   /** Shown as a chip: what "this pair" means right now. */
   contextLabel?: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Pre-fills the composer once (e.g. from a "Review with AI" link). Never sent automatically. */
+  initialInput?: string;
 }) {
   const { send, busy, stop } = useAiChat();
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialInput ?? "");
   const ref = useRef<HTMLTextAreaElement>(null);
   const hero = variant === "hero";
   const theme = useResolvedTheme();
