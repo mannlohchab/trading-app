@@ -1,14 +1,11 @@
-// The app's left sidebar: a translucent macOS-style column with the pages, the paper balance,
-// and the account menu. Collapses to an icon rail (remembered in this browser).
+// The app's left sidebar: a translucent macOS-style column with the pages and the account menu.
+// Collapses to an icon rail (remembered in this browser).
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { displayName, useAuth } from "../../lib/auth";
-import { formatUsd } from "../../lib/format";
-import { useTradingStore } from "../../lib/trading-store";
 import { Logo } from "../Logo";
 import { useDismiss } from "../ui/dismiss";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
-import { Skeleton } from "../ui/Skeleton";
 import { ThemeSwitcher } from "../ui/ThemeSwitcher";
 
 const COLLAPSED_KEY = "app.sidebarCollapsed";
@@ -216,7 +213,6 @@ export function Sidebar() {
 
 function Account({ collapsed }: { collapsed: boolean }) {
   const { user, logout } = useAuth();
-  const { account, accountStatus } = useTradingStore();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -239,9 +235,6 @@ function Account({ collapsed }: { collapsed: boolean }) {
         {!collapsed && (
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body font-medium text-ex-text">{name}</span>
-            <span className="block truncate font-mono text-micro text-ex-muted" title="Paper buying power">
-              {account ? `${formatUsd(account.available, 2)} USD` : accountStatus === "loading" ? <Skeleton className="mt-1 h-2.5 w-20" /> : "Paper account"}
-            </span>
           </span>
         )}
       </button>
