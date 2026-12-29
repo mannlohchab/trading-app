@@ -13,7 +13,7 @@ import { fetchTradeAnalytics, type PastTrade, type TradeAnalytics } from "../lib
 import { humanizeApiError } from "../lib/auth";
 import { durationParts } from "../lib/backtests/history";
 import { money, pct } from "../lib/backtests/stats";
-import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
+import { formatPrice, formatQty } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
 
 export function meta({}: Route.MetaArgs) {
@@ -35,7 +35,7 @@ const duration = (ms: number) => (ms < 60_000 ? "Under 1 min" : durationParts(ms
 export default function PortfolioAnalyticsPage() {
   const { account, accountStatus, accountError } = useTradingStore();
   const [params, setParams] = useSearchParams();
-  const [loaded, setLoaded] = useState<{ accountId: string; data: TradeAnalytics } | null>(null);
+  const [data, setData] = useState<TradeAnalytics | null>(null);
   const [error, setError] = useState("");
   const [round, setRound] = useState(0);
 
@@ -61,11 +61,8 @@ export default function PortfolioAnalyticsPage() {
     );
 
   const accountId = account?.id;
-  const data = loaded?.accountId === accountId ? loaded?.data : null;
-  // Standard forex has no commission, so a close may only change the position list or realized P&L.
+  // Every fill pays a fee, so this changes when a trade may have closed.
   const fees = account?.fees;
-  const realized = account?.realizedPnl;
-  const openPositions = account?.positions.map((p) => `${p.id}:${p.size}`).sort().join(",");
   useEffect(() => {
     if (!accountId) return;
     const abort = new AbortController();
@@ -81,10 +78,10 @@ export default function PortfolioAnalyticsPage() {
       },
       abort.signal,
     )
-      .then((d) => !abort.signal.aborted && setLoaded({ accountId, data: d }))
+      .then((d) => !abort.signal.aborted && setData(d))
       .catch((e) => !abort.signal.aborted && setError(humanizeApiError(e)));
     return () => abort.abort();
-  }, [accountId, fees, realized, openPositions, symbols, side, outcome, period, page, size, round]);
+  }, [accountId, fees, symbols, side, outcome, period, page, size, round]);
 
   const filtered = !!(symbols || side || outcome || period !== "all");
   const choice = (key: string, value: string, label: string, options: [string, string][]) => (
@@ -103,7 +100,7 @@ export default function PortfolioAnalyticsPage() {
   return (
     <div className="relative h-full min-h-0">
       <PortfolioWaves />
-      <Page title="Portfolio" subtitle="How your past paper trades went, after fees and overnight costs." actions={<PortfolioTabs value="analytics" />}>
+      <Page title="Portfolio" subtitle="How your past paper trades went, after fees." actions={<PortfolioTabs value="analytics" />}>
         {accountStatus === "error" ? (
           <ErrorNote message={`Your paper account couldn't be loaded${accountError ? `: ${accountError}` : "."} Retrying automatically…`} />
         ) : error && !data ? (
@@ -136,7 +133,7 @@ export default function PortfolioAnalyticsPage() {
             {!data.total ? (
               <div className="mt-4"><Empty title="No trade matches">Change or clear the filters.</Empty></div>
             ) : (
-              <div>
+              <div className="[--lg-tint:var(--color-ex-panel)]">
                 <p className="mt-4 text-label text-ex-muted">
                   {data.total} closed trade{data.total === 1 ? "" : "s"}, on a balance of {money(data.startingBalance, data.currency)}{period === "all" ? "" : " when the period began"}. Positions still open count once they are fully closed.
                 </p>
@@ -163,8 +160,8 @@ export default function PortfolioAnalyticsPage() {
   );
 }
 
-const HEAD = ["Closed", "Pair", "Side", "Size", "Entry", "Exit", "Held", "Closed by", "Fees", "Overnight costs", "Net P&L", "Return"];
-const RIGHT = new Set(["Size", "Entry", "Exit", "Fees", "Overnight costs", "Net P&L", "Return"]);
+const HEAD = ["Closed", "Pair", "Side", "Size", "Entry", "Exit", "Held", "Closed by", "Fees", "Net P&L", "Return"];
+const RIGHT = new Set(["Size", "Entry", "Exit", "Fees", "Net P&L", "Return"]);
 
 function TradesTable({ data, onPage, onSize }: { data: TradeAnalytics; onPage: (p: number) => void; onSize: (n: number) => void }) {
   return (
@@ -198,13 +195,12 @@ function Row({ trade: t, currency }: { trade: PastTrade; currency: string }) {
       <td className="whitespace-nowrap py-2.5 pl-5 pr-3" title={`Opened ${when(t.openedAt)}`}>{when(t.closedAt)}</td>
       <td className="px-3 py-2.5 font-semibold">{t.symbol}</td>
       <td className="px-3 py-2.5"><Badge tone={t.side === "LONG" ? "up" : "down"}>{t.side === "LONG" ? "Long" : "Short"}</Badge></td>
-      <td className={cell}>{t.quantity == null ? "—" : formatPaperSize(t.quantity, t.symbol, t.exchange)}</td>
-      <td className={cell}>{formatPaperPrice(t.entryPrice, t.symbol, t.exchange)}</td>
-      <td className={cell}>{formatPaperPrice(t.exitPrice, t.symbol, t.exchange)}</td>
+      <td className={cell}>{t.quantity == null ? "—" : formatQty(t.quantity)}</td>
+      <td className={cell}>{formatPrice(t.entryPrice)}</td>
+      <td className={cell}>{formatPrice(t.exitPrice)}</td>
       <td className="whitespace-nowrap px-3 py-2.5">{duration(t.closedAt - t.openedAt)}</td>
       <td className="whitespace-nowrap px-3 py-2.5 text-ex-muted">{t.exit}</td>
       <td className={`${cell} text-ex-muted`}>{money(t.fees, currency)}</td>
-      <td className={`${cell} text-ex-muted`}>{t.swap == null ? "—" : money(t.swap, currency)}</td>
       <td className={`${cell} font-medium ${t.netPnl > 0 ? "text-ex-up" : t.netPnl < 0 ? "text-ex-down" : ""}`}>{money(t.netPnl, currency, true)}</td>
       <td className={`${cell} pr-5`}>{t.returnPct == null ? "—" : pct(t.returnPct * 100, 2)}</td>
     </tr>
