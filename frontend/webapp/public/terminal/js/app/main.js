@@ -718,7 +718,7 @@ class App extends Emitter {
       for (const c of this.cells) {
         const k = c.ins?.key; if (!k || !c.trading || !keys.includes(k)) continue;
         const positions = r.positions.filter(p => p.key === k);
-        c.trading.setData({ key: k, meta: r.meta[k] || null, fixed: r.fixed, hosted: r.hosted, fmtMoney: r.fmtMoney, positions,
+        c.trading.setData({ key: k, meta: r.meta[k] || null, fixed: r.fixed, hosted: r.hosted, fmtMoney: r.fmtMoney, focus: r.focus?.key === k ? r.focus : null, positions,
           pos: positions[0] || null, orders: r.orders.filter(o => o.key === k), fills: r.fills.filter(f => f.key === k) });
       }
     } catch (_) { }

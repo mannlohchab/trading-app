@@ -8,6 +8,7 @@ import { editOrder, setProtection, type OrderEdit, type Protection } from "../ap
 import { paperTradeRules, triggerPriceOf, type PaperTradeRules } from "../paper-blotter";
 import { paperContractSize } from "../paper-sizing";
 import { exchangeOf } from "../api/market";
+import type { ChartTrade } from "../trade-focus";
 import type { ActionResult } from "../trading-store";
 import type { Fill, Order, Position } from "../types";
 import type { TerminalApp } from "./bridge";
@@ -21,6 +22,8 @@ export type HostTrading = {
   fills: Fill[];
   closePosition(id: string): Promise<ActionResult>;
   cancelOrder(id: string): Promise<ActionResult>;
+  /** The one trade to show ("View on chart"); without it, all of them. */
+  focus?: { trade: ChartTrade; hidden: boolean } | null;
 };
 
 export type HostDeps = {
@@ -132,8 +135,9 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
         .filter(({ key }) => keys.has(key));
       const positions = on(t.positions);
       const orders = on(t.working);
+      const focus = t.focus ? on([t.focus.trade])[0] : undefined;
       const build = async () => {
-        const active = new Map([...positions, ...orders].map(({ x, key }) => [key, x]));
+        const active = new Map([...positions, ...orders, ...(focus ? [focus] : [])].map(({ x, key }) => [key, x]));
         const meta: Record<string, Partial<PaperTradeRules>> = Object.fromEntries(await Promise.all([...active].map(async ([key, x]) => {
           const exchange = x.exchange ?? (key.startsWith("FX:") ? "FOREX" : exchangeOf(x.symbol));
           const rules = t.accountId ? await paperTradeRules(t.accountId, exchange, x.symbol).catch(() => null) : null;
@@ -163,6 +167,14 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
               qty: x.size - x.filledSize, status: x.rawStatus ?? "OPEN",
             })),
           fills: on(t.fills).map(({ x, key }) => ({ key, side: x.side.toUpperCase(), qty: x.size, price: x.price, ts: x.time / 1000 })),
+          focus: focus && {
+            key: focus.key, id: focus.x.key, hidden: t.focus!.hidden,
+            // A trade from the history is no longer among the account's orders, so its levels go along.
+            past: focus.x.past ? {
+              side: focus.x.side.toUpperCase(), name: focus.x.name, qty: focus.x.size, price: focus.x.entry,
+              sl: focus.x.stopLoss, tp: focus.x.takeProfit, status: focus.x.status,
+            } : null,
+          },
           hosted: true,
           fmtMoney: money,
         };

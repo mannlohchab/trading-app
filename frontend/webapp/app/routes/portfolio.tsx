@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import type { Route } from "./+types/portfolio";
 import { AccountSelect } from "../components/AccountSelect";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
+import { ViewOnChartButton, useViewOnChart } from "../components/portfolio/ViewOnChart";
 import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
 import { PaperAccountSettings } from "../components/portfolio/PaperAccountSettings";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
@@ -12,8 +13,8 @@ import { EmptyNote, Page, Panel, Segmented, Stat } from "../components/shell/Pag
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { useAiActions } from "../lib/ai-chat";
+import { positionTrade, tradeOfOrder } from "../lib/trade-focus";
 import { formatDateTime, formatUsd } from "../lib/format";
-import { registerExchange } from "../lib/api/market";
 import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
 import { setJournalNote, useJournalNotes } from "../lib/journal";
 import { useTradingStore } from "../lib/trading-store";
@@ -115,8 +116,8 @@ const TH = "px-5 py-2 text-left text-micro font-medium uppercase tracking-wide t
 const TD = "px-5 py-3 font-mono text-body text-ex-text";
 
 function PositionsTable() {
-  const { positions, closePosition, setSymbol, accountStatus, account } = useTradingStore();
-  const navigate = useNavigate();
+  const { positions, closePosition, accountStatus, account } = useTradingStore();
+  const viewOnChart = useViewOnChart();
   const { toast } = useToast();
   const [closing, setClosing] = useState<string | null>(null);
 
@@ -140,19 +141,9 @@ function PositionsTable() {
         </thead>
         <tbody className="divide-y divide-fg/[0.05]">
           {positions.map((p) => (
-            <tr key={p.id} className="transition-colors hover:bg-fg/[0.02]">
+            <tr key={p.id} onClick={() => viewOnChart(positionTrade(p))} className="cursor-pointer transition-colors hover:bg-fg/[0.02]">
               <td className="px-5 py-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (p.exchange) registerExchange(p.symbol, p.exchange);
-                    setSymbol(p.symbol);
-                    navigate("/chart");
-                  }}
-                  className="text-body font-semibold text-ex-text transition-colors hover:text-ex-accent-soft"
-                >
-                  {p.symbol}
-                </button>
+                <span className="text-body font-semibold text-ex-text">{p.symbol}</span>
                 <span className={`ml-2 rounded px-1.5 py-0.5 text-micro font-medium ${p.side === "long" ? "bg-ex-up-dim text-ex-up" : "bg-ex-down-dim text-ex-down"}`}>
                   {p.side === "long" ? "Long" : "Short"}
                 </span>
@@ -165,17 +156,19 @@ function PositionsTable() {
                 {p.unrealizedPnlPct != null && <span className="ml-1.5 text-label opacity-80">({p.unrealizedPnlPct.toFixed(2)}%)</span>}
               </td>
               <td className={`${TD} text-right`}>{account ? paperMoney(account, p.swap) : "—"}</td>
-              <td className="px-5 py-3 text-right">
+              <td className="whitespace-nowrap px-5 py-3 text-right">
+                <ViewOnChartButton trade={positionTrade(p)} />
                 <button
                   type="button"
                   disabled={closing === p.id}
-                  onClick={async () => {
+                  onClick={async (e) => {
+                    e.stopPropagation(); // The row itself opens the chart.
                     setClosing(p.id);
                     const res = await closePosition(p.id);
                     setClosing(null);
                     toast(res.ok ? { tone: "success", title: `Closing ${p.symbol}` } : { tone: "error", title: "Couldn't close the position", description: res.error });
                   }}
-                  className="press rounded-full border border-fg/[0.1] px-3 py-1 text-label text-ex-text hover:bg-fg/[0.06] disabled:opacity-50"
+                  className="press align-middle rounded-full border border-fg/[0.1] px-3 py-1 text-label text-ex-text hover:bg-fg/[0.06] disabled:opacity-50"
                 >
                   {closing === p.id ? "Closing…" : "Close"}
                 </button>
@@ -191,7 +184,8 @@ function PositionsTable() {
 const STATUS_LABEL: Record<string, string> = { open: "Open", filled: "Filled", canceled: "Canceled", rejected: "Rejected", expired: "Expired" };
 
 function OrdersTable({ orders, cancellable, empty }: { orders: Order[]; cancellable?: boolean; empty: string }) {
-  const { cancelOrder } = useTradingStore();
+  const { cancelOrder, positions } = useTradingStore();
+  const viewOnChart = useViewOnChart();
   const { toast } = useToast();
   if (!orders.length) return <EmptyNote>{empty}</EmptyNote>;
   return (
@@ -205,12 +199,14 @@ function OrdersTable({ orders, cancellable, empty }: { orders: Order[]; cancella
             <th className={`${TH} text-right`}>Price</th>
             <th className={`${TH} text-right`}>Filled / Size</th>
             <th className={TH}>Status</th>
-            {cancellable && <th className={TH} />}
+            <th className={TH} />
           </tr>
         </thead>
         <tbody className="divide-y divide-fg/[0.05]">
-          {orders.slice(0, 100).map((o) => (
-            <tr key={o.id} className="transition-colors hover:bg-fg/[0.02]">
+          {orders.slice(0, 100).map((o) => {
+            const trade = tradeOfOrder(o, positions);
+            return (
+            <tr key={o.id} onClick={trade ? () => viewOnChart(trade) : undefined} className={`transition-colors hover:bg-fg/[0.02] ${trade ? "cursor-pointer" : ""}`}>
               <td className="px-5 py-3 text-label text-ex-muted">{formatDateTime(o.createdAt)}</td>
               <td className="px-5 py-3 text-body font-semibold text-ex-text">{o.symbol}</td>
               <td className="px-5 py-3 text-body">
@@ -224,22 +220,25 @@ function OrdersTable({ orders, cancellable, empty }: { orders: Order[]; cancella
               <td className="px-5 py-3 text-label text-ex-muted" title={o.rejectReason ?? undefined}>
                 {o.rawStatus === "PARTIALLY_FILLED" ? "Partly filled" : STATUS_LABEL[o.status] ?? o.rawStatus}
               </td>
-              {cancellable && (
-                <td className="px-5 py-3 text-right">
+              <td className="whitespace-nowrap px-5 py-3 text-right">
+                {trade && <ViewOnChartButton trade={trade} />}
+                {cancellable && (
                   <button
                     type="button"
-                    onClick={async () => {
+                    onClick={async (e) => {
+                      e.stopPropagation(); // The row itself opens the chart.
                       const res = await cancelOrder(o.id);
                       if (!res.ok) toast({ tone: "error", title: "Couldn't cancel the order", description: res.error });
                     }}
-                    className="press rounded-full border border-fg/[0.1] px-3 py-1 text-label text-ex-text hover:bg-fg/[0.06]"
+                    className="press align-middle rounded-full border border-fg/[0.1] px-3 py-1 text-label text-ex-text hover:bg-fg/[0.06]"
                   >
                     Cancel
                   </button>
-                </td>
-              )}
+                )}
+              </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>
