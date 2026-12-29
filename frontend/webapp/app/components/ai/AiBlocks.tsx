@@ -111,9 +111,26 @@ function TerminalNote({ data, actions }: { data: TerminalCommandData; actions: B
 
 const LESSON_VERB = { learned: "Learned", updated: "Updated", forgotten: "Forgot" } as const;
 
-/** The AI saved, changed or dropped one of the user's lessons; Edit opens What I've learned. */
+/** The AI saved, changed or dropped one of the user's lessons; Edit opens What I've learned. For
+ *  "used" lessons several in one reply sit inline rather than stacking. */
 function LessonNote({ data }: { data: Extract<AiBlock, { type: "lesson" }>["data"] }) {
   const [open, setOpen] = useState(false);
+  if (data.action === "used") {
+    return (
+      <>
+        <span className="inline-flex items-center gap-1 text-micro text-ex-muted">
+          <svg viewBox="0 0 24 24" className="size-3 shrink-0 text-[var(--color-aurora-teal)]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="M12 3l2.6 5.6L20 9.3l-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.4-.7z" />
+          </svg>
+          Used:{" "}
+          <button type="button" onClick={() => setOpen(true)} className="text-ex-accent-soft hover:underline">
+            {data.title}
+          </button>
+        </span>
+        <CustomizeAiDialog open={open} onClose={() => setOpen(false)} initialTab="learned" />
+      </>
+    );
+  }
   return (
     <div className="block-in flex items-center gap-2 rounded-xl border border-ex-border px-3 py-2">
       <svg viewBox="0 0 24 24" className="size-3.5 shrink-0 text-[var(--color-aurora-teal)]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -425,10 +442,38 @@ function blockKeys(blocks: AiBlock[]): string[] {
 
 export function AiBlocks({ blocks, actions, skipMarkdown }: { blocks: AiBlock[]; actions: BlockActions; skipMarkdown?: boolean }) {
   const keys = blockKeys(blocks);
+
+  // Group consecutive "lesson" blocks with action="used" into a single inline row.
+  type Group = { kind: "used"; items: { key: string; data: Extract<AiBlock, { type: "lesson" }>["data"] }[] } | { kind: "other"; key: string; block: AiBlock };
+  const groups: Group[] = [];
+  for (let idx = 0; idx < blocks.length; idx++) {
+    const b = blocks[idx]!;
+    const k = keys[idx]!;
+    if (b.type === "lesson" && b.data.action === "used") {
+      const last = groups[groups.length - 1];
+      if (last && last.kind === "used") {
+        last.items.push({ key: k, data: b.data });
+      } else {
+        groups.push({ kind: "used", items: [{ key: k, data: b.data }] });
+      }
+    } else {
+      groups.push({ kind: "other", key: k, block: b });
+    }
+  }
+
   return (
     <>
-      {blocks.map((b, idx) => {
-        const i = keys[idx]!;
+      {groups.map((g) => {
+        if (g.kind === "used") {
+          return (
+            <div key={g.items[0]!.key} className="flex flex-wrap gap-x-3 gap-y-0.5">
+              {g.items.map(({ key, data }) => (
+                <LessonNote key={key} data={data} />
+              ))}
+            </div>
+          );
+        }
+        const { key: i, block: b } = g;
         switch (b.type) {
           case "markdown":
             return skipMarkdown ? null : <Markdown key={i} text={b.text} />;

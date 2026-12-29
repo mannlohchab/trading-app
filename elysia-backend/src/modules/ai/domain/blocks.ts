@@ -153,10 +153,10 @@ export type SuggestedAction =
   | { kind: 'ask'; label: string; prompt: string };
 export type ActionsBlock = { type: 'actions'; items: SuggestedAction[] };
 
-/** A note under the answer: the assistant learned, updated or forgot one of the user's lessons (domain/lessons). */
+/** A note under the answer: the assistant learned, updated, forgot or followed one of the user's lessons (domain/lessons). */
 export type LessonBlock = {
   type: 'lesson';
-  data: { id: string; kind: 'STRATEGY' | 'CORRECTION' | 'STYLE' | 'TERM'; title: string; action: 'learned' | 'updated' | 'forgotten' };
+  data: { id: string; kind: 'STRATEGY' | 'CORRECTION' | 'STYLE' | 'TERM'; title: string; action: 'learned' | 'updated' | 'forgotten' | 'used' };
 };
 
 export type ResponseBlock =

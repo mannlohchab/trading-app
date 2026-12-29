@@ -163,7 +163,7 @@ export type AiBlock =
   | { type: "chart_command"; data: ChartCommandData }
   | { type: "terminal_command"; data: TerminalCommandData }
   | { type: "navigate"; data: NavigateData }
-  | { type: "lesson"; data: { id: string; kind: LessonKind; title: string; action: "learned" | "updated" | "forgotten" } }
+  | { type: "lesson"; data: { id: string; kind: LessonKind; title: string; action: "learned" | "updated" | "forgotten" | "used" } }
   | { type: "disclaimer"; text: string };
 
 const BLOCK_TYPES = new Set([
@@ -220,7 +220,8 @@ export const fromStored = (m: StoredMessage): ChatMessage => ({
 export const ATTACHMENT_ACCEPT = "image/png,image/jpeg,image/webp,application/pdf,.pdf,text/plain,.txt,text/csv,.csv,.tsv,text/markdown,.md";
 export const ATTACHMENTS_PER_MESSAGE = 5;
 const PICTURE_MAX_SIDE = 2048;
-const DOCUMENT_MAX_BYTES = 10_000_000;
+const PDF_MAX_BYTES = 50_000_000;
+const TEXT_MAX_BYTES = 1_000_000;
 
 /** A file's address; the session cookie lets <img> and links load it. */
 export const attachmentUrl = (id: string) => `/api/v1/ai/attachments/${encodeURIComponent(id)}`;
@@ -239,7 +240,10 @@ const readAsDataUrl = (file: Blob) =>
  */
 export async function uploadAttachment(file: File, signal?: AbortSignal): Promise<AttachmentRef> {
   const picture = /^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type);
-  if (!picture && file.size > DOCUMENT_MAX_BYTES) throw new Error("Files must be under 10 MB.");
+  // Checked here too, so nobody waits for a long upload that the server then refuses.
+  const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  if (pdf && file.size > PDF_MAX_BYTES) throw new Error("PDFs must be under 50 MB.");
+  if (!picture && !pdf && file.size > TEXT_MAX_BYTES) throw new Error("Text files must be under 1 MB.");
   const data = picture ? await shrinkImage(file, PICTURE_MAX_SIDE) : await readAsDataUrl(file);
   // A shrunk picture is WebP or JPEG now: its name says so, so it opens right when downloaded.
   const name = picture ? file.name.replace(/\.[a-z0-9]+$/i, "") + (data.startsWith("data:image/webp") ? ".webp" : ".jpg") : file.name;
@@ -494,6 +498,72 @@ export function updateLesson(id: string, lesson: LessonInput): Promise<Lesson> {
 
 export function deleteLesson(id: string): Promise<void> {
   return apiFetch(`/api/v1/ai/lessons/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/**
+ * Short facts the AI picked up from the user's chats: goals, markets, risk limits, how they like
+ * answers. Stored by the AI's remember tool; the user can read and delete them here.
+ */
+export type Memory = { id: string; content: string; createdAt: string };
+
+export async function listMemories(): Promise<Memory[]> {
+  return (await apiFetch<{ memories: Memory[] }>("/api/v1/ai/memories")).memories;
+}
+
+export function deleteMemory(id: string): Promise<void> {
+  return apiFetch(`/api/v1/ai/memories/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function deleteAllMemories(): Promise<void> {
+  return apiFetch("/api/v1/ai/memories", { method: "DELETE" });
+}
+
+/** Status of an insight the app noticed in the user's replay practice trades. */
+export type InsightStatus = "NEW" | "CONFIRMED" | "DISMISSED";
+
+/** Evidence numbers behind an insight (win rates are 0–1, avgR can be null). */
+export type InsightEvidence = {
+  trades: number;
+  sample: number;
+  winRate?: number;
+  baselineWinRate?: number;
+  avgR?: number | null;
+  baselineAvgR?: number | null;
+  net?: number;
+  from: number;
+  to: number;
+};
+
+/** A pattern the app noticed in the user's replay practice trades. */
+export type Insight = {
+  id: string;
+  key: string;
+  title: string;
+  detail: string;
+  status: InsightStatus;
+  evidence: InsightEvidence;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type InsightList = {
+  insights: Insight[];
+  /** How many replay trades this user has. */
+  trades: number;
+  /** Minimum trades needed before patterns are shown. */
+  minTrades: number;
+};
+
+export async function listInsights(): Promise<InsightList> {
+  return apiFetch<InsightList>("/api/v1/ai/insights");
+}
+
+export async function refreshInsights(): Promise<InsightList> {
+  return apiFetch<InsightList>("/api/v1/ai/insights/refresh", { method: "POST" });
+}
+
+export async function setInsightStatus(id: string, status: InsightStatus): Promise<Insight> {
+  return (await apiFetch<{ insight: Insight }>(`/api/v1/ai/insights/${encodeURIComponent(id)}`, { method: "PATCH", body: { status } })).insight;
 }
 
 /** Plain-language problem for a failed turn. */

@@ -39,6 +39,14 @@ import { Mem0MemoryRepository } from './infrastructure/mem0-memory.repository';
 import { createMemoryTools } from './application/memory-tools';
 import { createLessonTools } from './application/lesson-tools';
 import { DrizzleLessonRepository } from './infrastructure/drizzle-lesson.repository';
+import type { TradeHistorySource } from './application/memory-ports';
+import { InsightService } from './application/insight.service';
+import { createReviewTools } from './application/review-tools';
+import { DrizzleInsightRepository } from './infrastructure/drizzle-insight.repository';
+import { ChatSummaryService } from './application/chat-summary.service';
+import { createRecallTools } from './application/recall-tools';
+import { DrizzleChatRecallRepository } from './infrastructure/drizzle-chat-recall.repository';
+import { modelSummariser } from './infrastructure/model-summariser';
 
 export type { ChatModelProvider, ChatRequest, ChatStreamEvent, ModelProfile } from './application/ports';
 export { AiProviderError } from './application/errors';
@@ -100,6 +108,8 @@ export function createAiModule(deps: {
   journal?: JournalService;
   /** Results of the user's replay (manual backtest) trades. */
   practice?: { practiceStats(userId: string, since: Date): Promise<PracticeActivity> };
+  /** The user's closed replay trades; with it the assistant notices patterns in them and can review them. */
+  tradeHistory?: TradeHistorySource;
   /** Writes the note on each uploaded file. Defaults to the chat models; `false` for none. */
   attachmentDescriber?: AttachmentDescriber | false;
 }) {
@@ -133,6 +143,10 @@ export function createAiModule(deps: {
     log,
   });
   const journal = deps.journal && journalGateway(deps.journal);
+  const insights = deps.tradeHistory && new InsightService({ insights: new DrizzleInsightRepository(deps.db), history: deps.tradeHistory, now: () => clock.now(), log });
+  const chatRecall = new DrizzleChatRecallRepository(deps.db);
+  const summarise = modelSummariser({ providers: deps.providers, models: deps.models, order: [deps.defaultModelId, ...(deps.fallbackModelIds ?? [])] });
+  const chatSummary = summarise && new ChatSummaryService({ recall: chatRecall, summarise, log });
   const assistant = new AssistantService({
     providers: deps.providers,
     models: deps.models,
@@ -167,7 +181,11 @@ export function createAiModule(deps: {
       ...createMemoryTools(memories, userId),
       ...createLessonTools(lessons, userId),
       ...createAttachmentTools({ attachments, ...(journal && { journal }) }, userId, turn?.files ?? []),
+      ...(insights && deps.tradeHistory ? createReviewTools({ service: insights, history: deps.tradeHistory, now: () => clock.now() }, userId) : []),
+      ...createRecallTools(chatRecall, userId, { ...(turn?.conversationId && { exceptConversationId: turn.conversationId }) }),
     ],
+    ...(insights && { insights }),
+    ...(chatSummary && { chatSummary }),
     attachments,
     lessons,
     limits: deps.limits,
@@ -216,13 +234,14 @@ export function createAiModule(deps: {
     conversations,
     memories,
     lessons,
+    insights,
     attachments,
     morningDecode,
     /** The model that writes briefing text, when one is configured (also used for the community's daily research note). */
     briefScript: script,
     /** @deprecated alias */
     dailyBrief: morningDecode,
-    routes: aiRoutes({ assistant, conversations, morningDecode, memories, lessons, attachments, requireActiveUser: deps.requireActiveUser, ...(speech && { speech }), now: () => clock.now().getTime() }),
+    routes: aiRoutes({ assistant, conversations, morningDecode, memories, lessons, ...(insights && { insights }), attachments, requireActiveUser: deps.requireActiveUser, ...(speech && { speech }), now: () => clock.now().getTime() }),
     async startScheduling(everyMs = 30 * 60_000) {
       await warmMorningDecode();
       warmTimer = setInterval(() => void warmMorningDecode(), everyMs);

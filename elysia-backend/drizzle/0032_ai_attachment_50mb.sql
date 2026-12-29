@@ -1,0 +1,2 @@
+ALTER TABLE "ai_attachments" DROP CONSTRAINT "ai_attachments_size_chk";--> statement-breakpoint
+ALTER TABLE "ai_attachments" ADD CONSTRAINT "ai_attachments_size_chk" CHECK ("ai_attachments"."byte_size" BETWEEN 1 AND 50000000 AND octet_length("ai_attachments"."data") = "ai_attachments"."byte_size");

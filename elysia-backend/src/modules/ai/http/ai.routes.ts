@@ -12,6 +12,8 @@ import type { MorningDecodeService } from '../application/morning-decode.service
 import { AiProviderError } from '../application/errors';
 import type { LessonRepository, MemoryRepository } from '../application/ports';
 import { checkLesson, LESSON_KINDS, LESSON_LIMITS, type Lesson } from '../domain/lessons';
+import { INSIGHT_LIMITS, INSIGHT_STATUSES, type Insight } from '../domain/insights';
+import type { InsightService } from '../application/insight.service';
 import { CONVERSATION_LIMITS } from '../domain/conversation';
 import { APP_SCREENS, ASSISTANT_MODES } from '../domain/turn-context';
 import { APP_PAGES, CHART_STYLES } from '../domain/blocks';
@@ -195,6 +197,8 @@ export function aiRoutes(deps: {
   morningDecode: MorningDecodeService;
   memories: MemoryRepository;
   lessons: LessonRepository;
+  /** Absent when the replay module is not wired in: the routes then answer with an empty list. */
+  insights?: InsightService;
   attachments: AttachmentService;
   requireActiveUser: UserGuard;
   /** Voice chat: speaks a reply. Without it the app uses the browser's own voice. */
@@ -309,6 +313,25 @@ export function aiRoutes(deps: {
       ? new Response(null, { status: 204 })
       : Response.json({ error: 'Lesson not found.', code: 'NOT_FOUND' }, { status: 404 });
   });
+
+  /**
+   * What the app noticed in the caller's replay trades (Customize AI → Noticed). Computed from the
+   * trades; the user says which are right. `trades` and `minTrades` tell the page why a list is empty.
+   */
+  const insightView = (i: Insight) => {
+    const { tradeIds: _examples, ...evidence } = i.evidence;
+    return { id: i.id, key: i.key, title: i.title, detail: i.detail, status: i.status, evidence, createdAt: i.createdAt, updatedAt: i.updatedAt };
+  };
+  const insightList = (r: { insights: Insight[]; trades: number }) => ({ insights: r.insights.map(insightView), trades: r.trades, minTrades: INSIGHT_LIMITS.minTrades });
+  routes.get('/insights', async c => insightList(deps.insights ? await deps.insights.list(c.user.id) : { insights: [], trades: 0 }));
+  routes.post('/insights/refresh', async c => insightList(deps.insights ? await deps.insights.refresh(c.user.id) : { insights: [], trades: 0 }));
+  routes.patch('/insights/:id', async c => {
+    const insightId = param(c, 'id');
+    const body = await parseJson(c.request, z.strictObject({ status: z.enum(INSIGHT_STATUSES) }));
+    if ('response' in body) return body.response;
+    const updated = insightId && deps.insights ? await deps.insights.setStatus(c.user.id, insightId, body.data.status) : null;
+    return updated ? { insight: insightView(updated) } : Response.json({ error: 'Pattern not found.', code: 'NOT_FOUND' }, { status: 404 });
+  }, { parse: 'none' });
 
   /**
    * A file for the assistant: a picture (PNG, JPEG, WebP), a PDF or a text file (TXT, CSV, MD), as

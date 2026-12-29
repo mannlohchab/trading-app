@@ -6,6 +6,7 @@ import { clientIpResolver } from './http/client-ip';
 import { createLogger } from './logger';
 import { CEREBRAS_MODELS, CerebrasChatProvider, createAiModule, FREE_VISION_PROFILE, MIMO_DEFAULT_MODEL, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, WORKERS_AI_MODELS, OpenRouterChatProvider, WorkersAiProvider } from './modules/ai';
 import { backtestGateway } from './modules/ai/infrastructure/gateways';
+import { replayTradeHistory } from './modules/ai/infrastructure/trade-history';
 import { backtestResearchGateway } from './modules/ai/infrastructure/backtest-research.gateway';
 import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testing.gateway';
 import { createBacktestingModule } from './modules/backtesting';
@@ -99,6 +100,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     journal: journal.service,
     // Read when a reply is written, long after `replay` below exists.
     practice: { practiceStats: (userId, since) => replay.services.trades.practiceStats(userId, since) },
+    tradeHistory: replayTradeHistory({ closedTrades: userId => replay.services.history.closedTrades(userId) }),
     db,
     requireActiveUser: identity.requireActiveUser,
     // With a MiMo key, MiMo answers chat and OpenRouter's free models back it up, unless free Nemotron is made

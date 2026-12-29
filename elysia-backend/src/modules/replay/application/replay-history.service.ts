@@ -55,6 +55,15 @@ export class ReplayHistoryService {
     private readonly history: ReplayHistoryRepository,
   ) {}
 
+  /** Every closed, non-voided trade of the user's sessions, oldest taken first (for the assistant's review of their trading). */
+  async closedTrades(userId: string) {
+    const [sessions, trades] = await Promise.all([this.history.sessions(userId), this.history.trades(userId)]);
+    const names = new Map(sessions.map(s => [s.id, s.name]));
+    return trades
+      .map(t => ({ ...t, session_name: names.get(t.session_id) ?? null }))
+      .sort((a, b) => a.taken_at - b.taken_at || a.id.localeCompare(b.id));
+  }
+
   async overview(userId: string, q: Query) {
     const [sessions, trades, activity] = await Promise.all([this.history.sessions(userId), this.history.trades(userId), this.history.activity(userId)]);
     return computeOverview(sessions, trades, activity, {

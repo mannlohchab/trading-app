@@ -222,8 +222,22 @@
     {
       "idx": 31,
       "version": "7",
-      "when": 1798527854608,
-      "tag": "0031_paper_trading_realism",
+      "when": 1798526105166,
+      "tag": "0031_ai_memory",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798530156863,
+      "tag": "0032_ai_attachment_50mb",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798532503173,
+      "tag": "0033_paper_trading_realism",
       "breakpoints": true
     }
   ]

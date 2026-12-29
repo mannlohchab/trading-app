@@ -3,7 +3,8 @@
 
 export const ATTACHMENT_LIMITS = {
   imageBytes: 5_000_000,
-  pdfBytes: 10_000_000,
+  /** Also capped in ai_attachments_size_chk, the web app (lib/api/ai.ts) and its nginx: raise them together. */
+  pdfBytes: 50_000_000,
   textBytes: 1_000_000,
   perMessage: 5,
   filesPerUser: 500,

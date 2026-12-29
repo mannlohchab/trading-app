@@ -10,9 +10,27 @@ import { defineTool, ToolInputError, type AssistantTool } from './tool-definitio
 const note = (l: Pick<Lesson, 'id' | 'kind' | 'title'>, action: LessonBlock['data']['action']): LessonBlock =>
   ({ type: 'lesson', data: { id: l.id, kind: l.kind, title: l.title, action } });
 
+/** Lessons named under one answer; more than this is noise. */
+const CITED_MAX = 3;
+
 export function createLessonTools(lessons: LessonRepository, userId: string): AssistantTool[] {
   let writes = 0;
+  let cited = false;
   return [
+    defineTool(
+      'cite_lessons',
+      'Show under your answer which of the user\'s lessons it followed ("Used: London breakout retest"), so they see their teaching at work. Call it in the same response as your answer text, only when the answer really applied a lesson from "What this trader taught you" (a setup you checked the chart against, a correction you obeyed, a term of theirs you used). Not for STYLE lessons, and not when you only mention that a lesson exists.',
+      z.strictObject({ ids: z.array(z.string().min(1).max(64)).min(1).max(CITED_MAX).describe('Ids of the lessons this answer followed, from "What this trader taught you"') }),
+      async ({ ids }) => {
+        if (cited) throw new ToolInputError('Lessons were already shown under this answer.');
+        const all = await lessons.list(userId);
+        const used = [...new Set(ids)].map(id => all.find(l => l.id === id)).filter((l): l is Lesson => !!l && l.kind !== 'STYLE');
+        if (!used.length) throw new ToolInputError('None of those ids is a strategy, correction or term in "What this trader taught you". Skip cite_lessons for this answer.');
+        cited = true;
+        return { result: { shownToUser: true, lessons: used.length }, blocks: used.map(l => note(l, 'used')) };
+      },
+      { terminal: true },
+    ),
     defineTool(
       'learn',
       [

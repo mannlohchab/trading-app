@@ -5,3 +5,5 @@ export * from './ai-market-briefs';
 export * from './ai-user-memories';
 export * from './ai-attachments';
 export * from './ai-user-lessons';
+export * from './ai-insights';
+export * from './ai-conversation-summaries';

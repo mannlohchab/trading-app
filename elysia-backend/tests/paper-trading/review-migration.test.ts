@@ -1,4 +1,4 @@
-// Migration 0031 over rows written before it.
+// Migration 0033 over rows written before it.
 import { expect, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
@@ -8,9 +8,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('0031 keeps existing accounts, positions and orders unleveraged and reconciled', async () => {
+test('0033 keeps existing accounts, positions and orders unleveraged and reconciled', async () => {
   const source = new URL('../../drizzle', import.meta.url).pathname;
-  const before = mkdtempSync(join(tmpdir(), 'before-0031-'));
+  const before = mkdtempSync(join(tmpdir(), 'before-0033-'));
   cpSync(source, before, { recursive: true });
   const journal = JSON.parse(readFileSync(join(before, 'meta/_journal.json'), 'utf8'));
   journal.entries = journal.entries.filter((e: { idx: number }) => e.idx < 31);

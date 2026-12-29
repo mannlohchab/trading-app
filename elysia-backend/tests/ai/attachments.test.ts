@@ -107,6 +107,24 @@ describe('uploading', () => {
     expect((await stranger.delete(`/api/v1/ai/attachments/${res.body.id}`)).status).toBe(404);
   });
 
+  test('a PDF close to the 50 MB limit is stored whole and read; one over it is refused', async () => {
+    const { c } = await activeUser(t);
+    // Padding in a comment, then the file's own ending again, so readers still find the page table.
+    const padded = (size: number) => {
+      const ending = PDF_SOURCE.slice(PDF_SOURCE.lastIndexOf('startxref'));
+      return Buffer.concat([Buffer.from(`${PDF_SOURCE}\n%`), Buffer.alloc(size - PDF_SOURCE.length - ending.length - 3, 65), Buffer.from(`\n${ending}`)]);
+    };
+    const send = (file: Buffer) => c.post('/api/v1/ai/attachments', { name: 'book.pdf', data: `data:application/pdf;base64,${file.toString('base64')}` });
+    const file = padded(ATTACHMENT_LIMITS.pdfBytes);
+    expect(file.length).toBe(ATTACHMENT_LIMITS.pdfBytes);
+    const saved = await send(file);
+    expect(saved.status).toBe(201);
+    expect(saved.body).toMatchObject({ kind: 'document', contentType: 'application/pdf', pages: 1 });
+    const over = await send(padded(ATTACHMENT_LIMITS.pdfBytes + 1));
+    expect(over.status).toBe(400);
+    expect(JSON.stringify(over.body)).toContain('PDFs must be under 50 MB');
+  }, 60_000);
+
   test('a PDF has its text read; a scan without text gets its note at once', async () => {
     t.describer.calls = [];
     const pdf = await upload('plan.pdf', PDF);

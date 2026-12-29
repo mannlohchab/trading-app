@@ -48,7 +48,7 @@ describe('which tool groups a turn starts with', () => {
     for (const name of ['control_terminal', 'place_paper_order']) expect(groupOfTool(name)).toBe('terminal');
     for (const name of ['get_tickers', 'analyze_market', 'control_chart', 'track_range', 'show_chart', 'open_page', 'get_app_guide', 'remember', 'research_web', 'get_my_holdings', 'suggest_next_steps']) expect(groupOfTool(name)).toBeNull();
     for (const name of ['search_uploads', 'read_upload', 'view_pictures', 'search_journal']) expect(groupOfTool(name)).toBe('files');
-    expect(missingGroups(new Set<ToolGroup>(['terminal']))).toEqual(['strategy', 'research', 'live', 'files']);
+    expect(missingGroups(new Set<ToolGroup>(['terminal']))).toEqual(['strategy', 'research', 'live', 'files', 'record']);
   });
 
   test('everyday chart talk does not load the strategy or file tools', () => {
@@ -83,7 +83,7 @@ describe('the prompt follows the loaded groups', () => {
   });
 
   test('with every group loaded the prompt is the full one, with no loading note', () => {
-    const all = buildSystemPrompt(persona, { groups: new Set<ToolGroup>(['terminal', 'strategy', 'research', 'live', 'files']) });
+    const all = buildSystemPrompt(persona, { groups: new Set<ToolGroup>(['terminal', 'strategy', 'research', 'live', 'files', 'record']) });
     expect(all).toBe(buildSystemPrompt(persona));
     expect(all).not.toContain('Tools not loaded yet');
     expect(buildSystemPrompt(persona, { groups: new Set() }).length).toBeLessThan(all.length * 0.55);

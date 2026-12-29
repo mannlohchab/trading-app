@@ -1,5 +1,5 @@
 {
-  "id": "e6fc503f-e363-483e-9c79-924794f5f210",
+  "id": "2534b2bd-6a9a-414f-a5e9-603c3202c144",
   "prevId": "dad12629-c37f-41a7-9f2a-d53b89213ba8",
   "version": "7",
   "dialect": "postgresql",
@@ -1995,6 +1995,195 @@
       },
       "isRLSEnabled": false
     },
+    "public.ai_insights": {
+      "name": "ai_insights",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "detail": {
+          "name": "detail",
+          "type": "varchar(600)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "varchar(12)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'NEW'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_insights_user_key_idx": {
+          "name": "ai_insights_user_key_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_insights_user_updated_idx": {
+          "name": "ai_insights_user_updated_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_insights_user_id_users_id_fk": {
+          "name": "ai_insights_user_id_users_id_fk",
+          "tableFrom": "ai_insights",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_insights_status_chk": {
+          "name": "ai_insights_status_chk",
+          "value": "\"ai_insights\".\"status\" in ('NEW', 'CONFIRMED', 'DISMISSED')"
+        },
+        "ai_insights_title_chk": {
+          "name": "ai_insights_title_chk",
+          "value": "length(btrim(\"ai_insights\".\"title\")) > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_conversation_summaries": {
+      "name": "ai_conversation_summaries",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "through": {
+          "name": "through",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ai_conversation_summaries_conversation_id_conversations_id_fk": {
+          "name": "ai_conversation_summaries_conversation_id_conversations_id_fk",
+          "tableFrom": "ai_conversation_summaries",
+          "tableTo": "conversations",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.exchanges": {
       "name": "exchanges",
       "schema": "",
@@ -3457,40 +3646,6 @@
           "notNull": true,
           "default": "0"
         },
-        "total_swap": {
-          "name": "total_swap",
-          "type": "numeric(30, 12)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "forex_leverage": {
-          "name": "forex_leverage",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 10
-        },
-        "crypto_leverage": {
-          "name": "crypto_leverage",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "account_type": {
-          "name": "account_type",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'STANDARD'"
-        },
-        "margin_call_at": {
-          "name": "margin_call_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ledger_sequence": {
           "name": "ledger_sequence",
           "type": "integer",
@@ -3582,14 +3737,6 @@
         "paper_accounts_status_chk": {
           "name": "paper_accounts_status_chk",
           "value": "\"paper_accounts\".\"status\" IN ('ACTIVE', 'PAUSED', 'CLOSED', 'ARCHIVED')"
-        },
-        "paper_accounts_leverage_chk": {
-          "name": "paper_accounts_leverage_chk",
-          "value": "\"paper_accounts\".\"forex_leverage\" BETWEEN 1 AND 100 AND \"paper_accounts\".\"crypto_leverage\" BETWEEN 1 AND 100"
-        },
-        "paper_accounts_type_chk": {
-          "name": "paper_accounts_type_chk",
-          "value": "\"paper_accounts\".\"account_type\" IN ('STANDARD', 'RAW')"
         },
         "paper_accounts_reserved_chk": {
           "name": "paper_accounts_reserved_chk",
@@ -3689,42 +3836,6 @@
         },
         "strategy_version_id": {
           "name": "strategy_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stop_loss": {
-          "name": "stop_loss",
-          "type": "numeric(30, 12)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "take_profit": {
-          "name": "take_profit",
-          "type": "numeric(30, 12)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trailing_distance": {
-          "name": "trailing_distance",
-          "type": "numeric(30, 12)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trailing_anchor": {
-          "name": "trailing_anchor",
-          "type": "numeric(30, 12)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parent_order_id": {
-          "name": "parent_order_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -3993,11 +4104,7 @@
         },
         "paper_orders_tif_chk": {
           "name": "paper_orders_tif_chk",
-          "value": "\"paper_orders\".\"time_in_force\" IN ('GTC', 'IOC', 'FOK', 'DAY', 'GTD')"
-        },
-        "paper_orders_protection_chk": {
-          "name": "paper_orders_protection_chk",
-          "value": "(\"paper_orders\".\"stop_loss\" IS NULL OR \"paper_orders\".\"stop_loss\" > 0) AND (\"paper_orders\".\"take_profit\" IS NULL OR \"paper_orders\".\"take_profit\" > 0) AND (\"paper_orders\".\"trailing_distance\" IS NULL OR \"paper_orders\".\"trailing_distance\" > 0)"
+          "value": "\"paper_orders\".\"time_in_force\" IN ('GTC', 'IOC', 'FOK')"
         },
         "paper_orders_reserved_chk": {
           "name": "paper_orders_reserved_chk",
@@ -4048,26 +4155,12 @@
           "primaryKey": false,
           "notNull": true
         },
-        "cost_basis": {
-          "name": "cost_basis",
-          "type": "numeric(30, 12)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "collateral": {
           "name": "collateral",
           "type": "numeric(30, 12)",
           "primaryKey": false,
           "notNull": true,
           "default": "0"
-        },
-        "leverage": {
-          "name": "leverage",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
         },
         "realized_pnl": {
           "name": "realized_pnl",
@@ -4082,19 +4175,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "0"
-        },
-        "swap": {
-          "name": "swap",
-          "type": "numeric(30, 12)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "swap_through": {
-          "name": "swap_through",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
