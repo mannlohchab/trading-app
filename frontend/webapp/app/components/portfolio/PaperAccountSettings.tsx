@@ -3,7 +3,7 @@ import { humanizeApiError } from "../../lib/api/client";
 import { BALANCE_LIMITS, closePaperAccount, createPaperAccount, LEVERAGE_LIMITS, moneyUnit, STARTING_BALANCE, startingAccount, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
 import { useTradingStore } from "../../lib/trading-store";
 import { formatUsd } from "../../lib/format";
-import type { Account, Challenge, ChallengeRules, PaperAccountSettings as Settings } from "../../lib/types";
+import type { Account, Challenge, ChallengeRules } from "../../lib/types";
 import { Button } from "../ui/Button";
 import { CloseIcon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
@@ -12,7 +12,7 @@ import { useToast } from "../ui/Toast";
 
 const INPUT = "h-9 w-full rounded-lg border border-ex-field bg-ex-well px-2 text-body text-ex-text focus:border-ex-accent";
 const BUTTON = "press rounded-full border border-ex-border px-4 py-1.5 text-body font-medium text-ex-text hover:bg-ex-panel-2 disabled:opacity-50";
-const DEFAULTS: Settings = { accountType: "STANDARD", forexLeverage: 10, cryptoLeverage: 1 };
+const MAX_LEVERAGE = Math.min(LEVERAGE_LIMITS.forex, LEVERAGE_LIMITS.crypto);
 const BALANCES = [500, 1_000, 5_000, 10_000, 50_000, 100_000];
 const CHALLENGE_FIELDS: { key: keyof ChallengeRules; label: string; min: number; max: number }[] = [
   { key: "profitTargetPct", label: "Profit target %", min: 1, max: 100 },
@@ -98,18 +98,18 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
   const [balance, setBalance] = useState(STARTING_BALANCE);
   const [isChallenge, setIsChallenge] = useState(false);
   const [rules, setRules] = useState<Record<keyof ChallengeRules, string>>(CHALLENGE_DEFAULTS);
-  const [edits, setEdits] = useState<Partial<{ accountType: Settings["accountType"]; forexLeverage: string; cryptoLeverage: string }>>({});
+  const [editedLeverage, setEditedLeverage] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
   const inUse = accounts.find((a) => a.id === account?.id);
-  const current = account ?? DEFAULTS;
-  const accountType = edits.accountType ?? current.accountType ?? DEFAULTS.accountType;
-  const forexLeverage = edits.forexLeverage ?? String(current.forexLeverage ?? DEFAULTS.forexLeverage);
-  const cryptoLeverage = edits.cryptoLeverage ?? String(current.cryptoLeverage ?? DEFAULTS.cryptoLeverage);
-  const settings: Settings = { accountType, forexLeverage: Number(forexLeverage), cryptoLeverage: Number(cryptoLeverage) };
-  const changed = Object.keys(edits).length > 0;
+  const forex = account?.forexLeverage ?? 10;
+  const crypto = account?.cryptoLeverage ?? (creating ? 10 : 1);
+  const split = forex !== crypto;
+  const leverage = editedLeverage ?? (split ? "" : String(forex));
+  const settings = { forexLeverage: Number(leverage), cryptoLeverage: Number(leverage) };
+  const changed = editedLeverage !== undefined && (split || Number(leverage) !== forex);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -120,8 +120,8 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
       setError(`Enter a whole starting balance from ${whole(BALANCE_LIMITS.min)} to ${whole(BALANCE_LIMITS.max)} USD.`);
       return;
     }
-    if (!within(settings.forexLeverage, 1, LEVERAGE_LIMITS.forex) || !within(settings.cryptoLeverage, 1, LEVERAGE_LIMITS.crypto)) {
-      setError(`Enter a whole number for leverage: up to ${LEVERAGE_LIMITS.forex} for forex and gold, up to ${LEVERAGE_LIMITS.crypto} for crypto.`);
+    if (!within(Number(leverage), 1, MAX_LEVERAGE)) {
+      setError(`Enter a whole number for leverage from 1 to ${MAX_LEVERAGE}.`);
       return;
     }
     let challenge: ChallengeRules | undefined;
@@ -138,18 +138,14 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
     setStatus("");
     try {
       if (!account) {
-        const created = await createPaperAccount(name.trim(), String(Number(balance)), settings, challenge);
+        const created = await createPaperAccount(name.trim(), String(Number(balance)), { accountType: "STANDARD", ...settings }, challenge);
         switchPaperAccount(created.id);
         toast({ tone: "success", title: `${created.name} created` });
         onCreated();
       } else {
-        const changes: Partial<Settings> = {};
-        if (edits.accountType !== undefined) changes.accountType = settings.accountType;
-        if (edits.forexLeverage !== undefined) changes.forexLeverage = settings.forexLeverage;
-        if (edits.cryptoLeverage !== undefined) changes.cryptoLeverage = settings.cryptoLeverage;
-        await updatePaperAccount(account.id, changes);
+        await updatePaperAccount(account.id, settings);
         await refreshTrading();
-        setEdits({});
+        setEditedLeverage(undefined);
         setStatus("Settings saved.");
       }
     } catch (err) {
@@ -206,28 +202,14 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
             Percentages are of the starting balance. You pass when closed profit reaches the target with no open positions. You fail if equity, including open positions, hits a loss limit; positions are then closed. The daily limit restarts at 5 pm New York time. Rules can't be changed later.
           </p>
         </div>}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="space-y-1 text-body text-ex-muted">
-            <span>Account type</span>
-            <select className={INPUT} value={accountType} onChange={(e) => setEdits({ ...edits, accountType: e.target.value === "RAW" ? "RAW" : "STANDARD" })} disabled={pending}>
-              <option value="STANDARD">Standard</option>
-              <option value="RAW">Raw</option>
-            </select>
-          </label>
-          <label className="space-y-1 text-body text-ex-muted">
-            <span>Forex and gold leverage</span>
-            <input className={INPUT} type="number" min={1} max={LEVERAGE_LIMITS.forex} step={1} required value={forexLeverage}
-              onChange={(e) => setEdits({ ...edits, forexLeverage: e.target.value })} disabled={pending} aria-describedby="paper-leverage-help" />
-          </label>
-          <label className="space-y-1 text-body text-ex-muted">
-            <span>Crypto leverage</span>
-            <input className={INPUT} type="number" min={1} max={LEVERAGE_LIMITS.crypto} step={1} required value={cryptoLeverage}
-              onChange={(e) => setEdits({ ...edits, cryptoLeverage: e.target.value })} disabled={pending} aria-describedby="paper-leverage-help" />
-          </label>
-        </div>
-        <p className="text-label text-ex-muted">For forex and gold, Standard includes trading costs in the spread. Raw offers a tighter spread and charges commission.</p>
+        <label className="block max-w-xs space-y-1 text-body text-ex-muted">
+          <span>Leverage</span>
+          <input className={INPUT} type="number" min={1} max={MAX_LEVERAGE} step={1} required value={leverage}
+            onChange={(e) => setEditedLeverage(e.target.value)} disabled={pending} aria-describedby="paper-leverage-help" />
+        </label>
         <p id="paper-leverage-help" className="text-label text-ex-muted">
-          100 means 1:100. Forex and gold go up to 1:{LEVERAGE_LIMITS.forex}, crypto up to 1:{LEVERAGE_LIMITS.crypto}. Higher leverage lets you open larger trades with less margin. A small price move can cause a large loss and force a position to close. Leverage changes apply to new positions.
+          {split && <>Current leverage is 1:{forex} for forex and gold and 1:{crypto} for crypto. </>}
+          Enter 1 to {MAX_LEVERAGE} for forex, gold and crypto. 10 means 1:10. Changes apply to new positions only.
         </p>
         <div className="flex flex-wrap gap-2">
           <button className={BUTTON} type="submit" disabled={pending || (!creating && !changed)}>{pending ? "Saving…" : creating ? (isChallenge ? "Start challenge" : "Create account") : "Save settings"}</button>
