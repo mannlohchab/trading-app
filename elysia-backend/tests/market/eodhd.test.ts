@@ -4,7 +4,7 @@ import type { CandleRepository, FeedEvent, FeedStatus, InstrumentRepository } fr
 import type { Candle, Topic } from '../../src/modules/market/domain/types';
 import { EODHD_LISTINGS } from '../../src/modules/market/infrastructure/eodhd/eodhd-catalog';
 import { EodhdHttp, type EodhdBar, type EodhdInterval, type EodhdQuote } from '../../src/modules/market/infrastructure/eodhd/eodhd-http';
-import { DEFAULT_VOLUME_SCALE, EodhdVolumeScale } from '../../src/modules/market/infrastructure/eodhd/eodhd-volume';
+import { EodhdVolumeScale, startScale } from '../../src/modules/market/infrastructure/eodhd/eodhd-volume';
 import { EodhdLiveFeed, forexOpen, type EodhdMinuteLog, type EodhdSocket } from '../../src/modules/market/infrastructure/eodhd/eodhd-live-feed';
 import { EodhdMinuteStore } from '../../src/modules/market/infrastructure/eodhd/eodhd-minute-store';
 import { EodhdRestProvider } from '../../src/modules/market/infrastructure/eodhd/eodhd-rest.provider';
@@ -641,7 +641,7 @@ describe('live feed', () => {
     before.tick('EURUSD', 1.0675, utc(10, 35, 1));
     before.tick('EURUSD', 1.0679, utc(10, 35, 10));
     await before.feed.stop();
-    expect(db.get(utc(10, 35))).toEqual({ time: utc(10, 35), open: 1.0675, high: 1.0679, low: 1.0675, close: 1.0679, ticks: 2, volume: 2 * DEFAULT_VOLUME_SCALE });
+    expect(db.get(utc(10, 35))).toEqual({ time: utc(10, 35), open: 1.0675, high: 1.0679, low: 1.0675, close: 1.0679, ticks: 2, volume: 2 * startScale('EURUSD') });
 
     const after = feedHarness({ minuteLog });
     after.setNow(utc(10, 35, 20));
@@ -652,7 +652,7 @@ describe('live feed', () => {
     after.tick('EURUSD', 1.0677, utc(10, 36, 1));
     expect(after.feed.minuteBars('EURUSD', utc(10, 34), Infinity).map(b => b.time)).toEqual([utc(10, 34), utc(10, 35), utc(10, 36)]);
     // Two prices before the restart and one after it, each counted once.
-    expect(db.get(utc(10, 35))).toEqual({ time: utc(10, 35), open: 1.0675, high: 1.0679, low: 1.0675, close: 1.0676, ticks: 3, volume: 3 * DEFAULT_VOLUME_SCALE });
+    expect(db.get(utc(10, 35))).toEqual({ time: utc(10, 35), open: 1.0675, high: 1.0679, low: 1.0675, close: 1.0676, ticks: 3, volume: 3 * startScale('EURUSD') });
   });
 
   test('stop closes the socket and stays down', () => {
@@ -675,12 +675,12 @@ describe('volume', () => {
     const scale = new EodhdVolumeScale();
     const both = (n: number) => Array.from({ length: n }, (_, i) => i);
     scale.learn('XAUUSD', both(10).map(i => bar(at(i), { volume: 500 })), both(10).map(i => bar(at(i), { ticks: 100 })));
-    expect(scale.of('XAUUSD')).toBe(DEFAULT_VOLUME_SCALE); // ten minutes prove nothing
+    expect(scale.of('XAUUSD')).toBe(startScale('XAUUSD')); // ten minutes prove nothing
     scale.learn('XAUUSD', both(40).map(i => bar(at(i), { volume: 500 })), both(40).map(i => bar(at(i), { ticks: 100 })));
     expect(scale.of('XAUUSD')).toBe(5);
     expect(scale.volume('XAUUSD', bar(at(50), { ticks: 30 }))).toBe(150);
     expect(scale.volume('XAUUSD', bar(at(50), { volume: 77 }))).toBe(77);
-    expect(scale.of('EURUSD')).toBe(DEFAULT_VOLUME_SCALE);
+    expect(scale.of('EURUSD')).toBe(startScale('EURUSD'));
   });
 
   test('history keeps EODHD volume, adds it up per candle, and estimates only the recorded tail', async () => {
@@ -698,6 +698,17 @@ describe('volume', () => {
     expect(five.slice(-3).map(c => [c.openTime, c.volume, c.trades])).toEqual([[utc(9, 50), '5000', null], [utc(9, 55), '5000', null], [utc(10, 0), '2500', null]]);
   });
 
+  test('daily bars EODHD sends without volume take it from stored candles', async () => {
+    const day = (n: number, volume: number) => bar(utc(0, 0, 0, n), { volume });
+    const provider = new EodhdRestProvider({
+      http: { ...fakeHttp().http, async daily() { return [day(7, 900), day(8, 0)]; } } as unknown as EodhdHttp,
+      now: () => NOW,
+    });
+    provider.dailyVolumes = async (_s, from, to) => { expect([from, to]).toEqual([utc(0, 0, 0, 8), utc(0, 0, 0, 9) - 1]); return new Map([[from, 700]]); };
+    const daily = await provider.fetchCandles('GBPUSD', '1d', { limit: 5 });
+    expect(daily.slice(0, 2).map(c => c.volume)).toEqual(['900', '700']);
+  });
+
   test('the forming candle grows and tickers carry a counter while 24h volume stays zero', () => {
     const h = feedHarness();
     const topic = { kind: 'candles' as const, exchange: 'FOREX', symbol: 'EURUSD', timeframe: '1m' as const };
@@ -706,8 +717,8 @@ describe('volume', () => {
     for (let s = 1; s <= 4; s++) h.tick('EURUSD', 1.1, utc(10, 30, s));
     h.advance(300);
     const events = h.events as any[];
-    expect(Number(events.filter(e => e.type === 'candle').at(-1).candle.volume)).toBe(3 * DEFAULT_VOLUME_SCALE);
-    expect(events.filter(e => e.type === 'ticker').at(-1).ticker).toMatchObject({ volume: '0', quoteVolume: '0', volumeCounter: 4 * DEFAULT_VOLUME_SCALE });
+    expect(Number(events.filter(e => e.type === 'candle').at(-1).candle.volume)).toBe(3 * startScale('EURUSD'));
+    expect(events.filter(e => e.type === 'ticker').at(-1).ticker).toMatchObject({ volume: '0', quoteVolume: '0', volumeCounter: 4 * startScale('EURUSD') });
   });
 });
 

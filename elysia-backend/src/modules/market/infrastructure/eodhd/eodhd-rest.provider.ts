@@ -71,6 +71,9 @@ export class EodhdRestProvider implements MarketDataProvider {
   /** Closed minutes recorded from EODHD's live feed, used only where REST omitted a minute. */
   minuteHistory?: (symbol: string, from: number, to: number) => Promise<EodhdBar[]>;
 
+  /** Volume per UTC day from stored candles: EODHD's daily bars carry none for several pairs. */
+  dailyVolumes?: (symbol: string, from: number, to: number) => Promise<Map<number, number>>;
+
   constructor(private readonly options: {
     http: EodhdHttp;
     listings?: EodhdListing[];
@@ -245,10 +248,22 @@ export class EodhdRestProvider implements MarketDataProvider {
     return bars;
   }
 
+  private async withDailyVolume(symbol: string, bars: EodhdBar[]): Promise<EodhdBar[]> {
+    const missing = bars.filter(b => !b.volume);
+    if (!missing.length || !this.dailyVolumes) return bars;
+    try {
+      const volumes = await this.dailyVolumes(symbol, missing[0]!.time, missing.at(-1)!.time + DAY - 1);
+      return bars.map(b => (b.volume ? b : { ...b, volume: volumes.get(b.time) ?? 0 }));
+    } catch (error) {
+      this.options.log?.(`Daily volume for ${symbol} could not be read`, error);
+      return bars;
+    }
+  }
+
   /** Daily bars ending at `end`, plus today's bar from the delayed quote and the live price. */
   private async dailyBars(symbol: string, needed: number, end: number, now: number): Promise<EodhdBar[]> {
     const from = end - (Math.ceil(needed * 1.05) + 7) * DAY;
-    const bars = dedupe(await this.options.http.daily(symbol, from, end));
+    const bars = await this.withDailyVolume(symbol, dedupe(await this.options.http.daily(symbol, from, end)));
     const today = bucketStart(now, '1d', 0, UTC_OFFSET_MS);
     if (end < today || (bars.at(-1)?.time ?? -Infinity) >= today) return bars;
     await this.refreshStats([symbol]);

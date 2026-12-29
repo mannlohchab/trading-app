@@ -100,6 +100,19 @@ export class DrizzleCandleRepository implements CandleRepository {
     return rows.reverse().map(toCandle);
   }
 
+  async minuteVolumeByDay(symbolId: string, { start, end }: { start: number; end: number }) {
+    const day = sql<string>`(${marketCandles.openTime} / 86400000)`;
+    const rows = await this.db
+      .select({ day, volume: sql<string>`sum(${marketCandles.volume})` })
+      .from(marketCandles)
+      .where(and(
+        eq(marketCandles.symbolId, symbolId), eq(marketCandles.timeframe, '1m'),
+        gte(marketCandles.openTime, start), lte(marketCandles.openTime, end),
+      ))
+      .groupBy(sql`1`);
+    return new Map(rows.map(r => [Number(r.day) * 86_400_000, Number(r.volume)]));
+  }
+
   async coverage(symbolId: string) {
     const rows = await this.db
       .select({

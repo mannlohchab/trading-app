@@ -105,6 +105,7 @@ export function eodhdAdapters(settings: EodhdSettings): ExchangeAdapters {
       const minuteStore = new EodhdMinuteStore({ candles, instruments, log });
       feed.useMinuteLog(minuteStore);
       provider.minuteHistory = (symbol, from, to) => minuteStore.range(symbol, from, to);
+      provider.dailyVolumes = (symbol, from, to) => minuteStore.dailyVolumes(symbol, from, to);
       if (!connect) return;
       feed.begin();
       info('FOREX is served from EODHD; the live stream connects at startup and then stays connected');

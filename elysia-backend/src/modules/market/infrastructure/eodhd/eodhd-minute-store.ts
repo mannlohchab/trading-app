@@ -51,6 +51,18 @@ export class EodhdMinuteStore implements EodhdMinuteLog {
     return candles.map(toBar);
   }
 
+  /** Volume per UTC day: the stored daily candle's, or its stored minutes added up. */
+  async dailyVolumes(symbol: string, from: number, to: number): Promise<Map<number, number>> {
+    const id = await this.symbolId(symbol);
+    if (!id) return new Map();
+    const [days, summed] = await Promise.all([
+      this.deps.candles.range(id, '1d', { start: from, end: to }),
+      this.deps.candles.minuteVolumeByDay(id, { start: from, end: to }),
+    ]);
+    for (const day of days) if (Number(day.volume) > 0) summed.set(day.openTime, Number(day.volume));
+    return summed;
+  }
+
   /** Inserts one closed minute. A minute that arrives before its symbol id exists is written on a later save. */
   async save(symbol: string, bar: EodhdBar): Promise<void> {
     this.unsaved.set(`${symbol}:${bar.time}`, bar);

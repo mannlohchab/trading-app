@@ -4,15 +4,22 @@
 // pair from minutes that have both numbers: ours, and EODHD's once its delayed history arrives.
 import type { EodhdBar } from './eodhd-http';
 
-/** Used until a pair has enough minutes with both numbers. */
-export const DEFAULT_VOLUME_SCALE = 38;
+/**
+ * Used until a pair has enough minutes with both numbers. Measured in prod on 2026-12-29 around
+ * 12:35 UTC against the same minutes of earlier days: pairs differ far too much for one number.
+ */
+const START_SCALES: Record<string, number> = {
+  EURUSD: 43, GBPUSD: 48, USDJPY: 4, AUDUSD: 60, USDCAD: 56, USDCHF: 44, NZDUSD: 54,
+  USDINR: 11, EURINR: 13, GBPINR: 15, JPYINR: 730, XAUUSD: 5.6,
+};
+export const startScale = (symbol: string) => START_SCALES[symbol] ?? 40;
 /** Fewer shared minutes than this say too little about the ratio. */
 const MIN_MINUTES = 30;
 
 export class EodhdVolumeScale {
   private readonly scales = new Map<string, number>();
 
-  of(symbol: string) { return this.scales.get(symbol) ?? DEFAULT_VOLUME_SCALE; }
+  of(symbol: string) { return this.scales.get(symbol) ?? startScale(symbol); }
 
   /** Compares recorded minutes with EODHD's own bars for the same minutes. */
   learn(symbol: string, official: EodhdBar[], recorded: EodhdBar[]) {

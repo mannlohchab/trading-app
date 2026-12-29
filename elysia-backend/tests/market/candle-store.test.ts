@@ -51,6 +51,12 @@ describe('candle store range', () => {
     expect(await read()).toEqual([['1.05', '500', null], ['1.06', '450', 8], ['1.07', '900', null]]);
   });
 
+  test('adds stored minute volume up per UTC day', async () => {
+    const minute = (time: number, volume: string): Candle => ({ ...candle(time, '1.05', true, 1), volume });
+    await store.saveClosed(symbolId, '1m', [minute(START, '5'), minute(START + 23 * HOUR, '7'), minute(START + 24 * HOUR, '9')]);
+    expect(await store.minuteVolumeByDay(symbolId, { start: START, end: START + 48 * HOUR })).toEqual(new Map([[START, 12], [START + 24 * HOUR, 9]]));
+  });
+
   test('provider correction replaces a stored closed bar only when requested', async () => {
     await store.saveClosed(symbolId, '5m', [candle(START, '1.07', true, 5)]);
     await store.saveClosed(symbolId, '5m', [candle(START, '1.08', true, 5)]);

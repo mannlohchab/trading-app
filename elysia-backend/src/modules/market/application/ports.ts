@@ -70,6 +70,8 @@ export interface CandleRepository {
    * `limit` bars the newest ones are kept, so a caller paging backwards never loses the recent end.
    */
   range(symbolId: string, timeframe: Timeframe, options: { start: number; end: number; limit?: number }): Promise<Candle[]>;
+  /** Volume of the stored 1-minute candles per UTC day (the day's start in Unix ms). */
+  minuteVolumeByDay(symbolId: string, options: { start: number; end: number }): Promise<Map<number, number>>;
   /** Stored coverage per timeframe for one symbol (Unix milliseconds), only timeframes that have bars. */
   coverage(symbolId: string): Promise<Partial<Record<Timeframe, CandleCoverage>>>;
 }
