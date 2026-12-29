@@ -21,7 +21,7 @@ export class Cell extends Emitter {
     this.feed = new Feed();
     this.drawings = new DrawingManager(this.chart, app.drawingStore);
     this.drawings.cellId = this.id;
-    this.trading = new TradingOverlay(this.chart, this, app.tradingActions?.() || {});   // paper positions / orders / executions
+    this.trading = new TradingOverlay(this.chart, this, app.tradingActions?.() || {});   // paper positions / orders
     this.events = new EventsOverlay(this.chart, this);   // news & corporate events row + headlines badge
     if (app.liquidity) this.chart.underlay = (c, p) => app.liquidity.render(this, c, p);
     this.ins = null; this.tf = state.tf || '1D';

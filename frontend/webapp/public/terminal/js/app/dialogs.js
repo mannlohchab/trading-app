@@ -178,7 +178,7 @@ export function makeDialogs(app) {
           + R('Volume height', num('_volh', 5, 60, '%'));
         case 'Trading': return H('General') + chk('buySell', 'Buy/sell buttons', 'Paper trading buttons on the chart (no real orders)')
           + H('Appearance') + chk('tradePositions', 'Positions', 'Average price line with quantity and live P&L; drag TP/SL out of it')
-          + chk('tradeOrders', 'Orders', 'Working orders and TP/SL brackets; drag to modify, X to cancel') + chk('tradeExecutions', 'Executions', 'Arrows at the price and bar of every fill')
+          + chk('tradeOrders', 'Orders', 'Working orders and TP/SL brackets; drag to modify, X to cancel')
           + `<p class="cs-note">Real-order routing is disabled on this server. Paper orders and positions are managed in the Order ticket and Paper trading panels.</p>`;
         case 'Alerts': return H('Chart line visibility') + chk('alertLines', 'Alert lines', 'Shows active price alerts as dashed lines') + H('Notifications')
           + `<p class="cs-note">Alerts run on the server. Browser notifications: ${'Notification' in window ? Notification.permission : 'unsupported'}.</p>`;

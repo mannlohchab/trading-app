@@ -23,3 +23,19 @@ for (const kind of ['pos', 'order']) {
     else expect(actions.cancelOrder).toHaveBeenCalledWith(cell, order);
   });
 }
+test('historical fills stay off the chart even with a saved executions preference', () => {
+  const chart = { settings: { tradeExecutions: true }, n: 1, plotX0: 0, plotW: 400, invalidate() {} };
+  const key = 'EURUSD';
+  const overlay = new TradingOverlay(chart, { ins: { key } }, {});
+  const data = { key, orders: [], fills: ['BUY', 'SELL'].map(side => ({ side, qty: 100, price: 1, ts: 1 })) };
+  const canvas = { save() {}, restore() {}, fill: mock(), fillText: mock() };
+  overlay.setData(data);
+  expect(overlay.on).toBe(true);
+  overlay.render(canvas, {});
+  chart.replayCut = 1;
+  overlay.setReplayData(data);
+  expect(overlay.on).toBe(true);
+  overlay.render(canvas, {});
+  expect(canvas.fill).not.toHaveBeenCalled();
+  expect(canvas.fillText).not.toHaveBeenCalled();
+});

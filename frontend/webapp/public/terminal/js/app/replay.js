@@ -4,7 +4,7 @@
 //     simulated inside 1-minute candles (replay-engine.js), so the current bar forms tick by tick; Nx = N updates per
 //     real second, so 1x with 1-second updates is real time
 //   - bottom replay toolbar (Select bar / play / step / speed / update interval / jump to real time / exit)
-//   - Replay Trading: a separate client-side account (replay-account.js) with its own panel, chart fills and position
+//   - Replay Trading: a separate client-side account (replay-account.js) with its own panel, position
 //     line (trading-overlay.js in replay mode); legend BUY/SELL and the "+" menu route here while replay runs.
 import { get, post, put, apiUrl } from './api.js';
 import { toast, menu, modal, closePop } from './ui.js';
@@ -19,7 +19,7 @@ import { sessionBookOpts, sessionClock, pendingCancelled, resendCancelled, pendi
 import { SessionAccount, SnapshotRing } from './replay-session-account.js';
 import { SymbolTrack } from './replay-track.js';
 import { ReplayTicket } from './replay-ticket.js';
-import { liveTrades, reviewFills, openTradeAt, reviewSummary, closedBy, eventTimes, nextEventTime, prevEventTime } from './replay-review.js';
+import { liveTrades, openTradeAt, reviewSummary, closedBy, eventTimes, nextEventTime, prevEventTime } from './replay-review.js';
 
 const SV = (d, w = 18) => `<svg viewBox="0 0 18 18" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const IC = {
@@ -510,7 +510,7 @@ export class Replay {
   _overlayData(b) {
     if (this.review) return this._reviewOverlay(b);
     return { key: b.ins.key, pos: b.pos.qty ? { qty: b.pos.qty, avg: b.pos.avg, mult: b.k, fx: 1 } : null, orders: b.working().map(o => ({ ...o })),
-      fills: b.fills.map(f => ({ ...f })), meta: { mult: b.k, fx: 1 }, fmtMoney: v => this.money(v, true) };
+      meta: { mult: b.k, fx: 1 }, fmtMoney: v => this.money(v, true) };
   }
   syncOverlay() {
     const tr = this.cell.trading;
@@ -695,10 +695,10 @@ export class Replay {
   }
 
   // ---------------------------------------------------------------- review of a finished session
-  /** Overlay data for one symbol at the replay clock: the fills so far and the position open then (read-only). */
+  /** Overlay data for one symbol at the replay clock: the position open then (read-only). */
   _reviewOverlay(b) {
     const key = b.ins.key, T = this.T ?? -Infinity, open = openTradeAt(this.reviewTrades, key, T);
-    return { key, pos: open ? { qty: open.qty, avg: open.avg, mult: b.k, fx: 1 } : null, orders: [], fills: reviewFills(this.reviewTrades, key, T),
+    return { key, pos: open ? { qty: open.qty, avg: open.avg, mult: b.k, fx: 1 } : null, orders: [],
       meta: { mult: b.k, fx: 1 }, fmtMoney: v => this.money(v, true), readonly: true };
   }
   async gotoNextTrade() {

@@ -448,7 +448,7 @@ class App extends Emitter {
       const st = this.ws.cells[i] || this.ws.cells[0] || DEFAULT_WS.cells[0];
       const cell = new Cell(this, el, i, { ...JSON.parse(JSON.stringify(st)), id: 'cell' + i });
       if (this.prefs.drawDefaults) cell.drawings.styleDefaults = this.prefs.drawDefaults;
-      if (this.prefs.hideTrading) Object.assign(cell.chart.settings, { tradePositions: false, tradeOrders: false, tradeExecutions: false });
+      if (this.prefs.hideTrading) Object.assign(cell.chart.settings, { tradePositions: false, tradeOrders: false });
       this.cells.push(cell);
       cell.setSymbol(st.key || 'NSE:NIFTY', st.tf || '1D').catch(e => toast(e.message, 'error'));
       if (st.settings?.type) cell.chart.setType(st.settings.type, st.settings.typeParams);
@@ -719,7 +719,7 @@ class App extends Emitter {
         const k = c.ins?.key; if (!k || !c.trading || !keys.includes(k)) continue;
         const positions = r.positions.filter(p => p.key === k);
         c.trading.setData({ key: k, meta: r.meta[k] || null, fixed: r.fixed, hosted: r.hosted, fmtMoney: r.fmtMoney, focus: r.focus?.key === k ? r.focus : null, positions,
-          pos: positions[0] || null, orders: r.orders.filter(o => o.key === k), fills: r.fills.filter(f => f.key === k) });
+          pos: positions[0] || null, orders: r.orders.filter(o => o.key === k) });
       }
     } catch (_) { }
   }, 150);
@@ -878,13 +878,13 @@ class App extends Emitter {
     if (!el.requestFullscreen) return toast('Fullscreen is not available in this browser', 'warn');
     el.requestFullscreen({ navigationUI: 'hide' }).catch(e => toast('Fullscreen was blocked: ' + e.message, 'warn'));
   }
-  /** paper-trading objects on the chart (positions, orders, executions) mirror Chart settings > Trading */
-  tradingHidden(cell = this.activeCell) { const s = cell?.chart.settings || {}; return s.tradePositions === false && s.tradeOrders === false && s.tradeExecutions === false; }
+  /** paper-trading objects on the chart (positions and orders) mirror Chart settings > Trading */
+  tradingHidden(cell = this.activeCell) { const s = cell?.chart.settings || {}; return s.tradePositions === false && s.tradeOrders === false; }
   setTradingHidden(hide) {
     this.prefs.hideTrading = !!hide; this.savePrefs();
-    for (const c of this.cells) { Object.assign(c.chart.settings, { tradePositions: !hide, tradeOrders: !hide, tradeExecutions: !hide }); c.chart.invalidate(); }
+    for (const c of this.cells) { Object.assign(c.chart.settings, { tradePositions: !hide, tradeOrders: !hide }); c.chart.invalidate(); }
     this.dirty(); this.emit('tradingvisibility', !hide);
-    toast(hide ? 'Trading hidden on the chart (positions, orders, executions)' : 'Trading shown on the chart', 'ok', 2000);
+    toast(hide ? 'Trading hidden on the chart (positions and orders)' : 'Trading shown on the chart', 'ok', 2000);
   }
   exportCSV(cell) {
     const b = cell.chart.raw; let s = 'time_ist,open,high,low,close,volume\n';
