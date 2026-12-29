@@ -1,9 +1,9 @@
-// An order started somewhere else (the chart's price menu, its Buy / Sell buttons) for the order
+// An order started somewhere else (the chart's price menu, its Buy / Sell buttons, a Long / Short position) for the order
 // ticket to pick up: it fills the ticket in, and the user sizes and places it there.
 import { useSyncExternalStore } from "react";
 import type { OrderType, Side } from "./types";
 
-export type OrderDraft = { symbol: string; side: Side; type: OrderType; /** Limit or trigger price, as the pair writes it. */ price?: string };
+export type OrderDraft = { symbol: string; side: Side; type: OrderType; /** Limit or trigger price, as the pair writes it. */ price?: string; /** Prices of a whole trade plan. */ stopLoss?: string; takeProfit?: string };
 
 let draft: OrderDraft | null = null;
 const listeners = new Set<() => void>();

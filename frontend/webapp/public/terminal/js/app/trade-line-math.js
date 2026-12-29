@@ -1,3 +1,5 @@
+import { orderTypeAt } from './paper-math.js';
+
 // All quantities are base units, and tick size and distance are in quote prices.
 export function snapTradePrice(price, tick) {
   if (!(tick > 0) || !Number.isFinite(price)) return null;
@@ -47,4 +49,16 @@ export function stackLabels(lines, gap, top, bottom) {
   for (const [i, [, y]] of shown.entries()) ys[i] = Math.max(top, y, i ? ys[i - 1] + gap : top);
   for (let i = ys.length - 1, limit = bottom; i >= 0; i--, limit = ys[i + 1] - gap) ys[i] = Math.min(ys[i], limit);
   return new Map(shown.map(([key], i) => [key, ys[i]]));
+}
+
+/** A Long / Short position drawing as an order: its points are entry, stop and target. Null for other drawings. */
+export function planOrder(drawing, tick, market) {
+  if (drawing.tool !== 'long' && drawing.tool !== 'short') return null;
+  const [entry, stop, target] = drawing.pts.map(p => snapTradePrice(p.p, tick));
+  if (!(entry > 0 && stop > 0 && target > 0)) return null;
+  const side = drawing.tool === 'long' ? 'BUY' : 'SELL';
+  return {
+    side: side === 'BUY' ? 'buy' : 'sell', type: orderTypeAt(side, entry, market).toLowerCase(),
+    price: tradeDecimal(entry), stopLoss: tradeDecimal(stop), takeProfit: tradeDecimal(target),
+  };
 }

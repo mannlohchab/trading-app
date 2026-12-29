@@ -226,6 +226,7 @@ function Terminal() {
           onPanels={setTermPanels}
           onTrade={() => { if (canTrade) setPanel("order", true); }}
           onReplay={setReplaying}
+          ticketOpen={canTrade && layout.orderOpen}
         />
         {side}
       </div>
@@ -276,6 +277,7 @@ function ChartFrame({
   onPanels,
   onTrade,
   onReplay,
+  ticketOpen,
 }: {
   aiDocked: boolean;
   onToggleAi: (open: boolean) => void;
@@ -284,6 +286,7 @@ function ChartFrame({
   /** An order was started on the chart: the ticket is filled in and should be on screen. */
   onTrade: () => void;
   onReplay: (replaying: boolean) => void;
+  ticketOpen: boolean;
 }) {
   const { symbol, setSymbol, interval, setInterval: setChartInterval, positions, openOrders, stopOrders, fills, closePosition, cancelOrder } = useTradingStore();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -303,8 +306,8 @@ function ChartFrame({
   const [replaying, setReplaying] = useState(false);
   const area = useChartArea(t);
   const dialogOpen = useTerminalDialog(t);
-  const handlers = useRef({ onHostPanel, onPanels, onTrade, onReplay });
-  handlers.current = { onHostPanel, onPanels, onTrade, onReplay };
+  const handlers = useRef({ onHostPanel, onPanels, onTrade, onReplay, ticketOpen });
+  handlers.current = { onHostPanel, onPanels, onTrade, onReplay, ticketOpen };
   const trading = useRef<HostTrading>(null!);
   trading.current = { positions, working: [...openOrders, ...stopOrders], fills, closePosition, cancelOrder };
 
@@ -346,8 +349,8 @@ function ChartFrame({
       t.on("replay", replayChanged),
       t.on("hostpanel", (id) => handlers.current.onHostPanel(id)),
       t.on("hosttrade", (o) => {
-        if (t.replay) return;
-        setOrderDraft({ symbol: o.key.slice(o.key.indexOf(":") + 1), side: o.side, type: o.type, ...(o.price ? { price: o.price } : {}) });
+        if (t.replay || (o.follow && !handlers.current.ticketOpen)) return;
+        setOrderDraft({ symbol: o.key.slice(o.key.indexOf(":") + 1), side: o.side, type: o.type, ...(o.price ? { price: o.price } : {}), stopLoss: o.stopLoss, takeProfit: o.takeProfit });
         handlers.current.onTrade();
       }),
       t.on("panels", (p) => handlers.current.onPanels(p)),

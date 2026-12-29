@@ -62,6 +62,7 @@ export class Cell extends Emitter {
     this.chart.on('alertline', (act, a, price, p0) => app.onAlertLine(this, act, a, price, p0));
     this.chart.on('viewport', vr => app.syncTime(this, vr));
     this.drawings.on('commit', () => { app.onDrawCommit(this); app.dirty(this, true); });
+    this.drawings.on('placed', d => app.planToTicket(this, d, true));   // drawn or dragged by hand
     this.drawings.on('edit', d => app.dialogs.drawingSettings(this, d));
     this.drawings.on('edittext', d => app.dialogs.drawingText(this, d));
     this.drawings.on('select', d => app.emit('drawingselect', this, d));

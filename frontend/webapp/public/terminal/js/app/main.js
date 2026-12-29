@@ -17,6 +17,7 @@ const toHexColor = c => { if (!c) return '#ff9800'; if (c.startsWith('#')) retur
 const tfShort = tf => { const n = parseInt(tf), u = tf.slice(-1); return u === 'm' ? n + 'm' : u === 'H' ? n + 'h' : u === 's' ? n + 's' : n === 1 ? u : n + u; };
 import { PANELS } from './panels/index.js';
 import { leg as chargeLeg } from './charges.js';
+import { planOrder } from './trade-line-math.js';
 import { orderTypeAt, roundTick, qtyStep, fmtQty, isGlobal } from './paper-math.js';
 import { scriptToIndicatorDef } from '../quant/script/interp.js';
 import { Replay } from './replay.js';
@@ -326,6 +327,7 @@ class App extends Emitter {
       <button class="db-btn" data-a="dash" title="Line style"><span class="db-dash ${st.dash}"></span></button>
       ${T?.text || T?.label ? `<button class="db-btn" data-a="text" title="${st.text ? 'Edit text' : 'Add text'}">T</button>` : ''}
       <span class="db-sep"></span>
+      ${this.canPlanTicket(cell) && T?.position ? '<button class="db-btn" data-a="trade" title="Fill the order panel with this entry, stop loss and take profit">Trade</button>' : ''}
       <button class="db-btn" data-a="settings" title="Settings">${ICON.settings}</button>
       <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert || (T?.lineAlert && !this.embedded) ? '' : 'style="display:none"'}>${ICON.alert}</button>
       <button class="db-btn" data-a="lock" title="${d.locked ? 'Unlock' : 'Lock'}">${d.locked ? ICON.lock : ICON.unlock}</button>
@@ -337,6 +339,7 @@ class App extends Emitter {
       if (a === 'width') return menu(e.target.closest('button'), [...(T?.border ? [{ label: 'No border', on: st.border === false, action: () => { dm.setStyle(d, { border: false }); this.drawBar(cell, d); } }] : []), ...W.map(w => ({ html: `<span class="db-line" style="height:${w}px;width:60px;display:inline-block;background:currentColor"></span> ${w}px`, on: st.width === w && st.border !== false, action: () => { dm.setStyle(d, T?.border ? { width: w, border: true } : { width: w }); this.drawBar(cell, d); } }))]);
       if (a === 'dash') return menu(e.target.closest('button'), ['solid', 'dashed', 'dotted'].map(x => ({ html: `<span class="db-dash ${x}" style="width:60px"></span> ${x}`, on: st.dash === x, action: () => { dm.setStyle(d, { dash: x }); this.drawBar(cell, d); } })));
       if (a === 'text') return this.dialogs.drawingText(cell, d);
+      if (a === 'trade') return this.planToTicket(cell, d);
       if (a === 'settings') return this.dialogs.drawingSettings(cell, d);
       if (a === 'alert') return this.drawingAlert(cell, d);
       if (a === 'lock') { dm.toggleLock(d); return this.drawBar(cell, d); }
@@ -670,6 +673,20 @@ class App extends Emitter {
     if (!cell?.ins) return;
     const type = { LIMIT: 'limit', STOP: 'stop', 'SL-M': 'stop' }[otype] || 'market';
     this.emit('hosttrade', { key: cell.ins.key, side: side === 'SELL' ? 'sell' : 'buy', type, price: type === 'market' || price == null ? null : price.toFixed(util.decimalsFor(cell.ins.tick || 0.01)) });
+  }
+  /** The web app's paper account trades crypto, forex and gold; a backtesting session has its own order panel. */
+  canPlanTicket(cell) {
+    if (this.inSession()) return !!this.replay?.ticketUI && this.replay.owns(cell);
+    return this.embedded && !this.replay && (cell.ins?.exch === 'BINANCE' || cell.ins?.exch === 'FX');
+  }
+  /** Long / Short position drawing -> the order panel. `follow`: only a panel that is already open. */
+  planToTicket(cell, d, follow = false) {
+    if (!this.canPlanTicket(cell)) return;
+    const session = this.inSession() ? this.replay : null;
+    const o = planOrder(d, cell.ins.tick || 0.01, session ? session.price : cell.chart.live?.ltp ?? this.marketPrice(cell));
+    if (o && session) session.ticketUI.fillPlan(o, follow);
+    else if (o) this.emit('hosttrade', { key: cell.ins.key, ...o, follow });
+    else if (!follow) toast('Entry, stop and target must all be above zero', 'warn');
   }
   tradingActions() {
     return {

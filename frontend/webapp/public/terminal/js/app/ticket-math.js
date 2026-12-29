@@ -1,7 +1,7 @@
 // Numbers behind the session order panel (pure; unit-tested in tests/terminal/ticket-math.test.js).
 import { projected, roundTick } from './paper-math.js';
 
-export const RISK_PRESETS = [0.5, 1, 2, 3, 5];
+export const RISK_PRESETS = [0.5, 0.75, 1, 2, 3, 5];
 
 /** A first stop distance: 1.5 x the average range of the last 14 candles (never under 10 ticks). */
 export function defaultStopDistance(bars, tick = 0) {

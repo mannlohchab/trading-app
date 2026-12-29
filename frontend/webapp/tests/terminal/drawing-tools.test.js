@@ -151,3 +151,18 @@ test('the text of a rectangle keeps inside it and stays in the middle until move
   expect(text({ alignV: 'top', alignH: 'right' })).toMatchObject({ x: 94, y: 6, align: 'right', baseline: 'top' });
   expect(text({ alignV: 'bottom', alignH: 'left' })).toMatchObject({ x: 6, y: 94, align: 'left', baseline: 'bottom' });
 });
+
+test('drawing or dragging a position reports it once placed; selecting it does not', () => {
+  const dm = setup(), placed = []; dm.on('placed', (d) => placed.push(d.pts.map((p) => p.p)));
+  const at = (x, y) => ({ x, y, inPlot: true, pane: dm.ch.mainPane });
+  dm.setTool('long'); dm.pointerDown(at(30, 100), { button: 0 }); dm.pointerUp(at(30, 100), {});
+  expect(placed).toHaveLength(1);
+  const [entry, stop, target] = placed[0];
+  expect(stop).toBeLessThan(entry); expect(target).toBeGreaterThan(entry);
+  const d = dm.items[0], grab = at(30, 200 - stop);
+  dm.pointerDown(grab, { button: 0 }); dm.pointerUp(grab, {});
+  expect(placed).toHaveLength(1);
+  dm.pointerDown(grab, { button: 0 }); dm.pointerMove(at(30, 200 - stop + 15), {}); dm.pointerUp(at(30, 200 - stop + 15), {});
+  expect(placed).toHaveLength(2);
+  expect(d.pts[1].p).toBeCloseTo(stop - 15, 6);
+});

@@ -131,6 +131,14 @@ export class ReplayTicket {
     this.show(true);
   }
 
+  /** Fill in the panel from a Long / Short position drawn on the chart (planOrder). `follow`: only while it is open. */
+  fillPlan(o, follow) {
+    if (this.r.price == null || (follow && !this.visible)) return;
+    if (!this.s.riskPct && this.s.units == null) this.s.riskPct = 1;   // the stop makes sizing by risk possible; a typed size stays
+    this.set({ side: o.side.toUpperCase(), type: o.type.toUpperCase(), entry: +o.price, slOn: true, sl: +o.stopLoss, tpOn: true, tp: +o.takeProfit });
+    if (!this.visible) { if (this.r.app.rightOpen) this.r.app.openRight(null); this.show(true); }
+  }
+
   // ---------------------------------------------------------------- DOM
   build() {
     const num = (name, step) => `<input class="input" type="number" name="${name}" step="${step}" min="0">`;

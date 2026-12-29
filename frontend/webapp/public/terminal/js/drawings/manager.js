@@ -369,7 +369,7 @@ export class DrawingManager extends Emitter {
       if (T.n > 1 && c._downX != null && Math.hypot(h.x - c._downX, h.y - c._downY) > CLICK_SLOP) { c._downX = null; this._advance(c); }
       return;
     }
-    if (this.drag) { const d = this.drag.d; const changed = JSON.stringify(d.pts) !== this.drag.before; this.drag = null; if (changed) { this.store.update(d, 'move'); this.emit('commit'); } }
+    if (this.drag) { const d = this.drag.d; const changed = JSON.stringify(d.pts) !== this.drag.before; this.drag = null; if (changed) { this.store.update(d, 'move'); this.emit('commit'); this.emit('placed', d); } }
   }
   hover(h, e) {
     this._mods(e);
@@ -410,7 +410,7 @@ export class DrawingManager extends Emitter {
     this.emit('select', d);
     // text tools open the editor at once; the dialog commits (one undo step) or removes an empty drawing on cancel
     if (T.text) { d._fresh = true; this.emit('edittext', d); }
-    else this.emit('commit');
+    else { this.emit('commit'); this.emit('placed', d); }
     this.ch.invalidate();
   }
   cancel() {

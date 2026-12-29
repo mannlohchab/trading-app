@@ -26,6 +26,8 @@ const TIF_LABEL: Record<TimeInForce, string> = {
   GTC: "Good till canceled (GTC)", DAY: "Day (5 p.m. New York)", GTD: "Until a date",
   IOC: "Fill now, cancel the rest (IOC)", FOK: "Fill all now or cancel (FOK)",
 };
+/** Percent of equity put at risk by one press. */
+const RISK_PRESETS = ["0.5", "0.75", "1", "2", "3"];
 const SELECT = "h-9 w-full rounded border border-ex-field bg-ex-bg px-2 text-body text-ex-text focus:border-ex-accent";
 const NOTICE = "rounded-lg border border-ex-border bg-ex-panel-2 px-3 py-2 text-body text-ex-text";
 const quoteMaxAge = (exchange: PaperExchange) => exchange === "FOREX" ? 60_000 : 15_000;
@@ -136,6 +138,15 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
     setTif("GTC");
     if (draft.price && draft.type === "limit") setLimitPrice(draft.price);
     if (draft.price && draft.type === "stop") setStopPrice(draft.price);
+    if (draft.stopLoss && draft.takeProfit) {
+      setReduceOnly(false);
+      setStopUnit("price");
+      setStopLoss(draft.stopLoss);
+      setTargetUnit("price");
+      setTakeProfit(draft.takeProfit);
+      // The stop makes sizing by risk possible; a size already typed stays.
+      if (!amount) setSizeMode((mode) => mode === "manual" ? "percent" : mode);
+    }
     setServerError(null);
     setOrderDraft(null);
   }, [draft, symbol, setOrderSideFocus]);
@@ -357,20 +368,23 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
             <p className="text-body text-ex-muted">{effect.label}</p>
           </div>
 
+          {!reduceOnly && <div className="space-y-1">
+            <p className="text-body text-ex-muted">Risk per trade (% of equity)</p>
+            <div className="flex gap-1.5" role="group" aria-label="Risk per trade">
+              {RISK_PRESETS.map((n) => <button key={n} type="button" aria-pressed={sizeMode === "percent" && Number(risk) === Number(n)}
+                onClick={() => { setSizeMode("percent"); setRisk(n); setServerError(null); }}
+                className="min-w-0 flex-1 rounded border border-ex-field py-1 text-label text-ex-text aria-pressed:border-ex-accent aria-pressed:bg-ex-panel-2 aria-pressed:font-semibold">{n}%</button>)}
+            </div>
+          </div>}
           {!reduceOnly && <Choice label="Size by" value={sizeMode} onChange={setSizeMode}
             options={{ manual: "Quantity", percent: "Percent of equity at risk", money: `Amount at risk (${currency})` }} />}
-          {automatic && <>
-            <Field label={sizeMode === "percent" ? "Equity at risk" : "Risk amount"} value={risk} onChange={setRisk}
-              suffix={sizeMode === "percent" ? "%" : currency} error={fieldError("risk", !!risk || attempted)} />
-            {sizeMode === "percent" && <div className="flex gap-2" role="group" aria-label="Equity at risk presets">
-              {["0.5", "1", "2"].map((n) => <button key={n} type="button" aria-pressed={risk === n} onClick={() => { setRisk(n); setServerError(null); }}
-                className="rounded border border-ex-field px-3 py-1 text-label text-ex-text aria-pressed:border-ex-accent">{n}%</button>)}
-            </div>}
-          </>}
+          {automatic && <Field label={sizeMode === "percent" ? "Equity at risk" : "Risk amount"} value={risk} onChange={setRisk}
+            suffix={sizeMode === "percent" ? "%" : currency} error={fieldError("risk", !!risk || attempted)} />}
           <div className="space-y-1">
             <Field label={contract ? "Size in lots" : `Size in ${base}`} value={automatic ? (units > 0 ? String(Number((units / (contract || 1)).toFixed(12))) : "") : amount}
               onChange={setAmount} disabled={automatic} suffix={contract ? "lots" : base} error={fieldError("quantity", attempted || !!amount)} />
             {contract > 0 && <p className="font-mono text-label text-ex-muted">{formatQty(Number(quantity))} {base === "XAU" ? "oz of gold" : `${base} units`} · 0.01 lot step</p>}
+            {automatic && !stopLoss && !attempted && <p className="text-label text-ex-muted">Set a stop loss to calculate the size.</p>}
             {sized?.marginLimited && sized.units > 0 && <p className="text-label text-ex-muted">Size reduced to fit your free margin.</p>}
           </div>
 

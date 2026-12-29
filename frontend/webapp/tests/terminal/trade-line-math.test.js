@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview, stackLabels } from '../../public/terminal/js/app/trade-line-math.js';
+import { planOrder, protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview, stackLabels } from '../../public/terminal/js/app/trade-line-math.js';
 
 test('prices snap to the market tick without floating point tails', () => {
   expect(snapTradePrice(1.239876, 0.00005)).toBe(1.2399);
@@ -36,4 +36,15 @@ test('labels of close lines stay apart and in price order, inside the chart', ()
   expect(at([['entry', 100], ['sl', 90], ['tp', 120]])).toEqual([['sl', 90], ['entry', 112], ['tp', 134]]);
   expect(at([['sl', 185], ['entry', 195], ['tp', 199]])).toEqual([['sl', 156], ['entry', 178], ['tp', 200]]);
   expect(at([['a', 20], ['b', 150]])).toEqual([['a', 20], ['b', 150]]);
+});
+
+test('a Long / Short position becomes an order with entry, stop loss and take profit on the tick', () => {
+  const plan = (tool, ...prices) => ({ tool, pts: prices.map(p => ({ t: 0, p })) });
+  expect(planOrder(plan('long', 1.067149, 1.066302, 1.069021), 0.00001, 1.06771))
+    .toEqual({ side: 'buy', type: 'limit', price: '1.06715', stopLoss: '1.0663', takeProfit: '1.06902' });
+  expect(planOrder(plan('long', 1.07, 1.069, 1.072), 0.00001, 1.06771).type).toBe('stop');
+  expect(planOrder(plan('short', 1.07, 1.071, 1.068), 0.00001, 1.06771)).toMatchObject({ side: 'sell', type: 'limit' });
+  expect(planOrder(plan('short', 1.06, 1.061, 1.058), 0.00001, 1.06771).type).toBe('stop');
+  expect(planOrder(plan('long', 1, -1, 3), 0.01, 2)).toBeNull();
+  expect(planOrder(plan('rect', 1, 2), 0.01, 2)).toBeNull();
 });
