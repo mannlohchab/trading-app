@@ -1,5 +1,5 @@
-// Portfolio & journal: the paper account at a glance, open positions and orders, and every fill
-// with a private note (the trade journal, saved in this browser).
+// Portfolio & journal: the paper account at a glance, open positions and orders, and every
+// closed trade with a private note (the trade journal, saved in this browser).
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/portfolio";
@@ -17,6 +17,7 @@ import { useToast } from "../components/ui/Toast";
 import { useAiActions } from "../lib/ai-chat";
 import { positionTrade, tradeOfOrder, tradeOfRow } from "../lib/trade-focus";
 import { tradeHistory } from "../lib/trade-history";
+import { journalTrades } from "../lib/trade-journal";
 import { formatDateTime, formatUsd } from "../lib/format";
 import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
 import { useTradingStore } from "../lib/trading-store";
@@ -30,8 +31,9 @@ const signed = (n: number) => `${n >= 0 ? "+" : "−"}${formatUsd(Math.abs(n), 2
 const toneOf = (n: number | null | undefined): "up" | "down" | undefined => (n == null || n === 0 ? undefined : n > 0 ? "up" : "down");
 
 export default function PortfolioPage() {
-  const { accounts, account, accountStatus, accountError, accountStale, positions, openOrders, stopOrders, fills } = useTradingStore();
+  const { accounts, account, accountStatus, accountError, accountStale, positions, openOrders, stopOrders, orders } = useTradingStore();
   const [tab, setTab] = useState<"open" | "history" | "journal">("open");
+  const journal = useMemo(() => journalTrades(orders, positions), [orders, positions]);
   const [accountsDialog, setAccountsDialog] = useState<AccountsDialogMode | null>(null);
   const navigate = useNavigate();
   const { send } = useAiActions();
@@ -100,14 +102,14 @@ export default function PortfolioPage() {
             options={[
               { id: "open", label: `Open orders${openOrders.length + stopOrders.length ? ` (${openOrders.length + stopOrders.length})` : ""}` },
               { id: "history", label: "History" },
-              { id: "journal", label: `Journal${fills.length ? ` (${fills.length})` : ""}` },
+              { id: "journal", label: `Journal${journal.length ? ` (${journal.length})` : ""}` },
             ]}
           />
         }
       >
         {tab === "open" && <OpenOrdersTable orders={[...openOrders, ...stopOrders]} />}
         {tab === "history" && <HistoryTable />}
-        {tab === "journal" && <TradeNotes fills={fills} />}
+        {tab === "journal" && <TradeNotes trades={journal} />}
       </Panel>
     </Page>
     </div>

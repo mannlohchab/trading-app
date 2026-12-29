@@ -5,6 +5,9 @@ import { ORDER_PAGE } from "./api/paper";
 import { triggerPriceOf } from "./paper-blotter";
 import type { Order, Position } from "./types";
 
+/** One order that closed the trade, or part of it. */
+export interface TradePart { price: number; size: number; order: Order }
+
 export interface TradeExit {
   /** Average price, when the trade was closed in parts. */
   price: number;
@@ -15,6 +18,8 @@ export interface TradeExit {
   reason: string;
   /** False while part of the trade is still open. */
   complete: boolean;
+  /** The closes it is made of, oldest first. */
+  parts: TradePart[];
 }
 
 export interface TradeRow {
@@ -28,6 +33,8 @@ export interface TradeRow {
   takeProfit: number | null;
   /** The position this trade is still part of; its stop and target can be changed. */
   position: Position | null;
+  /** Set when the entry is not among the loaded orders: the whole exit of that trade, shared by each of its closing orders' rows. */
+  older?: TradeExit;
 }
 
 /** A position's own stop and target are orders too, but they belong to the trade they protect. */
@@ -37,7 +44,7 @@ const isStop = (o: Order) => o.type === "stop" || o.type === "stop-limit";
 const signOf = (o: Order) => (o.side === "buy" ? 1 : -1);
 const pairOf = (x: { symbol: string; exchange?: string }) => `${x.exchange ?? ""}:${x.symbol}`;
 
-function reasonOf(o: Order) {
+export function reasonOf(o: Order) {
   if (o.source === "LIQUIDATION") return "Margin call";
   if (!isProtective(o)) return "Closed";
   return isStop(o) ? (o.trailingDistance ? "Trailing stop" : "Stop loss") : "Take profit";
@@ -51,8 +58,17 @@ interface Run {
   stop?: Order;
   target?: Order;
 }
-interface Part { price: number; size: number; order: Order }
-interface Lot { order: Order | null; run: Run; opened: number; left: number; exits: Part[] }
+interface Lot { order: Order | null; run: Run; opened: number; left: number; exits: TradePart[] }
+
+function exitOf({ exits, opened, left }: Lot, tiny: number): TradeExit | null {
+  const last = exits.at(-1);
+  if (!last) return null;
+  const size = exits.reduce((sum, e) => sum + e.size, 0);
+  return {
+    price: exits.reduce((sum, e) => sum + e.price * e.size, 0) / size, size: Math.min(size, opened),
+    time: last.order.updatedAt, reason: reasonOf(last.order), complete: left <= tiny, parts: exits,
+  };
+}
 
 export function tradeHistory(orders: Order[], positions: Position[]): TradeRow[] {
   const pairs = new Map<string, Order[]>();
@@ -80,13 +96,15 @@ function pairHistory(orders: Order[], position: Position | null, truncated: bool
   const runs: Run[] = [];
   const strays: { order: Order; size: number }[] = [];
   let open: Lot[] = [];
+  let older: Lot | null = null;
 
   // Only the latest orders are loaded, so the oldest ones may close a trade whose entry is not among them.
   const before = truncated ? now - fills.reduce((sum, o) => sum + signOf(o) * o.filledSize, 0) : 0;
   if (Math.abs(before) > tiny) {
     const run: Run = { sign: Math.sign(before), start: 0, entries: new Set() };
     runs.push(run);
-    open.push({ order: null, run, opened: Math.abs(before), left: Math.abs(before), exits: [] });
+    older = { order: null, run, opened: Math.abs(before), left: Math.abs(before), exits: [] };
+    open.push(older);
   }
 
   // First in, first out, as the account itself nets one position per pair.
@@ -96,8 +114,8 @@ function pairHistory(orders: Order[], position: Position | null, truncated: bool
     while (size > tiny && open[0] && open[0].run.sign !== signOf(o)) {
       const lot = open[0];
       const part = Math.min(size, lot.left);
-      if (lot.order) lot.exits.push({ price: o.avgFillPrice!, size: part, order: o });
-      else stray += part;
+      lot.exits.push({ price: o.avgFillPrice!, size: part, order: o });
+      if (!lot.order) stray += part;
       size -= part;
       lot.left -= part;
       if (lot.left <= tiny) open = open.slice(1);
@@ -131,22 +149,22 @@ function pairHistory(orders: Order[], position: Position | null, truncated: bool
     return isStop(leg) ? triggerPriceOf(leg) : leg.price;
   };
 
-  const rows: TradeRow[] = lots.map(({ order, run, opened, left, exits }) => {
-    const size = exits.reduce((sum, e) => sum + e.size, 0);
-    const complete = left <= tiny;
-    const live = !complete && position && Math.sign(now) === run.sign ? position : null;
-    const last = exits.at(-1);
+  const rows: TradeRow[] = lots.map((lot) => {
+    const { order, run, left } = lot;
+    const live = left > tiny && position && Math.sign(now) === run.sign ? position : null;
     return {
       order: order!,
       entry: order!.avgFillPrice,
-      exit: last ? { price: exits.reduce((sum, e) => sum + e.price * e.size, 0) / size, size: Math.min(size, opened), time: last.order.updatedAt, reason: reasonOf(last.order), complete } : null,
+      exit: exitOf(lot, tiny),
       stopLoss: live ? live.stopLoss ?? null : levelOf(run.stop, order!.stopLoss),
       takeProfit: live ? live.takeProfit ?? null : levelOf(run.target, order!.takeProfit),
       position: live,
     };
   });
+  const olderExit = older && exitOf(older, tiny);
   for (const { order, size } of strays) {
-    rows.push({ order, entry: null, exit: { price: order.avgFillPrice!, size, time: order.updatedAt, reason: reasonOf(order), complete: true }, stopLoss: null, takeProfit: null, position: null });
+    rows.push({ order, entry: null, exit: { price: order.avgFillPrice!, size, time: order.updatedAt, reason: reasonOf(order), complete: true, parts: [{ price: order.avgFillPrice!, size, order }] }, stopLoss: null, takeProfit: null, position: null,
+      ...(olderExit?.parts.some((e) => e.order === order) && { older: olderExit }) });
   }
   for (const order of orders) {
     if (order.filledSize > 0 || isProtective(order)) continue;

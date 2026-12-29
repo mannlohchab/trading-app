@@ -1,5 +1,5 @@
-// Trade journal notes, one per fill, kept in this browser. The fills themselves come from the
-// paper account; this store only holds what the user wrote about them.
+// Trade journal notes, one per trade (keyed by the order that opened it), kept in this browser. The
+// trades themselves come from the paper account; this store only holds what the user wrote about them.
 import { useSyncExternalStore } from "react";
 
 const KEY = "terminal.journalNotes";
@@ -40,10 +40,12 @@ function write(notes: Notes) {
   listeners.forEach((l) => l());
 }
 
-export function setJournalNote(fillId: string, text: string) {
+/** Saves a trade's note under its first key and clears the others, whose text it now includes. */
+export function setJournalNote([key, ...merged]: string[], text: string) {
   const notes = { ...read() };
-  if (text.trim()) notes[fillId] = text;
-  else delete notes[fillId];
+  for (const id of merged) delete notes[id];
+  if (text.trim()) notes[key!] = text;
+  else delete notes[key!];
   write(notes);
 }
 
