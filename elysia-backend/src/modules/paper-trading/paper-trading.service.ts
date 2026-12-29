@@ -39,6 +39,7 @@ export function createPaperTradingServices(deps: { db: AppDatabase; market: Mark
   const positionRepo = new PositionRepository(db);
   const positions = new PositionService({ db, orderRepo, positions: positionRepo, orders, repo, prices: quotes, rates, news, clock });
   const challenges = new ChallengeService({ db, positions: positionRepo, positionService: positions, orders, clock, log });
+  orders.beforeEntry = id => challenges.check(id);
   const accountRepo = new AccountRepository(db);
   const accounts = new AccountService({ db, accounts: accountRepo, clock, log });
   const portfolio = new PortfolioService({ db, orders: orderRepo, accounts: accountRepo, positions: positionRepo, positionService: positions });

@@ -37,6 +37,11 @@ export class PositionRepository {
     const rows = await this.base().where(and(eq(paperPositions.paperAccountId, accountId), eq(paperPositions.status, 'CLOSED')));
     return rows.map(r => ({ ...r.p, symbol: r.symbol, exchange: r.exchange, quoteAsset: r.quoteAsset }));
   }
+  /** Every protective stop the account has had, whatever became of it. */
+  stopsForAccount(accountId: string) {
+    return this.db.select({ symbolId: paperOrders.symbolId, side: paperOrders.side, createdAt: paperOrders.createdAt }).from(paperOrders)
+      .where(and(eq(paperOrders.paperAccountId, accountId), eq(paperOrders.source, 'PROTECTIVE'), eq(paperOrders.orderType, 'STOP_MARKET')));
+  }
   /** Every reduction of the account's positions, in ledger order, with the order that made it. */
   releasesForAccount(accountId: string) {
     return this.db.select({

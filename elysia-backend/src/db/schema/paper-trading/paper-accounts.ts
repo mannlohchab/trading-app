@@ -8,10 +8,16 @@ export type PaperChallenge = {
   profitTargetPct: number;
   maxDailyLossPct: number;
   maxTotalLossPct: number;
+  /** What the daily loss limit does: fail the challenge (also when absent), or stop new trades until the day ends. */
+  dailyLimitAction?: 'FAIL' | 'PAUSE';
+  /** Set once a PAUSE limit is hit: no new trades before this time (unix ms). */
+  pausedUntil?: number;
   status: 'ACTIVE' | 'PASSED' | 'FAILED';
   /** The trading day (its 17:00 New York close, unix ms) and the equity it started with. */
   dayEnd: number;
   dayStartEquity: string;
+  /** The highest and worst figures seen at the two-second looks. Absent until the first one on older accounts. */
+  record?: { peakBalance: string; peakEquity: string; dayWorstLoss: string; worstDailyLoss: string };
   endedAt?: string;
   reason?: 'PROFIT_TARGET' | 'DAILY_LOSS' | 'MAX_LOSS';
 };

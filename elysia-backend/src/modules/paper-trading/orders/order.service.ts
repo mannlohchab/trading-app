@@ -14,6 +14,7 @@ import { executionFor, feeFor } from '../execution/trading-costs';
 import { maxQuoteAgeMs } from '../instruments/contract-specs';
 import { endOrder, lockOpenPosition, positionState, type OrderMetadata, type OrderRow, type PaperExecutionEngine } from '../execution/paper-execution.engine';
 import { ORDER_LIMITS, PAPER_CURRENCY, PAPER_EXCHANGE } from '../paper-trading.constants';
+import { isPaused } from '../accounts/challenge';
 import { PaperError } from '../paper-trading.errors';
 import type { PaperTradingRepository } from '../paper-trading.repository';
 import type { MarketPrices, OrderSource, OrderType } from '../paper-trading.types';
@@ -66,6 +67,9 @@ export class OrderService {
     db: AppDatabase; repo: PaperTradingRepository; orders: OrderRepository; execution: PaperExecutionEngine; prices: MarketPrices; rates: CurrencyConverter; margin: MarginService; news: MarketNews; clock: { now(): Date }; log: Logger;
   }) {}
 
+  /** Judges a challenge account just before a new trade, so one placed right after a limit is hit is refused. */
+  beforeEntry?: (accountId: string) => Promise<void>;
+
   /**
    * Places a simulated order: validates it, reserves funds under the account lock, then — for
    * market orders and limits that are already marketable — fills it immediately on a fresh quote.
@@ -105,6 +109,7 @@ export class OrderService {
     const expiresAt = orderExpiry(input.timeInForce ?? 'GTC', input.expiresAt, now, paperNextOpen(rules, now.getTime()));
     const closing = opts.source === 'CLOSE' || opts.source === 'LIQUIDATION';
     const immediate = input.timeInForce === 'IOC' || input.timeInForce === 'FOK';
+    if (!closing && !input.reduceOnly) await this.beforeEntry?.(input.accountId);
 
     const order = await this.deps.db.transaction(async tx => {
       const account = await lockAccount(tx, input.accountId, userId);
@@ -114,6 +119,9 @@ export class OrderService {
       }
       if (account.challenge && account.challenge.status !== 'ACTIVE' && opts.source !== 'CLOSE' && opts.source !== 'LIQUIDATION' && !input.reduceOnly) {
         throw new PaperError('CHALLENGE_ENDED', `This challenge was ${account.challenge.status.toLowerCase()}; start a new account to keep trading.`);
+      }
+      if (account.challenge && isPaused(account.challenge, now.getTime()) && !closing && !input.reduceOnly) {
+        throw new PaperError('CHALLENGE_PAUSED', 'The daily loss limit was hit. No new trades until 5 pm New York time.');
       }
       if (input.idempotencyKey) {
         const existing = await this.deps.orders.byIdempotencyKey(tx, account.id, input.idempotencyKey);

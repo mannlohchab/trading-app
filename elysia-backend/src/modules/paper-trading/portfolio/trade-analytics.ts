@@ -11,6 +11,8 @@ export type PositionRelease = { positionId: string; quantity: Decimal; released:
 
 export type ClosedPosition = {
   id: string; symbol: string; side: 'LONG' | 'SHORT'; averageEntryPrice: Decimal; realizedPnl: Decimal; totalFees: Decimal; swap?: Decimal; openedAt: Date; closedAt: Date;
+  /** A stop loss or trailing stop was working at some point while it was open. */
+  hadStop?: boolean;
 };
 
 export type PastTrade = AnalyticsTrade & {
@@ -26,6 +28,7 @@ export type PastTrade = AnalyticsTrade & {
   /** Net P&L over the money the position took to open: its margin, or its full cost without leverage. */
   return_pct: number | null;
   exit: string;
+  hadStop: boolean;
 };
 
 export const HOLDING_TIMES = ['Under 1 hour', '1 to 4 hours', '4 to 24 hours', '1 to 7 days', 'Over a week'];
@@ -64,7 +67,7 @@ export function pastTrades(positions: ClosedPosition[], releases: PositionReleas
       : p.side === 'LONG' ? dec.add(cost, p.realizedPnl) : dec.sub(cost, p.realizedPnl);
     const last = parts.at(-1);
     return {
-      id: p.id, symbol_key: p.symbol, side: p.side,
+      id: p.id, symbol_key: p.symbol, side: p.side, hadStop: !!p.hadStop,
       entry_time: p.openedAt.getTime(), exit_time: p.closedAt.getTime(),
       quantity: known ? Number(quantity) : null,
       entry_price: Number(known ? dec.div(cost, quantity) : p.averageEntryPrice),

@@ -69,11 +69,13 @@ export class PortfolioService {
   async trades(userId: string, accountId: string, q: TradeAnalyticsQuery) {
     const account = await this.deps.accounts.getForUser(userId, accountId);
     if (!account) throw new PaperError('NOT_FOUND', 'Paper account not found.');
-    const [closed, releases] = await Promise.all([this.deps.positions.closedForAccount(accountId), this.deps.positions.releasesForAccount(accountId)]);
+    const [closed, releases, stops] = await Promise.all([this.deps.positions.closedForAccount(accountId), this.deps.positions.releasesForAccount(accountId), this.deps.positions.stopsForAccount(accountId)]);
     const all = pastTrades(
       closed.map(p => ({
         id: p.id, symbol: p.symbol, side: p.side, averageEntryPrice: dec.from(p.averageEntryPrice),
         realizedPnl: dec.from(p.realizedPnl), totalFees: dec.from(p.totalFees), swap: dec.from(p.swap), openedAt: p.openedAt, closedAt: p.closedAt ?? p.updatedAt,
+        // A stop belongs to the position that was open on its symbol, against its side, when it was placed.
+        hadStop: stops.some(s => s.symbolId === p.symbolId && s.side === (p.side === 'LONG' ? 'SELL' : 'BUY') && s.createdAt >= p.openedAt && s.createdAt <= (p.closedAt ?? p.updatedAt)),
       })),
       releases.flatMap(r => (r.positionId && r.quantity
         ? [{ positionId: r.positionId, quantity: dec.from(r.quantity), released: dec.abs(dec.from(r.reservedDelta)), cost: r.cost && dec.from(r.cost), proceeds: r.proceeds && dec.from(r.proceeds), source: r.source, orderType: r.orderType, trailing: r.trailing }]
@@ -93,7 +95,7 @@ export class PortfolioService {
       symbols: [...new Set(all.map(t => t.symbol_key))].sort(),
       trades: result.trades.slice(q.offset, q.offset + q.limit).map(t => ({
         id: t.id, symbol: t.symbol_key, side: t.side, quantity: t.quantity, entryPrice: t.entry_price, exitPrice: t.exit_price,
-        openedAt: t.entry_time, closedAt: t.exit_time, grossPnl: t.gross, fees: t.fees, swap: t.swap, netPnl: t.net, returnPct: t.return_pct, exit: t.exit,
+        openedAt: t.entry_time, closedAt: t.exit_time, grossPnl: t.gross, fees: t.fees, swap: t.swap, netPnl: t.net, returnPct: t.return_pct, exit: t.exit, hadStop: t.hadStop,
       })),
       total: result.trades.length, limit: q.limit, offset: q.offset,
     };
