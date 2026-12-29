@@ -17,6 +17,8 @@ export function meta({}: Route.MetaArgs) {
   return [{ title: "TradingGurukul AI" }, { name: "description", content: "Your AI trading copilot" }];
 }
 
+const animationKey = "ai-home-background-animation";
+
 function greeting(): string {
   const h = new Date().getHours();
   if (h < 5) return "Good night";
@@ -84,6 +86,23 @@ export default function AiHome() {
   const { messages, loading, send, newChat } = useAiChat();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [animated, setAnimated] = useState(() => {
+    try {
+      return localStorage.getItem(animationKey) !== "off";
+    } catch {
+      return true;
+    }
+  });
+
+  function toggleAnimation() {
+    setAnimated(!animated);
+    try {
+      localStorage.setItem(animationKey, animated ? "off" : "on");
+    } catch {
+      // Keep the toggle working when browser storage is blocked.
+    }
+  }
+
   const history = usePresence(historyOpen, 150);
   const started = messages.length > 0 || loading;
   const name = user ? displayName(user) : "";
@@ -101,7 +120,7 @@ export default function AiHome() {
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
-      <HomeThreads soft={started} />
+      {animated && <HomeThreads soft={started} />}
 
       <div className="relative z-10 flex h-12 shrink-0 items-center justify-end gap-1 px-4">
         <button
@@ -187,10 +206,20 @@ export default function AiHome() {
           <ChatLog className="relative z-10 flex-1 px-5 pb-6 pt-2 [&>div]:mx-auto [&>div]:max-w-[720px]" />
           <div className="reveal relative z-10 mx-auto w-full max-w-[760px] shrink-0 px-5 pb-5">
             <Composer variant="hero" contextLabel={symbol} placeholder="Ask a follow-up…" initialInput={initialInput} />
-            <p className="mt-2 text-center text-micro text-ex-muted">Educational information, not investment advice.</p>
+            <p className="mt-2 px-7 text-center text-micro text-ex-muted">Educational information, not investment advice.</p>
           </div>
         </>
       )}
+      <button
+        type="button"
+        onClick={toggleAnimation}
+        aria-label="Background animation"
+        aria-pressed={animated}
+        title={animated ? "Turn off background animation" : "Turn on background animation"}
+        className="press lg lg-hover absolute bottom-2 right-3 z-20 flex size-8 items-center justify-center rounded-full text-ex-text-2 hover:text-ex-text"
+      >
+        {glyph(animated ? <path d="M8 5v14M16 5v14" /> : <path d="M7 5v14l11-7Z" />)}
+      </button>
     </div>
   );
 }
