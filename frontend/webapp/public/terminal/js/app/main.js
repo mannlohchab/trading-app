@@ -673,12 +673,19 @@ class App extends Emitter {
   }
   tradingActions() {
     return {
-      closePosition: c => this.paperCall(() => post('/api/paper/close', { key: c.ins.key }), r => r?.status === 'OPEN' ? 'Close order sent' : null),
+      closePosition: (c, id) => this.paperCall(() => post('/api/paper/close', { key: c.ins.key, ...(id == null ? {} : { id }) }), r => r?.status === 'OPEN' ? 'Close order sent' : null),
       cancelOrder: (c, o) => this.paperCall(() => del('/api/paper/orders/' + o.id), 'Order cancelled'),
       modifyOrder: (c, o, ch) => this.paperCall(() => put('/api/paper/orders/' + o.id, ch), null),
       setBrackets: (c, ch) => this.paperCall(() => post('/api/paper/brackets', { key: c.ins.key, ...ch }), null),
-      openAccount: () => this.openBottom('paper'),
+      editHostOrder: (id, body) => this.hostPaperEdit(() => api('/api/paper/orders/' + encodeURIComponent(id), { method: 'PATCH', body })),
+      editProtection: (id, body) => this.hostPaperEdit(() => put('/api/paper/positions/' + encodeURIComponent(id) + '/protection', body)),
+      hostError: message => toast(message, 'error', 7000),
+      openAccount: () => this.embedded ? this.emit('hostpanel', 'paper') : this.openBottom('paper'),
     };
+  }
+  async hostPaperEdit(run) {
+    try { return await run(); }
+    finally { this.emit('paper', { event: 'local' }); }
   }
   async paperCall(fn, ok) {
     try { const r = await fn(); if (r?.id && (r.status === 'FILLED' || r.status === 'REJECTED')) this._paperSeen.add(r.id); if (r?.status === 'REJECTED') toast('Order rejected: ' + r.reject_reason, 'error', 7000); else if (r?.status === 'FILLED') this.fillNotice(r); const m = typeof ok === 'function' ? ok(r) : ok; if (m) toast(m, 'ok'); return r; }
@@ -687,11 +694,15 @@ class App extends Emitter {
   refreshTrading = debounce(async () => {
     if (document.hidden) return;                               // no work while the tab is hidden
     const keys = [...new Set(this.cells.map(c => c.ins?.key).filter(Boolean))]; if (!keys.length) return;
+    const request = this._tradingRequest = (this._tradingRequest || 0) + 1;
     try {
       const r = await get('/api/paper/chart?keys=' + encodeURIComponent(keys.join(',')));
+      if (this._tradingRequest !== request) return;
       for (const c of this.cells) {
-        const k = c.ins?.key; if (!k || !c.trading) continue;
-        c.trading.setData({ key: k, meta: r.meta[k] || null, fixed: r.fixed, fmtMoney: r.fmtMoney, pos: r.positions.find(p => p.key === k) || null, orders: r.orders.filter(o => o.key === k), fills: r.fills.filter(f => f.key === k) });
+        const k = c.ins?.key; if (!k || !c.trading || !keys.includes(k)) continue;
+        const positions = r.positions.filter(p => p.key === k);
+        c.trading.setData({ key: k, meta: r.meta[k] || null, fixed: r.fixed, hosted: r.hosted, fmtMoney: r.fmtMoney, positions,
+          pos: positions[0] || null, orders: r.orders.filter(o => o.key === k), fills: r.fills.filter(f => f.key === k) });
       }
     } catch (_) { }
   }, 150);
@@ -941,6 +952,7 @@ class App extends Emitter {
     document.addEventListener('keydown', e => {
       if (e.target.closest?.('input,textarea,select,[contenteditable]') || document.querySelector('.modal-back')) return;
       const c = this.activeCell; if (!c) return;
+      if (e.key === 'Escape' && c.chart.cancelHostedTradeDrag()) { e.preventDefault(); return; }
       const mod = e.ctrlKey || e.metaKey, k = e.key;
       if (mod && k.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? this.doRedo() : this.doUndo(); }
       if (mod && k.toLowerCase() === 'y') { e.preventDefault(); return this.doRedo(); }

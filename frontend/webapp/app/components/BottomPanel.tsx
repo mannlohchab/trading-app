@@ -1,9 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { ListedMarket } from "../lib/api/market";
 import { formatCompact, formatDateTime, formatPct, formatPrice, formatQty, formatUsd } from "../lib/format";
 import type { BlotterTab } from "../lib/layout";
+import { contractSizeFor, orderKind, tradeSize, triggerPriceOf, type BlotterOrder, type BlotterPosition } from "../lib/paper-blotter";
 import { useTradingStore } from "../lib/trading-store";
 import type { Order, Side } from "../lib/types";
+import { PaperTradeEditor, type TradeEdit } from "./PaperTradeEditor";
 import { Caret } from "./ui/Icon";
 import { EmptyState, Skeleton } from "./ui/Skeleton";
 import { Tabs } from "./ui/Tabs";
@@ -36,7 +38,14 @@ function Pnl({ value, suffix }: { value: number | null; suffix?: string }) {
   );
 }
 
-const typeLabel = (o: Order) => (o.type === "stop" ? "Stop" : o.type === "limit" ? "Limit" : "Market");
+const typeLabel = (o: Order) => ({ stop: "Stop", "stop-limit": "Stop limit", limit: "Limit", market: "Market" })[orderKind(o)];
+const WORKING = new Set(["PENDING", "OPEN", "PARTIALLY_FILLED"]);
+
+function expiryOf(order: BlotterOrder) {
+  if (order.expiresAt == null) return "—";
+  const ms = typeof order.expiresAt === "number" ? order.expiresAt : Date.parse(order.expiresAt);
+  return Number.isFinite(ms) && ms > 0 ? formatDateTime(ms) : "—";
+}
 
 interface BottomPanelProps {
   open: boolean;
@@ -59,8 +68,8 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
     accountStale,
     accountError,
     positions,
-    openOrders,
-    stopOrders,
+    orders,
+    account,
     fills,
     orderHistory,
     cancelOrder,
@@ -68,6 +77,16 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
   } = useTradingStore();
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [editor, setEditor] = useState<{ tab: BlotterTab; edit: TradeEdit } | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const openEditor = (edit: TradeEdit, button: HTMLButtonElement) => {
+    opener.current = button;
+    setEditor({ tab, edit });
+  };
+  const closeEditor = () => {
+    setEditor(null);
+    opener.current?.focus();
+  };
 
   /** Decimals for any pair's prices: the open pair's tick size, else the market list's. */
   const precisionOf = useMemo(() => {
@@ -85,9 +104,11 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
   };
 
   const mine = <T extends { symbol: string }>(list: T[]) => (thisPair ? list.filter((x) => x.symbol === symbol) : list);
-  const pos = mine(positions);
-  const openList = mine(openOrders);
-  const stops = mine(stopOrders);
+  const pos: BlotterPosition[] = mine(positions);
+  const working: BlotterOrder[] = mine(orders).filter((o) => WORKING.has(o.rawStatus));
+  const isStop = (o: Order) => orderKind(o).startsWith("stop");
+  const openList = working.filter((o) => !isStop(o));
+  const stops = working.filter(isStop);
   const fillRows = mine(fills);
   const hist = mine(orderHistory);
 
@@ -100,28 +121,36 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
     { id: "screener", label: "Screener" },
   ];
 
-  const cancelButton = (o: Order) =>
-    o.cancellable ? (
-      <RowAction key="cancel" busy={busy === o.id} onClick={() => void run(o.id, "Order cancelled", "Couldn't cancel the order", () => cancelOrder(o.id))}>
-        {busy === o.id ? "Cancelling…" : "Cancel"}
-      </RowAction>
-    ) : null;
-
-  const openRows = (list: Order[]): Row[] =>
-    list.map((o) => ({
-      key: o.id,
-      symbol: o.symbol,
-      cells: [
-        formatDateTime(o.createdAt),
-        o.symbol,
-        <SideCell key="side" side={o.side} />,
-        typeLabel(o),
-        o.price != null ? price(o.symbol, o.price) : "Market",
-        formatQty(o.size),
-        o.filledSize > 0 ? formatQty(o.filledSize) : "—",
-        cancelButton(o),
-      ],
-    }));
+  const openRows = (list: BlotterOrder[]): Row[] =>
+    list.map((o) => {
+      const contract = contractSizeFor(o.symbol, o.exchange);
+      const kind = orderKind(o);
+      const total = tradeSize(o.size, contract);
+      return {
+        key: o.id,
+        symbol: o.symbol,
+        cells: [
+          <SymbolButton key="symbol" symbol={o.symbol} show={setSymbol} />,
+          <div key="actions" className="flex gap-1">
+            {o.cancellable && <>
+              <RowAction label={`Edit ${o.symbol} order`} busy={busy !== null} onClick={(button) => openEditor({ kind: "order", row: o }, button)}>Edit</RowAction>
+              <RowAction label={`Cancel ${o.symbol} order`} busy={busy !== null} onClick={() => void run(o.id, "Order cancelled", "Couldn't cancel the order", () => cancelOrder(o.id))}>
+                {busy === o.id ? "Cancelling…" : "Cancel"}
+              </RowAction>
+            </>}
+          </div>,
+          <SideCell key="side" side={o.side} />,
+          typeLabel(o),
+          kind === "stop" || kind === "stop-limit" ? price(o.symbol, triggerPriceOf(o)) : "—",
+          kind === "limit" || kind === "stop-limit" ? price(o.symbol, o.price) : "—",
+          o.filledSize > 0 ? `${formatQty(o.filledSize / (contract ?? 1))} / ${total}` : total,
+          price(o.symbol, o.stopLoss),
+          price(o.symbol, o.takeProfit),
+          expiryOf(o),
+          formatDateTime(o.createdAt),
+        ],
+      };
+    });
 
   const loading = accountStatus === "loading";
   const failed = accountStatus === "error";
@@ -159,14 +188,22 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
 
       {open && (
         <div className="min-h-0 flex-1 overflow-auto">
+          {editor?.tab === tab && !failed && (!thisPair || editor.edit.row.symbol === symbol) &&
+            <PaperTradeEditor
+              key={`${editor.edit.kind}:${editor.edit.row.id}`}
+              edit={editor.edit}
+              accountId={account?.id}
+              onClose={closeEditor}
+              onSaved={(title) => { closeEditor(); toast({ tone: "success", title }); }}
+            />}
           {tab === "screener" ? (
             <Screener />
           ) : failed ? (
             <EmptyState tone="error" title="Couldn't load your paper account." description={accountError ?? undefined} />
           ) : tab === "positions" ? (
             <Table
-              headers={["Symbol", "Side", "Size", "Entry", "Mark", "uPnL", ""]}
-              align={["l", "l", "r", "r", "r", "r", "r"]}
+              headers={["Symbol", "Actions", "Side", "Size", "Entry", "Mark", "Margin (USDT)", "Leverage", "Stop loss", "Take profit", "Trail distance", "Overnight (USDT)", "P/L (USDT)"]}
+              align={["l", "l", "l", "r", "r", "r", "r", "r", "r", "r", "r", "r", "r"]}
               loading={loading}
               empty={thisPair ? `No open ${symbol} position` : "No open positions"}
               onRowClick={setSymbol}
@@ -174,42 +211,39 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
                 key: p.id,
                 symbol: p.symbol,
                 cells: [
-                  p.symbol,
+                  <SymbolButton key="symbol" symbol={p.symbol} show={setSymbol} />,
+                  <div key="actions" className="flex gap-1">
+                    <RowAction label={`Edit ${p.symbol} protection`} busy={busy !== null} onClick={(button) => openEditor({ kind: "protection", row: p }, button)}>Protection</RowAction>
+                    <RowAction label={`Close part of ${p.symbol}`} busy={busy !== null} onClick={(button) => openEditor({ kind: "partial", row: p }, button)}>Close part</RowAction>
+                    <RowAction label={`Close all of ${p.symbol}`} busy={busy !== null} onClick={() => void run(p.id, "Close order sent", "Couldn't close the position", () => closePosition(p.id))}>
+                      {busy === p.id ? "Closing…" : "Close all"}
+                    </RowAction>
+                  </div>,
                   <SideCell key="side" side={p.side} />,
-                  formatQty(p.size),
+                  tradeSize(p.size, contractSizeFor(p.symbol, p.exchange)),
                   price(p.symbol, p.entryPrice),
                   price(p.symbol, p.markPrice),
+                  formatUsd(p.collateral, 2),
+                  p.leverage == null ? "—" : `${p.leverage}×`,
+                  price(p.symbol, p.stopLoss),
+                  price(p.symbol, p.takeProfit),
+                  price(p.symbol, p.trailingDistance),
+                  <Pnl key="swap" value={p.swap ?? null} />,
                   <span key="pnl">
                     <Pnl value={p.unrealizedPnl} />
                     {p.unrealizedPnlPct !== null && <span className="ml-1 text-ex-muted">({formatPct(p.unrealizedPnlPct)})</span>}
                   </span>,
-                  <RowAction
-                    key="close"
-                    busy={busy === p.id}
-                    onClick={() => void run(p.id, "Position closed", "Couldn't close the position", () => closePosition(p.id))}
-                  >
-                    {busy === p.id ? "Closing…" : "Close"}
-                  </RowAction>,
                 ],
               }))}
             />
-          ) : tab === "open" ? (
+          ) : tab === "open" || tab === "stops" ? (
             <Table
-              headers={["Time", "Symbol", "Side", "Type", "Price", "Size", "Filled", ""]}
-              align={["l", "l", "l", "l", "r", "r", "r", "r"]}
+              headers={["Symbol", "Actions", "Side", "Type", "Trigger", "Limit", "Size (filled / total)", "Stop loss", "Take profit", "Expiry", "Time"]}
+              align={["l", "l", "l", "l", "r", "r", "r", "r", "r", "l", "l"]}
               loading={loading}
-              empty="No open orders"
+              empty={tab === "open" ? "No open orders" : "No stop orders"}
               onRowClick={setSymbol}
-              rows={openRows(openList)}
-            />
-          ) : tab === "stops" ? (
-            <Table
-              headers={["Time", "Symbol", "Side", "Type", "Trigger", "Size", "Filled", ""]}
-              align={["l", "l", "l", "l", "r", "r", "r", "r"]}
-              loading={loading}
-              empty="No stop orders"
-              onRowClick={setSymbol}
-              rows={openRows(stops)}
+              rows={openRows(tab === "open" ? openList : stops)}
             />
           ) : tab === "fills" ? (
             <Table
@@ -223,7 +257,7 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
                 symbol: f.symbol,
                 cells: [
                   formatDateTime(f.time),
-                  f.symbol,
+                  <SymbolButton key="symbol" symbol={f.symbol} show={setSymbol} />,
                   <SideCell key="side" side={f.side} />,
                   price(f.symbol, f.price),
                   formatQty(f.size),
@@ -243,12 +277,12 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
                 symbol: o.symbol,
                 cells: [
                   formatDateTime(o.updatedAt),
-                  o.symbol,
+                  <SymbolButton key="symbol" symbol={o.symbol} show={setSymbol} />,
                   <SideCell key="side" side={o.side} />,
                   typeLabel(o),
                   o.price != null ? price(o.symbol, o.price) : "Market",
                   price(o.symbol, o.avgFillPrice),
-                  formatQty(o.size),
+                  tradeSize(o.size, contractSizeFor(o.symbol, (o as BlotterOrder).exchange)),
                   <span key="status" className={o.status === "rejected" ? "text-ex-down" : undefined}>
                     {STATUS_LABEL[o.rawStatus] ?? o.rawStatus}
                     {o.rejectReason && <span className="ml-1.5 font-sans text-ex-muted">· {o.rejectReason}</span>}
@@ -409,14 +443,24 @@ function StaleMark({ message }: { message: string | null }) {
   );
 }
 
-function RowAction({ busy, onClick, children }: { busy: boolean; onClick: () => void; children: ReactNode }) {
+function SymbolButton({ symbol, show }: { symbol: string; show: (symbol: string) => void }) {
+  return <button type="button" aria-label={`Show ${symbol} on chart`} onClick={(event) => {
+    event.stopPropagation();
+    show(symbol);
+  }} className="rounded hover:underline">{symbol}</button>;
+}
+
+function RowAction({ busy, onClick, label, children }: {
+  busy: boolean; onClick: (button: HTMLButtonElement) => void; label: string; children: ReactNode;
+}) {
   return (
     <button
       type="button"
       disabled={busy}
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
-        onClick();
+        onClick(e.currentTarget);
       }}
       className="rounded px-1.5 py-0.5 font-sans text-label font-medium text-ex-muted hover:bg-ex-hover hover:text-ex-down disabled:opacity-50"
     >

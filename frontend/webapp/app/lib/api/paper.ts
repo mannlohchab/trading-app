@@ -3,6 +3,8 @@
 // Ported from app/src/lib/paperTrading.ts, plus stop orders (STOP_MARKET), which the backend supports.
 import type { Account, Fill, Order, OrderStatus, OrderType, PlaceOrderInput, Position, Side } from "../types";
 import { apiFetch } from "./client";
+import { closePosition as closePaperPosition } from "./paper-orders";
+import { orderDetails, positionDetails } from "../paper-blotter";
 
 type BackendAccount = { id: string; name: string; status: string; currency: string };
 type BackendPosition = {
@@ -68,6 +70,7 @@ function toPosition(p: BackendPosition): Position {
     side: p.side === "SHORT" ? "short" : "long",
     size: Number(p.quantity),
     entryPrice: Number(p.averageEntryPrice),
+    ...positionDetails(p),
     markPrice: n(p.markPrice),
     unrealizedPnl: unrealized,
     unrealizedPnlPct: unrealized === null || collateral <= 0 ? null : (unrealized / collateral) * 100,
@@ -113,6 +116,7 @@ function toOrder(o: BackendOrder): Order {
     commission: Number(o.commission),
     status: open ? "open" : (STATUS[o.status] ?? "canceled"),
     rawStatus: o.status,
+    ...orderDetails(o),
     rejectReason: o.rejectReason,
     source: o.source,
     cancellable: open,
@@ -174,7 +178,7 @@ export async function cancelOrder(orderId: string): Promise<void> {
 }
 
 export async function closePosition(positionId: string): Promise<void> {
-  await apiFetch(`/api/v1/paper/positions/${encodeURIComponent(positionId)}/close`, { method: "POST" });
+  await closePaperPosition(positionId);
 }
 
 // ---- Pre-checks

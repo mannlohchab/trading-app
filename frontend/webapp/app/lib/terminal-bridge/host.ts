@@ -2,16 +2,21 @@
 // (lib/alerts.ts) and paper account (lib/trading-store.tsx) instead of the terminal's own server
 // routes, so both show and work on the chart. Other requests still go to the server.
 import { addAlert, listAlerts, onAlertsChange, removeAlert, type AlertCondition, type PriceAlert } from "../alerts";
+import { requestAccountRefresh } from "../account-refresh";
+import { humanizeApiError } from "../api/client";
+import { editOrder, paperTradeRules, setProtection, type OrderEdit, type PaperTradeRules, type Protection } from "../api/paper-orders";
+import { contractSizeFor, orderKind, triggerPriceOf, type BlotterOrder, type BlotterPosition } from "../paper-blotter";
 import { exchangeOf } from "../api/market";
 import type { ActionResult } from "../trading-store";
-import type { Fill, Order, Position } from "../types";
+import type { Fill } from "../types";
 import type { TerminalApp } from "./bridge";
 import { toTerminalKey } from "./convert";
 
 export type HostTrading = {
-  positions: Position[];
+  accountId?: string;
+  positions: BlotterPosition[];
   /** Working orders: limit, market and stop. */
-  working: Order[];
+  working: BlotterOrder[];
   fills: Fill[];
   closePosition(id: string): Promise<ActionResult>;
   cancelOrder(id: string): Promise<ActionResult>;
@@ -57,7 +62,7 @@ export type HostApi = (method: string, path: string, body?: unknown) => unknown;
 
 type AlertBody = { key?: string; kind?: string; status?: string; params?: { op?: string; value?: number } };
 
-const money = (v: number) => `${v < 0 ? "-" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`;
+const money = (v: number | null) => v == null ? "—" : `${v < 0 ? "-" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`;
 
 export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): HostApi {
   const row = (a: PriceAlert) => ({
@@ -86,6 +91,17 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
     return {};
   }
 
+  async function save(run: Promise<unknown>) {
+    try {
+      await run;
+      return {};
+    } catch (error) {
+      throw new Error(humanizeApiError(error));
+    } finally {
+      requestAccountRefresh();
+    }
+  }
+
   return (method, path, body) => {
     const [route = "", query = ""] = path.split("?");
     const request = (body ?? {}) as AlertBody;
@@ -110,36 +126,70 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
     if (route === "/api/paper/chart" && method === "GET") {
       const keys = new Set((new URLSearchParams(query).get("keys") ?? "").split(","));
       const t = trading();
-      const on = <T extends { symbol: string }>(list: T[]) => list.map((x) => ({ x, key: keyOf(x.symbol) })).filter(({ key }) => keys.has(key));
-      return {
-        meta: {},
-        positions: on(t.positions).map(({ x, key }) => ({ id: x.id, key, qty: x.side === "long" ? x.size : -x.size, avg: x.entryPrice, mult: 1, fx: 1 })),
-        orders: on(t.working)
-          .filter(({ x }) => x.price !== null)
-          .map(({ x, key }) => ({
-            id: x.id,
-            key,
-            side: x.side.toUpperCase(),
-            otype: x.type === "stop" ? "SL-M" : "LIMIT",
-            price: x.type === "stop" ? null : x.price,
-            trigger: x.type === "stop" ? x.price : null,
-            qty: x.size - x.filledSize,
-            status: "OPEN",
-          })),
-        fills: on(t.fills).map(({ x, key }) => ({ key, side: x.side.toUpperCase(), qty: x.size, price: x.price, ts: x.time / 1000 })),
-        // Orders cannot be changed after they are placed: the lines show and close, but do not drag.
-        fixed: true,
-        fmtMoney: money,
+      const on = <T extends { symbol: string; exchange?: string }>(list: T[]) => list
+        .map((x) => ({ x, key: x.exchange ? toTerminalKey(x.symbol, x.exchange) : keyOf(x.symbol) }))
+        .filter(({ key }) => keys.has(key));
+      const positions = on(t.positions);
+      const orders = on(t.working);
+      const build = async () => {
+        const active = new Map([...positions, ...orders].map(({ x, key }) => [key, x]));
+        const meta: Record<string, Partial<PaperTradeRules>> = Object.fromEntries(await Promise.all([...active].map(async ([key, x]) => {
+          const exchange = x.exchange ?? (key.startsWith("FX:") ? "FOREX" : exchangeOf(x.symbol));
+          const rules = t.accountId ? await paperTradeRules(t.accountId, exchange, x.symbol).catch(() => null) : null;
+          return [key, rules ?? { contractSize: contractSizeFor(x.symbol, exchange) }];
+        })));
+        return {
+          meta,
+          positions: positions.map(({ x, key }) => {
+            const trailing = orders.find((o) => o.key === key && o.x.source === "PROTECTIVE" &&
+              o.x.side !== (x.side === "long" ? "buy" : "sell") && o.x.trailingDistance != null);
+            const usdQuote = x.quoteAsset ? ["USD", "USDT"].includes(x.quoteAsset) : !meta[key]?.contractSize || x.symbol.endsWith("USD");
+            const fx = x.conversionRate ?? meta[key]?.conversionRate ?? (usdQuote ? 1 : null);
+            return {
+              id: x.id, key, qty: x.side === "long" ? x.size : -x.size, avg: x.entryPrice,
+              mark: x.markPrice, fx,
+              sl: x.stopLoss, tp: x.takeProfit, trailingDistance: x.trailingDistance,
+              trail: trailing ? triggerPriceOf(trailing.x) : null,
+            };
+          }),
+          orders: orders.filter(({ x }) => !x.parentOrderId && x.source !== "PROTECTIVE")
+            .map(({ x, key }) => ({
+              id: x.id, key, side: x.side.toUpperCase(), kind: orderKind(x),
+              otype: { limit: "LIMIT", stop: "SL-M", "stop-limit": "SL", market: "MARKET" }[orderKind(x)],
+              price: orderKind(x) === "stop" ? null : x.price,
+              trigger: triggerPriceOf(x), sl: x.stopLoss, tp: x.takeProfit, reduceOnly: x.reduceOnly,
+              triggered: !!x.triggeredAt || x.filledSize > 0, editable: !x.source || x.source === "USER",
+              qty: x.size - x.filledSize, status: x.rawStatus ?? "OPEN",
+            })),
+          fills: on(t.fills).map(({ x, key }) => ({ key, side: x.side.toUpperCase(), qty: x.size, price: x.price, ts: x.time / 1000 })),
+          hosted: true,
+          fmtMoney: money,
+        };
       };
+      return build();
     }
     if (route === "/api/paper/close" && method === "POST") {
       const t = trading();
-      const position = t.positions.find((p) => keyOf(p.symbol) === request.key);
+      const { id } = (body ?? {}) as { id?: string };
+      const position = t.positions.find((p) => id ? p.id === id : keyOf(p.symbol) === request.key);
       if (!position) throw new Error("This position is already closed");
       return act(t.closePosition(position.id));
     }
     const orderId = /^\/api\/paper\/orders\/([^/]+)$/.exec(route)?.[1];
     if (orderId && method === "DELETE") return act(trading().cancelOrder(decodeURIComponent(orderId)));
+    if (orderId && method === "PATCH") return save(editOrder(decodeURIComponent(orderId), body as OrderEdit));
+    const protectionId = /^\/api\/paper\/positions\/([^/]+)\/protection$/.exec(route)?.[1];
+    if (protectionId && method === "PUT") {
+      const position = trading().positions.find((p) => p.id === decodeURIComponent(protectionId));
+      if (!position) throw new Error("This position is already closed");
+      const decimal = (v: number | null | undefined) => v == null ? null : String(v);
+      return save(setProtection(position.id, {
+        stopLoss: decimal(position.stopLoss),
+        takeProfit: decimal(position.takeProfit),
+        trailingDistance: decimal(position.trailingDistance),
+        ...body as Partial<Protection>,
+      }));
+    }
     return undefined;
   };
 }

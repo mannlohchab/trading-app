@@ -277,6 +277,9 @@ function ChartFrame({
   const [asked] = useState(requestedTimeframe);
   const [src] = useState(() => `/terminal/?embed=1&symbol=${encodeURIComponent(toTerminalKey(symbol, exchangeOf(symbol)))}${asked ? `&tf=${asked}` : ""}`);
   const t = useTerminal();
+  const accountId = useTradingStore().account?.id;
+  const accountIdNow = useRef(accountId);
+  accountIdNow.current = accountId;
   /** What the terminal's active chart shows, as far as this page knows: neither side echoes the other. */
   const shown = useRef<{ symbol: string; interval: Interval | null }>({ symbol, interval: null });
   /** The terminal's own timeframe ("2H", "15s"…), which the app may have no interval for. */
@@ -354,7 +357,7 @@ function ChartFrame({
     const late = requestedTimeframe();
     clearRequestedTimeframe();
     if (late && late !== asked) t.openSymbol(toTerminalKey(symbolNow.current, exchangeOf(symbolNow.current)), late);
-    const stops = [connectAssistant(t), feedLiquidity(t), connectHost(t, () => trading.current)];
+    const stops = [connectAssistant(t), feedLiquidity(t), connectHost(t, () => ({ ...trading.current, accountId: accountIdNow.current }))];
     return () => stops.forEach((stop) => stop());
   }, [t, asked]);
 

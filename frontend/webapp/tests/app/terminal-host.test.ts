@@ -62,15 +62,16 @@ describe("alerts on the chart", () => {
 });
 
 describe("the paper account on the chart", () => {
-  test("only the pairs on screen, in the terminal's terms", () => {
-    const r = api("GET", "/api/paper/chart?keys=" + encodeURIComponent("BINANCE:BTCUSDT,FX:EURUSD")) as Record<string, object[]>;
+  test("only the pairs on screen, in the terminal's terms", async () => {
+    const r = await api("GET", "/api/paper/chart?keys=" + encodeURIComponent("BINANCE:BTCUSDT,FX:EURUSD")) as Record<string, unknown>;
     expect(r.positions).toMatchObject([{ key: "BINANCE:BTCUSDT", qty: 0.5, avg: 100 }]);
     expect(r.orders).toMatchObject([
       { id: "o1", side: "BUY", otype: "LIMIT", price: 90, trigger: null, qty: 1.5 },
       { id: "o2", side: "SELL", otype: "SL-M", price: null, trigger: 80 },
+      { id: "o3", side: "BUY", otype: "MARKET", price: null, trigger: null, qty: 1.5 },
     ]);
     expect(r.fills).toMatchObject([{ side: "BUY", qty: 0.5, price: 100, ts: 5 }]);
-    expect(r.fixed).toBe(true as never);
+    expect(r.hosted).toBe(true);
   });
 
   test("closing and cancelling go to the account, and a failure says why", async () => {
@@ -86,4 +87,28 @@ describe("the paper account on the chart", () => {
     expect(api("GET", "/api/docs/workspace")).toBeUndefined();
     expect(api("PUT", "/api/paper/orders/o1", {})).toBeUndefined();
   });
+});
+
+test("the chart includes the current protective trigger and both prices of a partly filled stop limit", async () => {
+  const previous = { positions: trading.positions, working: trading.working };
+  trading.positions = [{
+    ...position, symbol: "XAUUSD", exchange: "FOREX", size: 5, side: "short", entryPrice: 2320,
+    conversionRate: 1, stopLoss: 2350, takeProfit: 2280, trailingDistance: 5,
+  }];
+  trading.working = [
+    { ...order({ id: "trail", symbol: "XAUUSD", type: "stop", side: "buy", source: "PROTECTIVE" }),
+      exchange: "FOREX", parentOrderId: "original-entry", stopPrice: 2310, trailingDistance: 5 },
+    { ...order({ id: "limit", symbol: "XAUUSD", side: "sell", rawStatus: "PARTIALLY_FILLED", size: 5, filledSize: 2, price: 2290 }),
+      exchange: "FOREX", rawType: "STOP_LIMIT", stopPrice: 2291 },
+  ];
+  try {
+    const data = await api("GET", "/api/paper/chart?keys=FX%3AXAUUSD");
+    expect(data).toMatchObject({
+      meta: { "FX:XAUUSD": { contractSize: 100 } },
+      positions: [{ qty: -5, sl: 2350, tp: 2280, trail: 2310, trailingDistance: 5, fx: 1 }],
+      orders: [{ id: "limit", kind: "stop-limit", qty: 3, trigger: 2291, price: 2290, status: "PARTIALLY_FILLED" }],
+    });
+  } finally {
+    Object.assign(trading, previous);
+  }
 });
