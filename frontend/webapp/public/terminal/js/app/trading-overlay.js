@@ -109,7 +109,9 @@ export class TradingOverlay {
   }
   _mark(side, position) {
     const live = this.chart.live;
-    const quote = side === 'BUY' ? live?.bid : live?.ask;
+    // A short closes at the ask, which is never closer to the bid than the account's typical spread.
+    const spread = this.data.meta?.typicalSpread ?? 0;
+    const quote = side === 'BUY' ? live?.bid : spread > 0 && live?.bid > 0 ? Math.max(live.ask ?? 0, live.bid + spread) : live?.ask;
     return quote > 0 ? quote : position?.mark ?? this.ltp();
   }
   _build() {

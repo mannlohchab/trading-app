@@ -158,7 +158,8 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const typicalSpread = Number(instrument?.typicalSpread);
   const indicative = market === "FOREX" && !(liveBid > 0 && liveAsk > liveBid) && typicalSpread > 0 && last > 0;
   const bid = liveBid || (market === "FOREX" ? last : 0);
-  const ask = indicative ? bid + typicalSpread : liveAsk;
+  // The account pays at least its typical spread, even when the market's own is tighter.
+  const ask = market === "FOREX" && bid > 0 && typicalSpread > 0 ? Math.max(liveAsk, bid + typicalSpread) : liveAsk;
   const fresh = last > 0 && exchange && (!ticker.time || Date.now() - ticker.time <= quoteMaxAge(exchange));
   const recentlyRejected = closedRequest && checkedAt <= closedRequest.at;
   const closed = instrument?.marketOpen === false || !!recentlyRejected;
