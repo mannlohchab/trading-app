@@ -1,6 +1,6 @@
 // Short notices in the bottom-right corner: order results, failed actions, connection changes, and
 // "Undo" after deleting drawings. Errors stay longer and are announced assertively.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CloseIcon } from "./Icon";
 
 export type ToastTone = "info" | "success" | "error";
@@ -25,11 +25,37 @@ type Push = (toast: ToastInput) => string;
 
 const ToastContext = createContext<{ push: Push; dismiss: (id: string) => void } | null>(null);
 
+/** Room a toast stack needs beside the ticket: its own 20rem and a gap on both sides. */
+const STACK_WIDTH = 320;
+const GAP = 12;
+
+/**
+ * Keeps toasts off the open order ticket, so "Order placed" never covers Buy / Sell: beside the
+ * ticket, or just above its button when the screen has no room beside it. Undefined leaves the corner.
+ */
+function clearOfTicket(): CSSProperties | undefined {
+  const ticket = document.getElementById("paper-order-ticket");
+  const box = ticket?.getBoundingClientRect();
+  if (!box?.width) return undefined;
+  if (box.left >= STACK_WIDTH + 2 * GAP) return { right: window.innerWidth - box.left + GAP, bottom: window.innerHeight - box.bottom + GAP };
+  const submit = ticket?.querySelector('button[type="submit"]')?.getBoundingClientRect();
+  return submit ? { bottom: window.innerHeight - submit.top + GAP } : undefined;
+}
+
 const MAX_VISIBLE = 4;
 let seq = 0;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+
+  const [place, setPlace] = useState<CSSProperties>();
+  useLayoutEffect(() => {
+    if (!items.length) return;
+    const update = () => setPlace(clearOfTicket());
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [items]);
 
   const dismiss = useCallback((id: string) => setItems((list) => list.filter((t) => t.id !== id)), []);
 
@@ -45,7 +71,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed bottom-12 right-14 z-(--z-toast) flex w-80 max-w-[calc(100vw-2rem)] flex-col items-stretch gap-2">
+      <div style={place} className="pointer-events-none fixed bottom-12 right-14 z-(--z-toast) flex w-80 max-w-[calc(100vw-2rem)] flex-col items-stretch gap-2">
         {items.map((t) => (
           <ToastView key={t.id} toast={t} onClose={() => dismiss(t.id)} />
         ))}
