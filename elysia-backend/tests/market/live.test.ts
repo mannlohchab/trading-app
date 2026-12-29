@@ -136,13 +136,13 @@ describe('WebSocket endpoint', () => {
 
   test('binary input is refused and oversized UTF-8 frames are capped before parsing', async () => {
     const { c } = await activeUser(t);
-    // Bun terminates oversized frames at the transport layer, before a close frame can be sent.
-    for (const [message, closeCode] of [[new TextEncoder().encode('{"op":"ping"}'), 1009], [JSON.stringify({ op: 'ping', padding: 'é'.repeat(9_000) }), 1006]] as const) {
+    // Bun may terminate oversized frames without a close frame (1006) or report message too large (1009).
+    for (const [message, closeCodes] of [[new TextEncoder().encode('{"op":"ping"}'), [1009]], [JSON.stringify({ op: 'ping', padding: 'é'.repeat(9_000) }), [1006, 1009]]] as const) {
       const { ws } = open({ Cookie: c.cookie });
       await new Promise<void>((resolve, reject) => { ws.onopen = () => resolve(); ws.onerror = reject; });
       const closed = new Promise<number>(resolve => { ws.onclose = event => resolve(event.code); });
       ws.send(message);
-      expect(await closed).toBe(closeCode);
+      expect<number[]>([...closeCodes]).toContain(await closed);
     }
   });
 

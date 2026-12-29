@@ -110,7 +110,7 @@
 
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
 
-    "@nullarch/resin": ["@nullarch/resin@github:nullarch/resin#fa683a0", { "bin": { "resin": "bin/resin.mjs" } }, "nullarch-resin-fa683a0"],
+    "@nullarch/resin": ["@nullarch/resin@github:nullarch/resin#fa683a0", { "bin": { "resin": "bin/resin.mjs" } }, "nullarch-resin-fa683a0", "sha512-ZT0v6WHLrSQ4b/vsdMX0eu21o6Lruy72iapRiljgrCLkGe0AZ7dTO0RdrQuoNJBgPRhu37cERZ2cXGnWdx/Fyg=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.10.0", "", {}, "sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ=="],
 

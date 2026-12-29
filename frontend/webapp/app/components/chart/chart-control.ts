@@ -212,6 +212,19 @@ function clampParams(id: IndicatorId, params: number[] | undefined): number[] | 
   return out;
 }
 
+/** Only replace tagged AI levels and zones whose right edge moved. */
+export function sameStart(a: Drawing, b: Drawing) {
+  if (!a.id.startsWith("ai-") || !b.id.startsWith("ai-") || a.kind !== b.kind || a.color !== b.color) return false;
+  const tag = aiMarkOf(a);
+  if (tag !== aiMarkOf(b) || !a.points[0] || !b.points[0]) return false;
+  if (a.points[0].time !== b.points[0].time || a.points[0].price !== b.points[0].price) return false;
+  if (a.kind === "text") return (tag === "level" || tag === "drawing") && !!a.text && a.text === b.text;
+  if (!a.points[1] || !b.points[1] || a.points[1].price !== b.points[1].price) return false;
+  if (a.kind === "rect") return tag === "support_resistance";
+  return a.kind === "trend" && a.points[0].price === a.points[1].price &&
+    (tag === "level" || (tag === "drawing" && a.points[1].time === b.points[1].time));
+}
+
 export type AppliedChange = {
   undo: () => void;
   applied: string[];
@@ -271,6 +284,9 @@ function applyTo(b: ChartBackend, change: ChartChange): AppliedChange {
   const sameLine = (x: Drawing, y: Drawing) =>
     x.kind === "hline" && y.kind === "hline" && Math.abs(x.points[0]!.price - y.points[0]!.price) <= Math.abs(x.points[0]!.price) * 1e-9;
   const added = (change.drawings ?? []).filter((d) => !present.some((p) => sameLine(d, p)));
+  // The same mark drawn again (yesterday's high, now reaching a newer candle) replaces the old one.
+  const stale = present.filter((p) => markOn(b, p) !== null && added.some((d) => sameStart(d, p)));
+  const replaced = stale.length ? b.drawings.remove(symbol, stale.map((d) => d.id)) : null;
   if (added.length) {
     b.drawings.add(symbol, added);
     applied.push(`${added.length} drawing${added.length === 1 ? "" : "s"}`);
@@ -284,6 +300,7 @@ function applyTo(b: ChartBackend, change: ChartChange): AppliedChange {
       restyled?.undo();
       // By id, so anything the user drew or changed since stays as it is.
       if (added.length) b.drawings.remove(symbol, added.map((d) => d.id));
+      replaced?.restore();
       erased.restore();
     },
   };

@@ -11,6 +11,7 @@ import {
   fibDrawing,
   fibSwing,
   levelDrawings,
+  zoneDrawings,
   positionDrawing,
   positionPlanIssue,
   rewardToRisk,
@@ -20,10 +21,12 @@ import {
   trendlineAt,
   trendlineDrawings,
   trendlines,
+  type AnnotationCandle,
   type ChartDrawingSpec,
 } from '../domain/chart-annotations';
 import { AI_EXCHANGES, normalizeSymbol, resolveExchange } from '../domain/market-symbol';
 import { previousDay } from '../domain/previous-day';
+import { extremes, flatLine, marketStructure, sessionDays, sessionFacts, structureFacts, breakDrawing } from '../domain/market-structure';
 import { defineTool, ToolInputError, type AssistantTool } from './tool-definition';
 import type { MarketGateway } from './tools';
 
@@ -55,10 +58,10 @@ const controlChartArgs = z.strictObject({
   removeIndicators: z.array(z.enum(CHART_INDICATORS)).max(6).optional().describe('Indicators to remove'),
   onlyTheseIndicators: z.boolean().optional().describe('true: remove every indicator not in addIndicators'),
   mark: z
-    .array(z.enum(['support_resistance', 'trendlines', 'fibonacci', 'previous_day']))
-    .max(4)
+    .array(z.enum(['support_resistance', 'trendlines', 'fibonacci', 'previous_day', 'asian_session', 'bos', 'choch']))
+    .max(7)
     .optional()
-    .describe('Marks computed from the real candles: nearest support/resistance levels, the current rising-lows / falling-highs trendlines, and a Fibonacci retracement of the latest swing (its high and low are found for you). previous_day draws the previous trading day\'s high and low (PDH / PDL) from the daily candle: always use it for those, never levels'),
+    .describe('Marks computed from the real candles: nearest support/resistance levels, the current rising-lows / falling-highs trendlines, and a Fibonacci retracement of the latest swing (its high and low are found for you). previous_day draws the previous trading day\'s high and low (PDH / PDL) from the daily candle: always use it for those, never levels. Forex and gold only: asian_session (latest Asian high and low), bos and choch (the latest one)'),
   position: z
     .strictObject({
       side: z.enum(['long', 'short']),
@@ -115,9 +118,20 @@ const TOOL_LABEL: Record<string, string> = {
   fib: 'Fibonacci retracement', channel: 'Parallel channel', rect: 'Rectangle', text: 'Text', callout: 'Callout', measure: 'Measure',
 };
 
+/**
+ * When the day's high and low were made: the candle on the user's own timeframe when those candles
+ * cover the day, else the hour. Null when neither does.
+ */
+async function madeOn(date: string, own: AnnotationCandle[], timeframe: string, hours: () => Promise<AnnotationCandle[]>) {
+  const start = Date.parse(`${date}T00:00:00Z`), end = start + 86_400_000;
+  const within = (list: AnnotationCandle[]) => ((list[0]?.openTime ?? Infinity) <= start ? extremes(list.filter(c => c.openTime >= start && c.openTime < end)) : null);
+  return (timeframe === '1w' ? null : within(own)) ?? within(await hours());
+}
+
 export function createAppControlTools(market: MarketGateway): AssistantTool[] {
   let chartCommands = 0;
   let rangesSet = 0;
+  const hourly = async (pair: string, ex: string) => (await market.candles(pair, '1h', MARK_CANDLES, ex).catch(() => ({ candles: [] }))).candles;
 
   return [
     defineTool(
@@ -161,13 +175,16 @@ export function createAppControlTools(market: MarketGateway): AssistantTool[] {
           const closed = candles.filter(c => c.isClosed);
           if (closed.length < 10) throw new ToolInputError(`Not enough candle data for ${pair} on ${timeframe ?? '1h'}.`);
           const last = closed.at(-1)!;
+          /** The candle still forming, where a line "to now" ends. */
+          const live = candles.at(-1)!.openTime;
           result.lastClose = Number(last.close);
           result.lastCandleTime = new Date(last.openTime).toISOString();
 
           if (args.mark?.includes('support_resistance')) {
             const levels = supportResistance(candles);
-            drawings.push(...levelDrawings(levels, last.openTime));
-            result.levels = levels;
+            // The house method (domain/house-lessons): zones on forex and gold, lines elsewhere.
+            drawings.push(...(ex === 'FOREX' ? zoneDrawings(levels, live) : levelDrawings(levels, last.openTime)));
+            result.levels = levels.map(({ zone, ...l }) => (ex === 'FOREX' ? { ...l, zone: { low: zone.low, high: zone.high } } : l));
             for (const l of levels) summary.push(`${l.kind === 'support' ? 'Support' : 'Resistance'} ${l.price}${l.touches > 1 ? ` (${l.touches} touches)` : ''}`);
           }
           if (args.mark?.includes('trendlines')) {
@@ -188,11 +205,34 @@ export function createAppControlTools(market: MarketGateway): AssistantTool[] {
             const daily = await market.candles(pair, '1d', 5, ex).catch(() => null);
             const day = daily && previousDay(daily.candles, Date.now(), ex);
             if (!day) throw new ToolInputError(`The previous day's high and low for ${pair} are unavailable right now. Tell the user; do not work them out from other numbers.`);
-            for (const [text, price, color] of [['PDH', day.high, 'resistance'], ['PDL', day.low, 'support']] as const) {
-              drawings.push({ kind: 'hline', points: [{ time: last.openTime, price }], color, text, tag: 'level' });
+            const made = ex === 'FOREX' ? await madeOn(day.date, candles, timeframe ?? '1h', () => hourly(pair, ex)) : null;
+            for (const [text, letter, price, time, color] of [['PDH', 'H', day.high, made?.high.time, 'resistance'], ['PDL', 'L', day.low, made?.low.time, 'support']] as const) {
+              if (time !== undefined) drawings.push(...flatLine({ time, price }, live, `${letter} ${price}`, color, 'level'));
+              else drawings.push({ kind: 'hline', points: [{ time: last.openTime, price }], color, text, tag: 'level' });
               summary.push(`${text} ${price}`);
             }
             result.previousDay = day;
+          }
+          if (args.mark?.includes('asian_session')) {
+            if (ex !== 'FOREX') throw new ToolInputError('asian_session is for forex and gold only.');
+            const days = sessionDays(await hourly(pair, ex));
+            const day = days.at(-1);
+            if (!day) throw new ToolInputError(`The Asian session's high and low for ${pair} are unavailable right now. Tell the user; do not work them out from other numbers.`);
+            drawings.push(...flatLine(day.asian.high, live, `Asian H ${day.asian.high.price}`, 'resistance', 'level'), ...flatLine(day.asian.low, live, `Asian L ${day.asian.low.price}`, 'support', 'level'));
+            summary.push(`Asian high ${day.asian.high.price}`, `Asian low ${day.asian.low.price}`);
+            result.asianSession = sessionFacts([day])[0];
+          }
+          const wanted = (['bos', 'choch'] as const).filter(m => args.mark?.includes(m));
+          if (wanted.length) {
+            if (ex !== 'FOREX') throw new ToolInputError('bos and choch are for forex and gold only.');
+            const structure = marketStructure(candles);
+            result.structure = structureFacts(structure);
+            for (const m of wanted) {
+              const found = structure?.[m], name = m === 'bos' ? 'BOS' : 'CHoCH';
+              if (!found) { result[`${m}Note`] = `No clear ${name} in these candles: none was drawn.`; continue; }
+              drawings.push(...breakDrawing(name, found));
+              summary.push(`${name} ${found.level.price} (${found.direction})`);
+            }
           }
           for (const l of args.levels ?? []) {
             drawings.push({ kind: 'hline', points: [{ time: last.openTime, price: l.price }], color: l.kind === 'level' ? 'accent' : l.kind, tag: 'level' });

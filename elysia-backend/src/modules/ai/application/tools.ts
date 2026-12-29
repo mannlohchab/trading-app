@@ -7,6 +7,7 @@ import type { strategyDraftSchema } from '../../strategies';
 import { buildChart, CHART_OVERLAYS, CHART_WARMUP, type ChartCandleInput } from '../domain/chart';
 import { AI_EXCHANGES, normalizeSymbol, resolveExchange } from '../domain/market-symbol';
 import { previousDay } from '../domain/previous-day';
+import { marketStructure, sessionDays, sessionFacts, structureFacts } from '../domain/market-structure';
 import { createPriceCheck } from '../domain/price-check';
 import { createAppControlTools } from './app-control-tools';
 import { createTerminalTools } from './terminal-tools';
@@ -175,7 +176,7 @@ export function createTools(
     ),
     defineTool(
       'analyze_market',
-      'Technical snapshot of one pair computed from recent candles: trend, SMA/EMA, RSI, MACD, Bollinger Bands, ATR volatility, volume and recent support/resistance, plus previousDay: the real high and low of the previous trading day (PDH / PDL). support and resistance are not the previous day\'s levels. The user sees nothing of this unless showCard is true.',
+      'Technical snapshot of one pair computed from recent candles: trend, SMA/EMA, RSI, MACD, Bollinger Bands, ATR volatility, volume and recent support/resistance, plus previousDay: the real high and low of the previous trading day (PDH / PDL). support and resistance are not the previous day\'s levels. Forex and gold add sessions (Asian and London ranges, sweeps) and structure (BOS, CHoCH). The user sees nothing of this unless showCard is true.',
       z.strictObject({
         symbol,
         exchange: exchangeArg,
@@ -186,17 +187,22 @@ export function createTools(
       async ({ symbol, exchange, timeframe, candles, showCard }) => {
         const upper = normalizeSymbol(symbol);
         const ex = resolveExchange(upper, exchange);
-        const [{ summary, source }, daily, quote] = await Promise.all([
+        // What the house method needs on forex and gold (domain/house-lessons); the analysis stands without it.
+        const forex = ex === 'FOREX';
+        const own = forex ? market.candles(upper, timeframe, 200, ex).then(r => r.candles).catch(() => null) : null;
+        const [{ summary, source }, daily, quote, structureCandles, hourly] = await Promise.all([
           market.analyze(upper, timeframe, candles, ex),
           market.candles(upper, '1d', 5, ex).catch(() => null),
           // Only to check the candles against; the analysis stands without it.
           (async () => (await market.tickers([upper], ex))[0])().catch(() => undefined),
+          own,
+          !forex || timeframe === '1h' ? own : market.candles(upper, '1h', 200, ex).then(r => r.candles).catch(() => null),
         ]);
         if (!summary) throw new ToolInputError(`Not enough candle data for ${upper} on ${timeframe}.`);
         const data = { exchange: ex, symbol: upper, timeframe, source, ...summary };
         if (quote) prices.note(ex, upper, quote.lastPrice, 'the live quote');
         const priceWarning = prices.note(ex, upper, summary.lastClose, `the last closed ${timeframe} candle`, timeframe);
-        const result = { ...(priceWarning && { priceWarning }), ...data, previousDay: daily && previousDay(daily.candles, Date.now(), ex) };
+        const result = { ...(priceWarning && { priceWarning }), ...data, previousDay: daily && previousDay(daily.candles, Date.now(), ex), ...(forex && { sessions: hourly && sessionFacts(sessionDays(hourly)), structure: structureCandles && structureFacts(marketStructure(structureCandles)) }) };
         return { result, blocks: showCard ? [{ type: 'market_analysis' as const, data }] : [] };
       },
     ),
@@ -209,7 +215,7 @@ export function createTools(
         timeframe: z.enum(TIMEFRAMES).describe('Candle size'),
         candles: z.number().int().min(20).max(150).default(60).describe('How many recent candles to show'),
         chartType: z.enum(['candle', 'line']).default('candle'),
-        overlays: z.array(z.enum(CHART_OVERLAYS)).max(4).default(['SUPPORT_RESISTANCE']).describe('Lines to draw on the chart'),
+        overlays: z.array(z.enum(CHART_OVERLAYS)).max(4).optional().describe('Lines to draw. Default: support and resistance, on forex and gold none'),
       }),
       async ({ symbol, exchange, timeframe, candles, chartType, overlays }) => {
         if (chartCount >= MAX_CHARTS_PER_TURN) throw new ToolInputError(`At most ${MAX_CHARTS_PER_TURN} charts per answer; the user already sees them.`);
@@ -217,7 +223,7 @@ export function createTools(
         const ex = resolveExchange(upper, exchange);
         // Extra history so moving averages are defined from the first visible candle.
         const history = await market.candles(upper, timeframe, candles + CHART_WARMUP + 1, ex);
-        const chart = buildChart({ exchange: ex, symbol: upper, timeframe, chartType, candles: history.candles, visible: candles, overlays, source: history.source });
+        const chart = buildChart({ exchange: ex, symbol: upper, timeframe, chartType, candles: history.candles, visible: candles, overlays: overlays ?? (ex === 'FOREX' ? [] : ['SUPPORT_RESISTANCE']), source: history.source });
         if (!chart) throw new ToolInputError(`Not enough candle data for ${upper} on ${timeframe}.`);
         chartCount++;
         const priceWarning = prices.note(ex, upper, chart.lastClose, `the ${timeframe} chart`, timeframe);

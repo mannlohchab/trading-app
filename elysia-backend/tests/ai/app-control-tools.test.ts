@@ -96,7 +96,9 @@ describe('control_chart', () => {
     expect(block.type).toBe('chart_command');
     if (block.type !== 'chart_command') throw new Error('unreachable');
     expect(block.data).toMatchObject({ exchange: 'FOREX', symbol: 'EURUSD', timeframe: '4h', indicators: { add: [{ id: 'RSI', params: [14] }, { id: 'BOLL' }] } });
-    expect(block.data.drawings!.some(d => d.kind === 'hline' && d.color === 'support')).toBe(true);
+    // Forex levels are zones (house method); crypto keeps lines.
+    expect(block.data.drawings!.some(d => d.kind === 'rect' && d.color === 'support')).toBe(true);
+    expect(block.data.drawings!.some(d => d.kind === 'hline')).toBe(false);
     expect(block.data.summary[0]).toContain('RSI');
     expect(out.result).toMatchObject({ appliedToUserChart: true, symbol: 'EURUSD' });
     // The card sits right under the answer text.

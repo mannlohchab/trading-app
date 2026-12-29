@@ -13,9 +13,11 @@ const NOW = new Date('2026-12-15T12:00:00Z');
 describe('which tool groups a turn starts with', () => {
   test('a greeting or a price check needs none of the heavy groups', () => {
     expect(groups({ message: 'hi' })).toEqual([]);
-    expect(groups({ message: 'What is the price of EURUSD?' })).toEqual([]);
-    expect(groups({ message: 'Explain what a pip is' })).toEqual([]);
-    expect(groups({ message: 'Show me a chart of gold on the 4h with RSI' })).toEqual([]);
+    // A currency pair or gold brings the house method: instructions, no tools.
+    expect(groups({ message: 'What is the price of EURUSD?' })).toEqual(['forex']);
+    expect(groups({ message: 'What is the price of BTC?' })).toEqual([]);
+    expect(groups({ message: 'Explain what a pip is' })).toEqual(['forex']);
+    expect(groups({ message: 'Show me a chart of gold on the 4h with RSI' })).toEqual(['forex']);
   });
 
   test('the Chart page loads the terminal tools; the Backtest page the strategy tools', () => {
@@ -35,7 +37,7 @@ describe('which tool groups a turn starts with', () => {
   });
 
   test('a follow-up keeps the groups of the thread it continues', () => {
-    expect(groups({ message: 'ok do it', recent: ['Build me a trend strategy for EURUSD', 'Here is a draft strategy…'] })).toEqual(['strategy']);
+    expect(groups({ message: 'ok do it', recent: ['Build me a trend strategy for EURUSD', 'Here is a draft strategy…'] })).toEqual(['forex', 'strategy']);
     expect(groups({ message: 'and the second one?', hasRunCards: true })).toEqual(['strategy']);
     // Only the last few messages count: an old topic does not load its tools for ever.
     expect(groups({ message: 'thanks', recent: ['backtest my strategy', 'a', 'b', 'c', 'd'] })).toEqual([]);
@@ -48,7 +50,7 @@ describe('which tool groups a turn starts with', () => {
     for (const name of ['control_terminal', 'place_paper_order']) expect(groupOfTool(name)).toBe('terminal');
     for (const name of ['get_tickers', 'analyze_market', 'control_chart', 'track_range', 'show_chart', 'open_page', 'get_app_guide', 'remember', 'research_web', 'get_my_holdings', 'suggest_next_steps']) expect(groupOfTool(name)).toBeNull();
     for (const name of ['search_uploads', 'read_upload', 'view_pictures', 'search_journal']) expect(groupOfTool(name)).toBe('files');
-    expect(missingGroups(new Set<ToolGroup>(['terminal']))).toEqual(['strategy', 'research', 'live', 'files', 'record']);
+    expect(missingGroups(new Set<ToolGroup>(['terminal']))).toEqual(['strategy', 'research', 'live', 'files', 'record', 'forex']);
   });
 
   test('everyday chart talk does not load the strategy or file tools', () => {
@@ -83,7 +85,7 @@ describe('the prompt follows the loaded groups', () => {
   });
 
   test('with every group loaded the prompt is the full one, with no loading note', () => {
-    const all = buildSystemPrompt(persona, { groups: new Set<ToolGroup>(['terminal', 'strategy', 'research', 'live', 'files', 'record']) });
+    const all = buildSystemPrompt(persona, { groups: new Set<ToolGroup>(['terminal', 'strategy', 'research', 'live', 'files', 'record', 'forex']) });
     expect(all).toBe(buildSystemPrompt(persona));
     expect(all).not.toContain('Tools not loaded yet');
     expect(buildSystemPrompt(persona, { groups: new Set() }).length).toBeLessThan(all.length * 0.55);

@@ -29,7 +29,13 @@ export type ChartDrawingSpec = {
   tag?: MarkTag;
 };
 
-export type Level = { kind: 'support' | 'resistance'; price: number; touches: number };
+export type Level = {
+  kind: 'support' | 'resistance';
+  price: number;
+  touches: number;
+  /** The band the touches cover, and the first of them: where a zone is drawn (zoneDrawings). */
+  zone: { low: number; high: number; from: number };
+};
 export type Trendline = {
   direction: 'up' | 'down';
   from: { time: number; price: number };
@@ -43,6 +49,8 @@ export type Trendline = {
 const SWING = 3;
 /** Levels within this share of the average candle range merge into one. */
 const CLUSTER_RANGES = 0.6;
+/** Least height of a zone, as a share of the average range. */
+const MIN_ZONE_RANGES = 0.3;
 /** A level closer to the price than this share of the average range is noise, not a level. */
 const MIN_GAP_RANGES = 0.35;
 /** A close beyond a trendline by this share of the average range breaks it. */
@@ -84,18 +92,25 @@ export function supportResistance(candles: AnnotationCandle[], perSide = 2): Lev
   if (list.length < SWING * 2 + 3) return [];
   const last = list.at(-1)!.c;
   const tolerance = avgRange(list) * CLUSTER_RANGES;
-  const points = [...swings(list, 'h'), ...swings(list, 'l')].map(p => p.price).sort((a, b) => a - b);
+  const points = [...swings(list, 'h'), ...swings(list, 'l')].sort((a, b) => a.price - b.price);
 
-  const clusters: { sum: number; n: number }[] = [];
-  for (const p of points) {
+  const clusters: { sum: number; n: number; low: number; high: number; from: number }[] = [];
+  for (const { price: p, t } of points) {
     const cur = clusters.at(-1);
     if (cur && Math.abs(p - cur.sum / cur.n) <= tolerance) {
       cur.sum += p;
       cur.n++;
-    } else clusters.push({ sum: p, n: 1 });
+      cur.high = p;
+      cur.from = Math.min(cur.from, t);
+    } else clusters.push({ sum: p, n: 1, low: p, high: p, from: t });
   }
-  const levels = clusters.map(c => ({ price: c.sum / c.n, touches: c.n }));
   const avg = avgRange(list);
+  // A single touch has no height of its own: every zone gets at least a visible one.
+  const zone = (low: number, high: number, from: number) => {
+    const pad = Math.max(0, avg * MIN_ZONE_RANGES - (high - low)) / 2;
+    return { low: round(low - pad, last), high: round(high + pad, last), from };
+  };
+  const levels = clusters.map(c => ({ price: c.sum / c.n, touches: c.n, zone: zone(c.low, c.high, c.from) }));
   const pick = (side: 'support' | 'resistance') =>
     levels
       .filter(l => (side === 'support' ? l.price < last : l.price > last) && Math.abs(l.price - last) >= avg * MIN_GAP_RANGES)
@@ -104,12 +119,19 @@ export function supportResistance(candles: AnnotationCandle[], perSide = 2): Lev
       .sort((a, b) => b.score - a.score)
       .slice(0, perSide)
       .sort((a, b) => Math.abs(a.price - last) - Math.abs(b.price - last))
-      .map(l => ({ kind: side, price: round(l.price, last), touches: l.touches }));
+      .map(l => ({ kind: side, price: round(l.price, last), touches: l.touches, zone: l.zone }));
 
   const out = [...pick('support'), ...pick('resistance')];
   // Too few swings on a fast move: fall back to the window's extremes so something useful is shown.
-  if (!out.some(l => l.kind === 'support')) out.push({ kind: 'support', price: round(Math.min(...list.slice(-30).map(b => b.l)), last), touches: 1 });
-  if (!out.some(l => l.kind === 'resistance')) out.push({ kind: 'resistance', price: round(Math.max(...list.slice(-30).map(b => b.h)), last), touches: 1 });
+  const recent = list.slice(-30);
+  if (!out.some(l => l.kind === 'support')) {
+    const b = recent.reduce((a, c) => (c.l < a.l ? c : a));
+    out.push({ kind: 'support', price: round(b.l, last), touches: 1, zone: zone(b.l, b.l, b.t) });
+  }
+  if (!out.some(l => l.kind === 'resistance')) {
+    const b = recent.reduce((a, c) => (c.h > a.h ? c : a));
+    out.push({ kind: 'resistance', price: round(b.h, last), touches: 1, zone: zone(b.h, b.h, b.t) });
+  }
   return out;
 }
 
@@ -223,6 +245,16 @@ export function rangeDrawings(range: Pick<TrackingRange, 'low' | 'high'>, candle
 
 export function levelDrawings(levels: Level[], at: number): ChartDrawingSpec[] {
   return levels.map(l => ({ kind: 'hline', points: [{ time: at, price: l.price }], color: l.kind, tag: 'support_resistance' }));
+}
+
+/** Levels as zones: a rectangle over the touches, from the first of them to `until`. */
+export function zoneDrawings(levels: Level[], until: number): ChartDrawingSpec[] {
+  return levels.map(l => ({
+    kind: 'rect',
+    points: [{ time: l.zone.from, price: l.zone.high }, { time: until, price: l.zone.low }],
+    color: l.kind,
+    tag: 'support_resistance',
+  }));
 }
 
 export function trendlineDrawings(lines: Trendline[]): ChartDrawingSpec[] {
