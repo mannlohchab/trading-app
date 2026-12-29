@@ -15,11 +15,11 @@ const T = (x, y, text, o = {}) => ({ k: 'text', x, y, text, ...o });
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-/** The drawing's own text, centred above the line a-b and turned to its slope (never upside down). */
+/** The drawing's own text, centred above the line a-b and turned to its slope (never upside down). Like a rectangle's, it shows only while selected. */
 function lineText(a, b, st) {
   if (!st.text?.trim()) return [];
   const [l, r] = a[0] <= b[0] ? [a, b] : [b, a], rot = Math.atan2(r[1] - l[1], r[0] - l[0]), gap = (st.width || 1) / 2 + 3, [x, y] = mid(a, b);
-  return [T(x + gap * Math.sin(rot), y - gap * Math.cos(rot), st.text, { align: 'center', baseline: 'bottom', rot })];
+  return [T(x + gap * Math.sin(rot), y - gap * Math.cos(rot), st.text, { align: 'center', baseline: 'bottom', rot, selOnly: true })];
 }
 
 function fibLevels(d) { return (d.style.levels || FIB_LEVELS).filter(l => l.on !== false); }

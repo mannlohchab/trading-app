@@ -108,6 +108,7 @@ test('a trend line carries its own text along the line, above it, whichever way 
   const pts = [{ t: 0, p: 100 }, { t: 600, p: 200 }];             // (0,100) to (100,0): up at 45 degrees
   expect(texts(dm, add(dm, 'trend', pts, { width: 2 }))).toEqual([]);
   for (const p of [pts, [...pts].reverse()]) {
+    dm.sel = 'x';
     const [text] = dm.geom({ id: 'x', tool: 'trend', pts: p, style: { width: 2, text: 'Breakout' } }).filter((g) => g.k === 'text');
     expect(text).toMatchObject({ text: 'Breakout', align: 'center', baseline: 'bottom' });
     expect(text.rot).toBeCloseTo(-Math.PI / 4, 6);                // reads left to right, never upside down
@@ -118,6 +119,10 @@ test('a trend line carries its own text along the line, above it, whichever way 
 test('a turned text is clicked where it is drawn', () => {
   const dm = setup();
   const d = add(dm, 'trend', [{ t: 0, p: 100 }, { t: 600, p: 200 }], { width: 2, text: 'Breakout level' });
+  expect(texts(dm, d)).toEqual([]);             // hidden until the line is clicked, and nothing to click there
+  expect(dm._hitOne(d, 60, 24)).toBe(false);
+  dm.sel = d.id;
+  expect(texts(dm, d)).toEqual(['Breakout level']);
   expect(dm._hitOne(d, 60, 24)).toBe(true);     // on the slanted words, about 11px off the line
   expect(dm._hitOne(d, 10, 35)).toBe(false);    // where the words would be if they were level
   d.style.text = '';
