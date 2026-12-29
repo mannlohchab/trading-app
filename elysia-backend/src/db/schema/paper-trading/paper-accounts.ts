@@ -17,6 +17,16 @@ export const paperAccounts = pgTable(
     /** Running totals, reconciled against the ledger. */
     realizedPnl: amount().notNull().default(sql`0`),
     totalFees: amount().notNull().default(sql`0`),
+    /** Overnight costs paid minus credits received, in the account currency. */
+    totalSwap: amount().notNull().default(sql`0`),
+    /** Leverage of new forex and gold positions (10 = 1:10). Open positions keep the margin they were opened with. */
+    forexLeverage: integer().notNull().default(10),
+    /** Leverage of new crypto positions; 1 = fully paid, as on a spot account. */
+    cryptoLeverage: integer().notNull().default(1),
+    /** Forex pricing: STANDARD pays in the spread, RAW gets a tighter spread and pays a commission per lot. */
+    accountType: varchar({ length: 10, enum: ['STANDARD', 'RAW'] }).notNull().default('STANDARD'),
+    /** When the margin level last fell to the margin-call level; cleared once it recovers. */
+    marginCallAt: timestamptz(),
     /** Sequence number of the latest ledger entry (entries are numbered 1, 2, 3, … per account). */
     ledgerSequence: integer().notNull().default(0),
     currency: varchar({ length: 10 }).notNull().default('USDT'),
@@ -28,6 +38,8 @@ export const paperAccounts = pgTable(
   t => [
     check('paper_accounts_initial_balance_chk', sql`${t.initialBalance} >= 0`),
     check('paper_accounts_status_chk', sql`${t.status} IN ('ACTIVE', 'PAUSED', 'CLOSED', 'ARCHIVED')`),
+    check('paper_accounts_leverage_chk', sql`${t.forexLeverage} BETWEEN 1 AND 100 AND ${t.cryptoLeverage} BETWEEN 1 AND 100`),
+    check('paper_accounts_type_chk', sql`${t.accountType} IN ('STANDARD', 'RAW')`),
     check('paper_accounts_reserved_chk', sql`${t.reservedBalance} >= 0 AND ${t.totalFees} >= 0`),
     index('paper_accounts_user_created_idx').on(t.userId, t.createdAt.desc().nullsFirst()),
   ],

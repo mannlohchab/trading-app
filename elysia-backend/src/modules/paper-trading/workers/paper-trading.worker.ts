@@ -10,7 +10,9 @@
 //    promise chain so a slow symbol never blocks others.
 //  - Strategies: a closed-candle event enqueues an evaluation job (deduplicated per instance). A
 //    periodic sweep enqueues instances that fell behind (missed events, restarts, reconnects).
-//  - Shorts are force-closed when their loss reaches their collateral.
+//  - Leveraged accounts: when a tick takes the margin level to the margin call the account is marked;
+//    at the stop-out the position losing the most is closed, until the level is back above it.
+//  - Shorts without leverage are force-closed when their loss reaches their collateral.
 import { and, count, eq, inArray, lt } from 'drizzle-orm';
 import { paperAccounts, paperOrders, paperStrategyInstances, tradingSymbols } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
@@ -23,15 +25,19 @@ import type { PaperExecutionEngine } from '../execution/paper-execution.engine';
 import type { QuoteBook } from '../execution/quote-book';
 import type { OrderRepository } from '../orders/order.repository';
 import type { OrderService } from '../orders/order.service';
-import { ENGINE, EXECUTION } from '../paper-trading.constants';
+import { CONVERSION_PAIRS, type CurrencyConverter } from '../accounts/currency';
+import { accountPnl, marginState, markPrice, type MarginPosition, type MarginService } from '../accounts/margin';
+import { ENGINE, EXECUTION, MARGIN } from '../paper-trading.constants';
 import type { PaperTradingRepository } from '../paper-trading.repository';
 import { lossRatio } from '../portfolio/pnl.service';
+import { PAPER_EXCHANGES } from '../instruments/contract-specs';
 import type { PositionRepository } from '../positions/position.repository';
 import type { PositionService } from '../positions/position.service';
 import type { StrategyEvaluator } from '../strategies/strategy-evaluator';
 import type { SignalProcessor } from '../strategies/signal-processor';
 import type { StrategyRunnerService } from '../strategies/strategy-runner.service';
 
+type EnginePosition = MarginPosition & { id: string; userId: string; accountId: string; key: string; quoteAsset: string; costBasis: string };
 type HubClient = { id: number; topics: Set<string> };
 
 export class PaperTradingEngine {
@@ -39,17 +45,20 @@ export class PaperTradingEngine {
   private timers: ReturnType<typeof setInterval>[] = [];
   private clients: HubClient[] = [];
   private ordersBySymbol = new Map<string, string[]>();
-  private positionsBySymbol = new Map<string, { id: string; userId: string; side: 'LONG' | 'SHORT'; quantity: string; averageEntryPrice: string; collateral: string }[]>();
+  private positionsBySymbol = new Map<string, EnginePosition[]>();
+  /** Accounts holding leveraged positions, with their cash (as of the last refresh) and every open position. */
+  private marginAccounts = new Map<string, { userId: string; cash: string; called: boolean; positions: EnginePosition[] }>();
+  private marginChecks = new Map<string, Promise<void>>();
   private instancesByCandleTopic = new Map<string, string[]>();
   private symbolWork = new Map<string, { running: boolean; dirty: boolean; done: Promise<void> }>();
   private feedStatus = new Map<string, string>();
   private lastTick = new Map<string, number>();
-  readonly counters = { tickers: 0, outOfOrderTickers: 0, closedCandles: 0, sweeps: 0, liquidations: 0, expiredMarketOrders: 0, engineErrors: 0 };
+  readonly counters = { tickers: 0, outOfOrderTickers: 0, closedCandles: 0, sweeps: 0, liquidations: 0, marginCalls: 0, expiredMarketOrders: 0, engineErrors: 0 };
 
   constructor(private readonly deps: {
     db: AppDatabase; hub: LiveMarketHub; quotes: QuoteBook; execution: PaperExecutionEngine; orders: OrderRepository; orderService: OrderService;
     positions: PositionRepository; positionService: PositionService; strategies: StrategyRunnerService; evaluator: StrategyEvaluator; signals: SignalProcessor;
-    repo: PaperTradingRepository; clock: { now(): Date }; log: Logger;
+    repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; clock: { now(): Date }; log: Logger;
   }) {}
 
   async start() {
@@ -88,12 +97,25 @@ export class PaperTradingEngine {
     const bySymbol = new Map<string, string[]>();
     for (const o of orders) bySymbol.set(`${o.exchange}:${o.symbol}`, [...(bySymbol.get(`${o.exchange}:${o.symbol}`) ?? []), o.id]);
     this.ordersBySymbol = bySymbol;
-    const pos = new Map<string, NonNullable<ReturnType<PaperTradingEngine['positionsBySymbol']['get']>>>();
-    for (const { p, symbol, exchange, userId } of positions) {
+    const pos = new Map<string, EnginePosition[]>();
+    const accounts: PaperTradingEngine['marginAccounts'] = new Map();
+    for (const { p, symbol, exchange, quoteAsset, userId, cash, marginCallAt } of positions) {
       const key = `${exchange}:${symbol}`;
-      pos.set(key, [...(pos.get(key) ?? []), { id: p.id, userId, side: p.side, quantity: p.quantity, averageEntryPrice: p.averageEntryPrice, collateral: p.collateral }]);
+      const position: EnginePosition = {
+        id: p.id, userId, accountId: p.paperAccountId, key, quoteAsset, side: p.side, quantity: dec.from(p.quantity), averageEntryPrice: dec.from(p.averageEntryPrice),
+        costBasis: dec.from(p.costBasis), collateral: dec.from(p.collateral), leverage: p.leverage,
+      };
+      pos.set(key, [...(pos.get(key) ?? []), position]);
+      const account = accounts.get(p.paperAccountId) ?? { userId, cash: dec.from(cash), called: marginCallAt !== null, positions: [] };
+      account.positions.push(position);
+      accounts.set(p.paperAccountId, account);
     }
+    for (const [id, a] of accounts) if (!a.positions.some(p => p.leverage > 1)) accounts.delete(id);
     this.positionsBySymbol = pos;
+    this.marginAccounts = accounts;
+    // Profit in other currencies follows their dollar pair, so that pair is streamed too.
+    const conversions = [...new Set(positions.map(p => p.quoteAsset))].filter(asset => asset in CONVERSION_PAIRS);
+    await Promise.all(conversions.map(asset => this.deps.rates.rate(asset)));
     const candles = new Map<string, string[]>();
     for (const i of instances) {
       const topic = `candles:BINANCE:${i.symbol}:${i.timeframe}`;
@@ -103,6 +125,7 @@ export class PaperTradingEngine {
 
     const wanted = new Set<string>([
       ...[...bySymbol.keys(), ...pos.keys()].map(k => `ticker:${k}`),
+      ...conversions.map(asset => `ticker:${PAPER_EXCHANGES[1]}:${CONVERSION_PAIRS[asset]!.symbol}`),
       ...candles.keys(),
     ]);
     await this.align(wanted);
@@ -169,7 +192,7 @@ export class PaperTradingEngine {
     while ([...this.symbolWork.values()].some(w => w.running)) await Promise.allSettled([...this.symbolWork.values()].map(w => w.done));
   }
 
-  /** Tries every open order on the symbol against the latest quote; checks shorts for liquidation. */
+  /** Tries every open order on the symbol against the latest quote; checks margin and shorts for liquidation. */
   async processSymbol(key: string) {
     const [exchange, symbol] = key.split(':') as [string, string];
     const quote = this.deps.quotes.latest(exchange, symbol);
@@ -180,9 +203,8 @@ export class PaperTradingEngine {
       if (r && r.outcome !== 'waiting' && r.outcome !== 'stale') changed = true;
     }
     for (const p of this.positionsBySymbol.get(key) ?? []) {
-      if (p.side !== 'SHORT') continue;
-      const state = { side: p.side, quantity: dec.from(p.quantity), averageEntryPrice: dec.from(p.averageEntryPrice), collateral: dec.from(p.collateral) };
-      if (dec.cmp(lossRatio(state, quote.last), EXECUTION.liquidationLossRatio) >= 0) {
+      if (p.side !== 'SHORT' || p.leverage > 1) continue;
+      if (dec.cmp(lossRatio(p, markPrice(p.side, quote)), EXECUTION.liquidationLossRatio) >= 0) {
         this.counters.liquidations++;
         this.deps.log('warn', 'Liquidating short position at its collateral limit', { positionId: p.id, mark: quote.last });
         await this.deps.positionService.close(p.userId, p.id, 'LIQUIDATION').catch(e => this.error('liquidation', e));
@@ -190,6 +212,62 @@ export class PaperTradingEngine {
       }
     }
     if (changed) await this.refresh();
+    const accounts = new Set((this.positionsBySymbol.get(key) ?? []).filter(p => p.leverage > 1).map(p => p.accountId));
+    let closed = false;
+    for (const id of accounts) if (this.marginAtRisk(id) && (await this.checkMargin(id))) closed = true;
+    if (closed) await this.refresh();
+  }
+
+  // ---- Margin ----------------------------------------------------------------------------------
+
+  /** Quick look with streamed prices and the last refresh: is the account near a margin call, or was it called? */
+  private marginAtRisk(accountId: string) {
+    const a = this.marginAccounts.get(accountId);
+    if (!a) return false;
+    const state = marginState(a.cash, '0', a.positions.map(p => {
+      const [exchange, symbol] = p.key.split(':') as [string, string];
+      const quote = this.deps.quotes.latest(exchange, symbol), rate = this.deps.rates.lastRate(p.quoteAsset);
+      return { ...p, mark: quote && rate ? { price: markPrice(p.side, quote), rate } : null };
+    }));
+    return a.called || (state.marginLevel !== null && dec.cmp(state.marginLevel, MARGIN.callLevel) <= 0);
+  }
+
+  /** One check per account at a time: two symbols ticking together must not both start closing it. */
+  private async checkMargin(accountId: string): Promise<boolean> {
+    const running = this.marginChecks.get(accountId);
+    if (running) { await running; return false; }
+    let closed = false;
+    const check = this.enforceMargin(accountId).then(r => { closed = r; }).catch(e => this.error('margin', e)).finally(() => this.marginChecks.delete(accountId));
+    this.marginChecks.set(accountId, check);
+    await check;
+    return closed;
+  }
+
+  /** Marks or clears the margin call and closes positions at the stop-out. Returns whether it closed any. */
+  private async enforceMargin(accountId: string): Promise<boolean> {
+    const { db, margin, clock, log } = this.deps;
+    const tried = new Set<string>();
+    let closed = false;
+    for (;;) {
+      const marks = await margin.marks(accountId);
+      const [account] = await db.select().from(paperAccounts).where(eq(paperAccounts.id, accountId));
+      if (!account) return closed;
+      const state = await margin.state(db, account, marks);
+      const level = state.marginLevel;
+      const called = level !== null && dec.cmp(level, MARGIN.callLevel) <= 0;
+      if (called !== (account.marginCallAt !== null)) {
+        await db.update(paperAccounts).set({ marginCallAt: called ? clock.now() : null }).where(eq(paperAccounts.id, accountId));
+        if (called) { this.counters.marginCalls++; log('warn', 'Paper account margin call', { accountId, marginLevel: level }); }
+      }
+      if (level === null || dec.cmp(level, MARGIN.stopOutLevel) > 0) return closed;
+      // A position without a price cannot be closed now, and one that failed is not tried twice in a pass.
+      const [worst] = state.positions.filter(p => p.leverage > 1 && p.mark && !tried.has(p.id)).sort((a, b) => dec.cmp(accountPnl(a, a.mark!), accountPnl(b, b.mark!)));
+      if (!worst) return closed;
+      tried.add(worst.id);
+      log('warn', 'Margin stop-out: closing the position losing the most', { accountId, positionId: worst.id, marginLevel: level });
+      const result = await this.deps.positionService.close(account.userId, worst.id, 'LIQUIDATION').catch(e => { this.error('stop-out', e); return null; });
+      if (result?.order.status === 'FILLED') { this.counters.liquidations++; closed = true; }
+    }
   }
 
   private onClosedCandle(topic: string) {

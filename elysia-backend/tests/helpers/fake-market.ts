@@ -1,6 +1,7 @@
 import { ProviderUnavailableError } from '../../src/modules/market/application/errors';
 import type { FeedEvent, FeedStatus, LiveFeed, MarketDataProvider } from '../../src/modules/market/application/ports';
 import type { Timeframe } from '../../src/modules/market/domain/market-options';
+import { EODHD_LISTINGS, listingToInstrument } from '../../src/modules/market/infrastructure/eodhd/eodhd-catalog';
 import type { Candle, Instrument, Ticker, Topic } from '../../src/modules/market/domain/types';
 
 export const instrument = (symbol: string, baseAsset: string, quoteAsset: string, extra: Partial<Instrument> = {}): Instrument => ({
@@ -19,7 +20,7 @@ export const candle = (openTime: number, close: string, isClosed = true, minutes
 });
 
 export class FakeProvider implements MarketDataProvider {
-  readonly exchange = 'BINANCE';
+  readonly exchange: string = 'BINANCE';
   instruments: Instrument[] = [
     instrument('BTCUSDT', 'BTC', 'USDT'),
     instrument('ETHUSDT', 'ETH', 'USDT'),
@@ -45,8 +46,15 @@ export class FakeProvider implements MarketDataProvider {
   private guard() { if (this.down) throw new ProviderUnavailableError('fake exchange down'); }
 }
 
+/** The FOREX exchange as EODHD lists it, with no prices of its own: tests tick them. */
+export class FakeForexProvider extends FakeProvider {
+  override readonly exchange = 'FOREX';
+  override instruments = EODHD_LISTINGS.map(listingToInstrument);
+  override tickers: Ticker[] = [];
+}
+
 export class FakeFeed implements LiveFeed {
-  readonly exchange = 'BINANCE';
+  constructor(readonly exchange: string = 'BINANCE') {}
   status: FeedStatus = 'idle';
   topics: Topic[] = [];
   private events: ((e: FeedEvent) => void)[] = [];

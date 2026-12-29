@@ -3,6 +3,7 @@ import { and, desc, eq, ne } from 'drizzle-orm';
 import { exchanges, strategies, strategyVersions, tradingSymbols } from '../../db/schema';
 import type { AppDatabase } from '../../db/types';
 import { dec } from '../backtesting';
+import { contractSpec } from './instruments/contract-specs';
 import type { SymbolRules } from './paper-trading.types';
 
 export type Db = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
@@ -39,10 +40,11 @@ export class PaperTradingRepository {
 
 function toRules(s: typeof tradingSymbols.$inferSelect, exchange: string): SymbolRules | null {
   if (!s.priceTickSize || !s.quantityStepSize) return null;
+  const step = contractSpec(exchange, s.symbol).quantityStep;
   const meta = s.metadata as { minQuantity?: unknown; minNotional?: unknown };
   return {
     id: s.id, exchange, symbol: s.symbol, baseAsset: s.baseAsset, quoteAsset: s.quoteAsset,
-    tickSize: dec.from(s.priceTickSize), lotSize: dec.from(s.quantityStepSize),
-    minQuantity: optional(meta.minQuantity), minNotional: optional(meta.minNotional),
+    tickSize: dec.from(s.priceTickSize), lotSize: step ?? dec.from(s.quantityStepSize),
+    minQuantity: step ?? optional(meta.minQuantity), minNotional: optional(meta.minNotional),
   };
 }

@@ -14,45 +14,45 @@ const settings = { commissionPercent: '0.1', slippageBps: 5, maxQuoteAgeMs: 15_0
 describe('position accounting (one-way)', () => {
   test('open, increase at a new average, partially close, close', () => {
     const open = applyFill(null, 'BUY', '1', '100');
-    expect(open).toMatchObject({ after: { side: 'LONG', quantity: '1', averageEntryPrice: '100', collateral: '100' }, openedQuantity: '1', marginAdded: '100', realizedPnl: '0' });
+    expect(open).toMatchObject({ after: { side: 'LONG', quantity: '1', averageEntryPrice: '100', costBasis: '100' }, openedQuantity: '1', costAdded: '100', realizedPnl: '0' });
     const add = applyFill(open.after, 'BUY', '3', '120');
-    expect(add.after).toEqual({ side: 'LONG', quantity: '4', averageEntryPrice: '115', collateral: '460' });
+    expect(add.after).toEqual({ side: 'LONG', quantity: '4', averageEntryPrice: '115', costBasis: '460' });
     const part = applyFill(add.after, 'SELL', '1', '130');
-    expect(part).toMatchObject({ after: { quantity: '3', averageEntryPrice: '115', collateral: '345' }, closedQuantity: '1', realizedPnl: '15', marginReleased: '115', openedQuantity: '0' });
+    expect(part).toMatchObject({ after: { quantity: '3', averageEntryPrice: '115', costBasis: '345' }, closedQuantity: '1', realizedPnl: '15', costReleased: '115', openedQuantity: '0' });
     const close = applyFill(part.after, 'SELL', '3', '110');
-    expect(close).toMatchObject({ after: null, closedQuantity: '3', realizedPnl: '-15', marginReleased: '345' });
+    expect(close).toMatchObject({ after: null, closedQuantity: '3', realizedPnl: '-15', costReleased: '345' });
   });
 
   test('a non-terminating average never leaves collateral dust after a full close', () => {
     const a = applyFill(applyFill(null, 'BUY', '1', '100').after, 'BUY', '2', '101').after!;
     expect(a.averageEntryPrice).toBe('100.666666666667'); // rounded…
-    expect(a.collateral).toBe('302'); // …but the cost basis is exact
+    expect(a.costBasis).toBe('302'); // …but the cost basis is exact
     const third = applyFill(a, 'SELL', '1', '110');
     const rest = applyFill(third.after, 'SELL', '2', '110');
-    expect(dec.add(third.marginReleased, rest.marginReleased)).toBe('302'); // everything locked is released
+    expect(dec.add(third.costReleased, rest.costReleased)).toBe('302'); // everything locked is released
     expect(dec.add(third.realizedPnl, rest.realizedPnl)).toBe('28'); // 330 − 302, exactly
   });
 
   test('shorts profit when price falls', () => {
     const short = applyFill(null, 'SELL', '2', '50');
-    expect(short.after).toEqual({ side: 'SHORT', quantity: '2', averageEntryPrice: '50', collateral: '100' });
+    expect(short.after).toEqual({ side: 'SHORT', quantity: '2', averageEntryPrice: '50', costBasis: '100' });
     expect(applyFill(short.after, 'BUY', '2', '40')).toMatchObject({ after: null, realizedPnl: '20' });
     expect(applyFill(short.after, 'BUY', '1', '55').realizedPnl).toBe('-5');
   });
 
   test('crossing zero reverses at the fill price', () => {
-    const r = applyFill({ side: 'LONG', quantity: '2', averageEntryPrice: '100', collateral: '200' }, 'SELL', '5', '90');
-    expect(r).toMatchObject({ reversed: true, closedQuantity: '2', openedQuantity: '3', realizedPnl: '-20', marginReleased: '200', marginAdded: '270', after: { side: 'SHORT', quantity: '3', averageEntryPrice: '90', collateral: '270' } });
+    const r = applyFill({ side: 'LONG', quantity: '2', averageEntryPrice: '100', costBasis: '200' }, 'SELL', '5', '90');
+    expect(r).toMatchObject({ reversed: true, closedQuantity: '2', openedQuantity: '3', realizedPnl: '-20', costReleased: '200', costAdded: '270', after: { side: 'SHORT', quantity: '3', averageEntryPrice: '90', costBasis: '270' } });
   });
 
   test('exact decimals over many fills', () => {
     let p = applyFill(null, 'BUY', '0.1', '0.1').after;
     for (let i = 0; i < 9; i++) p = applyFill(p, 'BUY', '0.1', '0.1').after;
-    expect(p).toEqual({ side: 'LONG', quantity: '1', averageEntryPrice: '0.1', collateral: '0.1' });
+    expect(p).toEqual({ side: 'LONG', quantity: '1', averageEntryPrice: '0.1', costBasis: '0.1' });
   });
 
   test('opening vs reducing quantity', () => {
-    const long = { side: 'LONG' as const, quantity: '2', averageEntryPrice: '100', collateral: '200' };
+    const long = { side: 'LONG' as const, quantity: '2', averageEntryPrice: '100', costBasis: '200' };
     expect(openingQuantity(long, 'SELL', '5', false)).toBe('3');
     expect(openingQuantity(long, 'SELL', '1', false)).toBe('0');
     expect(openingQuantity(long, 'BUY', '1', false)).toBe('1');
@@ -111,14 +111,15 @@ describe('order rules', () => {
   test('reservation: collateral for the opening part plus the commission, with headroom for unknown fill prices', () => {
     expect(reservationPrice({ side: 'BUY', type: 'LIMIT', quantity: '1', price: '100' }, null)).toBe('100');
     expect(reservationPrice({ side: 'BUY', type: 'MARKET', quantity: '1' }, '100')).toBe('102');
-    expect(reservationFor('1', '1', '102', '0.1')).toBe('102.102');
-    expect(reservationFor('0', '1', '102', '0.1')).toBe('0.102'); // closing order: only the fee
+    expect(reservationFor('1', '102', '1', 1, '0.102')).toBe('102.102');
+    expect(reservationFor('0', '102', '1', 1, '0.102')).toBe('0.102'); // closing order: only the fee
+    expect(reservationFor('100000', '156', '0.0064', 10, '0')).toBe('9984'); // 1 lot of USDJPY at 1:10
   });
 });
 
 describe('P/L', () => {
   test('unrealized, exposure, loss ratio and return', () => {
-    const long = { side: 'LONG' as const, quantity: '2', averageEntryPrice: '100', collateral: '200' };
+    const long = { side: 'LONG' as const, quantity: '2', averageEntryPrice: '100', costBasis: '200' };
     expect(unrealizedPnl(long, '110')).toBe('20');
     expect(unrealizedPnl({ ...long, side: 'SHORT' }, '110')).toBe('-20');
     expect(exposure(long, '110')).toBe('220');

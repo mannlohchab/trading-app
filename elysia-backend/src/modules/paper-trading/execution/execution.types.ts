@@ -13,7 +13,13 @@ export type OrderForFill = {
   marketableOnArrival: boolean;
 };
 
-export type ExecutionSettings = { commissionPercent: Decimal; slippageBps: number };
+export type ExecutionSettings = {
+  /** Commission as a percentage of the fill's value. */
+  commissionPercent: Decimal;
+  slippageBps: number;
+  /** Commission per lot, in the account's currency (forex and gold on RAW accounts). */
+  commissionPerLot?: Decimal;
+};
 
 export type FillDecision =
   | { kind: 'wait'; reason: 'NOT_TRIGGERED' | 'NOT_REACHED' }

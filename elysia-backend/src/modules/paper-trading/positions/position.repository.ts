@@ -13,13 +13,13 @@ export class PositionRepository {
   constructor(private readonly db: AppDatabase) {}
 
   private base() {
-    return this.db.select({ p: paperPositions, symbol: tradingSymbols.symbol, userId: paperAccounts.userId }).from(paperPositions)
+    return this.db.select({ p: paperPositions, symbol: tradingSymbols.symbol, exchange: exchanges.code, quoteAsset: tradingSymbols.quoteAsset, userId: paperAccounts.userId }).from(paperPositions)
       .innerJoin(paperAccounts, eq(paperAccounts.id, paperPositions.paperAccountId))
-      .innerJoin(tradingSymbols, eq(tradingSymbols.id, paperPositions.symbolId));
+      .innerJoin(tradingSymbols, eq(tradingSymbols.id, paperPositions.symbolId)).innerJoin(exchanges, eq(exchanges.id, tradingSymbols.exchangeId));
   }
   async getForUser(userId: string, id: string) {
     const [r] = await this.base().where(and(eq(paperPositions.id, id), eq(paperAccounts.userId, userId)));
-    return r ? { ...r.p, symbol: r.symbol } : null;
+    return r ? { ...r.p, symbol: r.symbol, exchange: r.exchange, quoteAsset: r.quoteAsset } : null;
   }
   async list(userId: string, f: { accountId?: string; status?: 'OPEN' | 'CLOSED'; limit: number; offset: number }) {
     const where = and(eq(paperAccounts.userId, userId), f.accountId ? eq(paperPositions.paperAccountId, f.accountId) : undefined, f.status ? eq(paperPositions.status, f.status) : undefined);
@@ -27,21 +27,23 @@ export class PositionRepository {
       this.base().where(where).orderBy(desc(paperPositions.openedAt), desc(paperPositions.id)).limit(f.limit).offset(f.offset),
       this.db.select({ n: count() }).from(paperPositions).innerJoin(paperAccounts, eq(paperAccounts.id, paperPositions.paperAccountId)).where(where),
     ]);
-    return { total: total?.n ?? 0, rows: rows.map(r => ({ ...r.p, symbol: r.symbol })) };
+    return { total: total?.n ?? 0, rows: rows.map(r => ({ ...r.p, symbol: r.symbol, exchange: r.exchange, quoteAsset: r.quoteAsset })) };
   }
   async openForAccount(accountId: string) {
     const rows = await this.base().where(and(eq(paperPositions.paperAccountId, accountId), eq(paperPositions.status, 'OPEN')));
-    return rows.map(r => ({ ...r.p, symbol: r.symbol }));
+    return rows.map(r => ({ ...r.p, symbol: r.symbol, exchange: r.exchange, quoteAsset: r.quoteAsset }));
   }
   async closedForAccount(accountId: string) {
     const rows = await this.base().where(and(eq(paperPositions.paperAccountId, accountId), eq(paperPositions.status, 'CLOSED')));
-    return rows.map(r => ({ ...r.p, symbol: r.symbol }));
+    return rows.map(r => ({ ...r.p, symbol: r.symbol, exchange: r.exchange, quoteAsset: r.quoteAsset }));
   }
   /** Every reduction of the account's positions, in ledger order, with the order that made it. */
   releasesForAccount(accountId: string) {
     return this.db.select({
       positionId: sql<string | null>`${paperTransactions.metadata}->>'positionId'`,
       quantity: sql<string | null>`${paperTransactions.metadata}->>'quantity'`,
+      cost: sql<string | null>`${paperTransactions.metadata}->>'cost'`,
+      proceeds: sql<string | null>`${paperTransactions.metadata}->>'proceeds'`,
       reservedDelta: paperTransactions.reservedDelta, source: paperOrders.source, orderType: paperOrders.orderType,
     }).from(paperTransactions).leftJoin(paperOrders, eq(paperOrders.id, paperTransactions.orderId))
       .where(and(eq(paperTransactions.paperAccountId, accountId), eq(paperTransactions.transactionType, 'POSITION_MARGIN_RELEASE')))
@@ -49,7 +51,7 @@ export class PositionRepository {
   }
   /** All open positions with symbols, for the engine (marks and short liquidation). */
   openForEngine() {
-    return this.db.select({ p: paperPositions, symbol: tradingSymbols.symbol, exchange: exchanges.code, userId: paperAccounts.userId }).from(paperPositions)
+    return this.db.select({ p: paperPositions, symbol: tradingSymbols.symbol, exchange: exchanges.code, quoteAsset: tradingSymbols.quoteAsset, userId: paperAccounts.userId, cash: paperAccounts.currentBalance, marginCallAt: paperAccounts.marginCallAt }).from(paperPositions)
       .innerJoin(paperAccounts, eq(paperAccounts.id, paperPositions.paperAccountId))
       .innerJoin(tradingSymbols, eq(tradingSymbols.id, paperPositions.symbolId)).innerJoin(exchanges, eq(exchanges.id, tradingSymbols.exchangeId))
       .where(eq(paperPositions.status, 'OPEN'));

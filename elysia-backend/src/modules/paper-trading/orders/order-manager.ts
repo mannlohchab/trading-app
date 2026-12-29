@@ -1,8 +1,8 @@
 // Order checks against symbol rules and the reservation an order needs (pure).
 import { dec, type Decimal } from '../../backtesting';
+import { marginFor } from '../accounts/margin';
 import { EXECUTION } from '../paper-trading.constants';
 import type { OrderSide, OrderType, SymbolRules } from '../paper-trading.types';
-import { commissionFor } from '../execution/order-fill.engine';
 
 export type OrderDraft = { side: OrderSide; type: OrderType; quantity: Decimal; price?: Decimal; stopPrice?: Decimal };
 
@@ -30,9 +30,9 @@ export function reservationPrice(order: OrderDraft, marketPrice: Decimal | null)
 }
 
 /**
- * Amount to reserve when the order is placed: collateral for the quantity that would open or add
- * to a position, plus the commission on the whole order.
+ * Amount to reserve when the order is placed, in the account's currency: margin for the quantity that
+ * would open or add to a position, plus the commission on the whole order.
  */
-export function reservationFor(openingQuantity: Decimal, quantity: Decimal, price: Decimal, commissionPercent: Decimal): Decimal {
-  return dec.add(dec.mul(openingQuantity, price), commissionFor(quantity, price, commissionPercent));
+export function reservationFor(openingQuantity: Decimal, price: Decimal, rate: Decimal, leverage: number, fee: Decimal): Decimal {
+  return dec.add(marginFor(dec.mul(openingQuantity, price), rate, leverage), fee);
 }

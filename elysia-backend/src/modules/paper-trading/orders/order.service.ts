@@ -1,14 +1,18 @@
-import { eq } from 'drizzle-orm';
-import { paperOrders, paperStrategyInstances } from '../../../db/schema';
+import { and, eq } from 'drizzle-orm';
+import { paperAccounts, paperOrders, paperStrategyInstances } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type { Logger } from '../../../logger';
 import { dec, type Decimal } from '../../backtesting';
 import { normalizeSymbol } from '../../market/domain/rules';
+import { convertible, type CurrencyConverter } from '../accounts/currency';
 import { LedgerWriter, lockAccount } from '../accounts/ledger';
+import { leverageFor, type MarginService } from '../accounts/margin';
 import { decideFill, isStale } from '../execution/order-fill.engine';
 import type { ExecutionSettings } from '../execution/execution.types';
+import { executionFor, feeFor } from '../execution/trading-costs';
+import { maxQuoteAgeMs } from '../instruments/contract-specs';
 import { endOrder, lockOpenPosition, positionState, type OrderMetadata, type OrderRow, type PaperExecutionEngine } from '../execution/paper-execution.engine';
-import { EXECUTION, ORDER_LIMITS, PAPER_CURRENCY, PAPER_EXCHANGE } from '../paper-trading.constants';
+import { ORDER_LIMITS, PAPER_CURRENCY, PAPER_EXCHANGE } from '../paper-trading.constants';
 import { PaperError } from '../paper-trading.errors';
 import type { PaperTradingRepository } from '../paper-trading.repository';
 import type { MarketPrices, OrderSource, OrderType, Quote } from '../paper-trading.types';
@@ -20,6 +24,8 @@ import { deadlineExpired } from '../strategies/strategy-deadline';
 
 export type PlaceOrderInput = {
   accountId: string;
+  /** BINANCE when left out. */
+  exchange?: string;
   symbol: string;
   side: 'BUY' | 'SELL';
   type: OrderType;
@@ -38,8 +44,8 @@ export type PlaceOrderOptions = {
   metadata?: OrderMetadata;
 };
 
-export const orderView = (o: OrderRow & { symbol: string }) => ({
-  id: o.id, accountId: o.paperAccountId, exchange: PAPER_EXCHANGE, symbol: o.symbol, side: o.side, type: o.orderType,
+export const orderView = (o: OrderRow & { symbol: string; exchange: string }) => ({
+  id: o.id, accountId: o.paperAccountId, exchange: o.exchange, symbol: o.symbol, side: o.side, type: o.orderType,
   quantity: dec.from(o.quantity), price: o.price && dec.from(o.price), stopPrice: o.stopPrice && dec.from(o.stopPrice),
   status: o.status, filledQuantity: dec.from(o.filledQuantity), averageFillPrice: o.averageFillPrice && dec.from(o.averageFillPrice),
   commission: dec.from(o.commission), reservedAmount: dec.from(o.reservedAmount), timeInForce: o.timeInForce, reduceOnly: o.reduceOnly,
@@ -49,7 +55,7 @@ export const orderView = (o: OrderRow & { symbol: string }) => ({
 
 export class OrderService {
   constructor(private readonly deps: {
-    db: AppDatabase; repo: PaperTradingRepository; orders: OrderRepository; execution: PaperExecutionEngine; prices: MarketPrices; clock: { now(): Date }; log: Logger;
+    db: AppDatabase; repo: PaperTradingRepository; orders: OrderRepository; execution: PaperExecutionEngine; prices: MarketPrices; rates: CurrencyConverter; margin: MarginService; clock: { now(): Date }; log: Logger;
   }) {}
 
   /**
@@ -59,16 +65,22 @@ export class OrderService {
    */
   async place(userId: string, input: PlaceOrderInput, opts: PlaceOrderOptions = {}) {
     const symbolCode = normalizeSymbol(input.symbol);
-    const rules = symbolCode ? await this.deps.repo.symbolRules(PAPER_EXCHANGE, symbolCode) : null;
-    if (!rules) throw new PaperError('UNKNOWN_SYMBOL', `${input.symbol} is not an active ${PAPER_EXCHANGE} market.`);
-    // Accounts hold USDT: a pair priced in another asset would book foreign-currency amounts as USDT.
-    if (rules.quoteAsset !== PAPER_CURRENCY) throw new PaperError('UNKNOWN_SYMBOL', `Paper accounts trade ${PAPER_CURRENCY} pairs only; ${rules.symbol} is priced in ${rules.quoteAsset}.`);
-    const execution = opts.execution ?? { commissionPercent: EXECUTION.commissionPercent, slippageBps: EXECUTION.slippageBps };
+    const exchange = input.exchange ?? PAPER_EXCHANGE;
+    const rules = symbolCode ? await this.deps.repo.symbolRules(exchange, symbolCode) : null;
+    if (!rules) throw new PaperError('UNKNOWN_SYMBOL', `${input.symbol} is not an active ${exchange} market.`);
+    // Accounts hold USDT. Crypto pairs must be priced in it; forex amounts are converted to it.
+    if (exchange === PAPER_EXCHANGE ? rules.quoteAsset !== PAPER_CURRENCY : !convertible(rules.quoteAsset)) throw new PaperError('UNKNOWN_SYMBOL', `Paper accounts trade ${PAPER_CURRENCY} pairs only; ${rules.symbol} is priced in ${rules.quoteAsset}.`);
+    const [owner] = await this.deps.db.select({ accountType: paperAccounts.accountType }).from(paperAccounts).where(and(eq(paperAccounts.id, input.accountId), eq(paperAccounts.userId, userId)));
+    if (!owner) throw new PaperError('NOT_FOUND', 'Paper account not found.');
+    const execution = opts.execution ?? executionFor(owner.accountType, exchange);
+    const maxAge = maxQuoteAgeMs(exchange);
+    const [rate, marks] = await Promise.all([this.deps.rates.rate(rules.quoteAsset), this.deps.margin.marks(input.accountId)]);
+    if (!rate) throw new PaperError('STALE_PRICE', `No price to convert ${rules.quoteAsset} into ${PAPER_CURRENCY} yet. Try again shortly.`);
 
     let quote: Quote | null = await this.deps.prices.quote(rules);
     const now = this.deps.clock.now();
-    if (quote && isStale(quote, now.getTime(), EXECUTION.maxQuoteAgeMs)) quote = null;
-    if (input.type === 'MARKET' && !quote) throw new PaperError('STALE_PRICE', `No fresh price for ${rules.symbol}; market orders need a price under ${EXECUTION.maxQuoteAgeMs / 1000} s old.`);
+    if (quote && isStale(quote, now.getTime(), maxAge)) quote = null;
+    if (input.type === 'MARKET' && !quote) throw new PaperError('STALE_PRICE', `No fresh price for ${rules.symbol}; market orders need a price under ${maxAge / 1000} s old.`);
 
     const draft = { side: input.side, type: input.type, quantity: input.quantity, price: input.price, stopPrice: input.stopPrice };
     const reference = input.type === 'LIMIT' ? input.price! : input.type === 'STOP_MARKET' ? input.stopPrice! : (input.side === 'BUY' ? quote!.ask ?? quote!.last : quote!.bid ?? quote!.last);
@@ -79,7 +91,7 @@ export class OrderService {
       if (wrongSide) throw new PaperError('INVALID_ORDER', `A ${input.side} stop must be ${input.side === 'BUY' ? 'above' : 'below'} the current price ${quote.last}.`, { fields: { stopPrice: 'Would trigger immediately.' } });
     }
     const marketableOnArrival = input.type === 'LIMIT' && !!quote && decideFill(
-      { side: input.side, type: 'LIMIT', limitPrice: input.price!, stopPrice: null, triggered: false, marketableOnArrival: true }, quote, now.getTime(), { ...execution, maxQuoteAgeMs: EXECUTION.maxQuoteAgeMs, tickSize: rules.tickSize },
+      { side: input.side, type: 'LIMIT', limitPrice: input.price!, stopPrice: null, triggered: false, marketableOnArrival: true }, quote, now.getTime(), { ...execution, maxQuoteAgeMs: maxAge, tickSize: rules.tickSize },
     ).kind === 'fill';
 
     const order = await this.deps.db.transaction(async tx => {
@@ -102,7 +114,9 @@ export class OrderService {
         const recent = await this.deps.orders.countSince(tx, account.id, new Date(now.getTime() - 60_000));
         if (recent >= ORDER_LIMITS.maxOrdersPerMinute) throw new PaperError('RATE_LIMITED', `At most ${ORDER_LIMITS.maxOrdersPerMinute} orders per minute per account.`);
       }
-      if ((await this.deps.orders.countOpen(tx, account.id)) >= ORDER_LIMITS.maxOpenOrdersPerAccount) {
+      // Closing a position is always allowed: the limit is on orders a trader leaves working.
+      const closing = opts.source === 'CLOSE' || opts.source === 'LIQUIDATION';
+      if (!closing && (await this.deps.orders.countOpen(tx, account.id)) >= ORDER_LIMITS.maxOpenOrdersPerAccount) {
         throw new PaperError('LIMIT_EXCEEDED', `At most ${ORDER_LIMITS.maxOpenOrdersPerAccount} open orders per account.`);
       }
       const positionRow = await lockOpenPosition(tx, account.id, rules.id);
@@ -116,7 +130,9 @@ export class OrderService {
         throw new PaperError('LIMIT_EXCEEDED', `At most ${ORDER_LIMITS.maxOpenPositionsPerAccount} open positions per account.`);
       }
       // Reduce-only orders reserve nothing: they only release collateral. Their fee is paid from cash at fill.
-      const reserve = reduceOnly ? '0' : reservationFor(opening, input.quantity, reservationPrice(draft, quote && reference), execution.commissionPercent);
+      const price = reservationPrice(draft, quote && reference);
+      const leverage = positionRow && positionRow.side === (input.side === 'BUY' ? 'LONG' : 'SHORT') ? positionRow.leverage : leverageFor(account, exchange);
+      const reserve = reduceOnly ? '0' : reservationFor(opening, price, rate, leverage, feeFor(execution, rules, input.quantity, price, rate));
 
       const [row] = await tx.insert(paperOrders).values({
         paperAccountId: account.id, userId, symbolId: rules.id, side: input.side, orderType: input.type, quantity: input.quantity,
@@ -126,6 +142,7 @@ export class OrderService {
         reservedAmount: reserve, metadata: { ...opts.metadata, execution, marketableOnArrival }, createdAt: now,
       }).returning();
       const ledger = new LedgerWriter(tx, account, now);
+      if (marks.size) ledger.floating = (await this.deps.margin.state(tx, account, marks)).floatingPnl;
       if (!dec.isZero(reserve)) ledger.reserve(`order:${row!.id}:reserve`, reserve, row!.id, `Reserved for ${input.type} ${input.side} ${input.quantity} ${rules.symbol}`);
       await ledger.commit();
       return { row: row!, duplicate: false };

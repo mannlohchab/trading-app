@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 import { amount, id, timestamptz, updatedAt } from '../columns';
 import { paperPositionSide } from '../enums';
 import { tradingSymbols } from '../market/trading-symbols';
@@ -14,10 +14,17 @@ export const paperPositions = pgTable(
     side: paperPositionSide().notNull(),
     quantity: amount().notNull(),
     averageEntryPrice: amount().notNull(),
-    /** Exact cost basis locked as collateral (sum of opening fills minus releases); avoids average-price rounding drift. */
+    /** Exact cost in the quote currency (sum of opening fills minus releases); avoids average-price rounding drift. */
+    costBasis: amount().notNull().default(sql`0`),
+    /** Margin locked for the position, in the account currency: cost ÷ leverage. Equals the cost for fully paid crypto. */
     collateral: amount().notNull().default(sql`0`),
+    /** Leverage the position was opened with; it keeps it until it closes. 1 = fully paid. */
+    leverage: integer().notNull().default(1),
     realizedPnl: amount().notNull().default(sql`0`),
     totalFees: amount().notNull().default(sql`0`),
+    /** Overnight costs charged so far (negative = credited), and the last rollover they cover. */
+    swap: amount().notNull().default(sql`0`),
+    swapThrough: timestamptz(),
     status: varchar({ length: 10, enum: ['OPEN', 'CLOSED'] }).notNull().default('OPEN'),
     /** Last mark price seen by the engine (informational; portfolio values use live prices). */
     lastMarkPrice: amount(),

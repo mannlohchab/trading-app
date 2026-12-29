@@ -1,6 +1,8 @@
 // Strict request schemas. User ids never come from requests.
 import { z } from 'zod';
 import { TIMEFRAMES } from '../market/domain/market-options';
+import { PAPER_EXCHANGES } from './instruments/contract-specs';
+import { MARGIN } from './paper-trading.constants';
 import { MAX_LIVE_DURATION_MINUTES } from './strategies/strategy-deadline';
 
 export const liveScheduleFields = {
@@ -16,18 +18,25 @@ const decimal = (label: string) =>
 
 const page = { limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).max(1_000_000).default(0) };
 
+const leverage = z.number().int().min(1).max(MARGIN.maxLeverage);
+const accountSettings = { accountType: z.enum(['STANDARD', 'RAW']).optional(), forexLeverage: leverage.optional(), cryptoLeverage: leverage.optional() };
+
 export const createAccountSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
   initialBalance: decimal('initialBalance').optional(),
+  ...accountSettings,
 });
 
 export const updateAccountSchema = z.strictObject({
   name: z.string().trim().min(1).max(100).optional(),
   status: z.enum(['ACTIVE', 'PAUSED', 'CLOSED']).optional(),
-}).refine(v => Object.keys(v).length > 0, 'Provide name or status.');
+  ...accountSettings,
+}).refine(v => Object.keys(v).length > 0, 'Provide at least one change.');
 
 export const placeOrderSchema = z.strictObject({
   accountId: z.uuid(),
+  /** Where the symbol trades; BINANCE (crypto) when left out. */
+  exchange: z.enum(PAPER_EXCHANGES).default('BINANCE'),
   symbol: z.string().min(2).max(30),
   side: z.enum(['BUY', 'SELL']),
   type: z.enum(['MARKET', 'LIMIT', 'STOP_MARKET']),
@@ -53,6 +62,7 @@ export const listOrdersQuery = z.object({
   status: z.enum(['PENDING', 'OPEN', 'PARTIALLY_FILLED', 'FILLED', 'CANCELLED', 'REJECTED', 'EXPIRED']).optional(),
   symbol: z.string().max(30).optional(),
 });
+export const instrumentQuery = z.object({ accountId: z.uuid(), exchange: z.enum(PAPER_EXCHANGES).default('BINANCE') });
 export const listPositionsQuery = z.object({ ...page, accountId: z.uuid().optional(), status: z.enum(['OPEN', 'CLOSED']).optional() });
 export const pageQuery = z.object(page);
 

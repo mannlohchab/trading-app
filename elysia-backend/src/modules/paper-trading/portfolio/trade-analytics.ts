@@ -5,10 +5,12 @@ import { dec, type Decimal } from '../../backtesting';
 import { breakdown, computeAnalytics, filterTrades, type AnalyticsFilter, type AnalyticsTrade } from '../../replay';
 
 /** A reduction of a position, from the ledger (POSITION_MARGIN_RELEASE) and the order that made it. */
-export type PositionRelease = { positionId: string; quantity: Decimal; released: Decimal; source: string | null; orderType: string | null };
+export type PositionRelease = { positionId: string; quantity: Decimal; released: Decimal;
+  /** Cost and proceeds of the closed part in the quote currency. Absent on trades from before leverage, whose released margin was their cost. */
+  cost?: Decimal | null; proceeds?: Decimal | null; source: string | null; orderType: string | null };
 
 export type ClosedPosition = {
-  id: string; symbol: string; side: 'LONG' | 'SHORT'; averageEntryPrice: Decimal; realizedPnl: Decimal; totalFees: Decimal; openedAt: Date; closedAt: Date;
+  id: string; symbol: string; side: 'LONG' | 'SHORT'; averageEntryPrice: Decimal; realizedPnl: Decimal; totalFees: Decimal; swap?: Decimal; openedAt: Date; closedAt: Date;
 };
 
 export type PastTrade = AnalyticsTrade & {
@@ -19,7 +21,9 @@ export type PastTrade = AnalyticsTrade & {
   exit_price: number | null;
   gross: number;
   fees: number;
-  /** Net P&L over the money the position took to open. */
+  /** Overnight costs (negative when credited); part of the net P&L. */
+  swap: number;
+  /** Net P&L over the money the position took to open: its margin, or its full cost without leverage. */
   return_pct: number | null;
   exit: string;
 };
@@ -50,11 +54,14 @@ export function pastTrades(positions: ClosedPosition[], releases: PositionReleas
   return positions.map(p => {
     const parts = byPosition.get(p.id) ?? [];
     const quantity = dec.sum(parts.map(r => r.quantity));
-    const cost = dec.sum(parts.map(r => r.released));
-    const known = dec.cmp(quantity, '0') > 0 && dec.cmp(cost, '0') > 0;
-    const net = dec.sub(p.realizedPnl, p.totalFees);
-    // Long: P&L = proceeds − cost. Short: P&L = cost − what buying back cost.
-    const proceeds = p.side === 'LONG' ? dec.add(cost, p.realizedPnl) : dec.sub(cost, p.realizedPnl);
+    const margin = dec.sum(parts.map(r => r.released));
+    const cost = dec.sum(parts.map(r => r.cost ?? r.released));
+    const known = dec.cmp(quantity, '0') > 0 && dec.cmp(margin, '0') > 0;
+    const swap = p.swap ?? '0';
+    const net = dec.sub(dec.sub(p.realizedPnl, p.totalFees), swap);
+    // Older rows have no proceeds. Long: P&L = proceeds − cost. Short: P&L = cost − what buying back cost.
+    const proceeds = parts.length && parts.every(r => r.proceeds) ? dec.sum(parts.map(r => r.proceeds!))
+      : p.side === 'LONG' ? dec.add(cost, p.realizedPnl) : dec.sub(cost, p.realizedPnl);
     const last = parts.at(-1);
     return {
       id: p.id, symbol_key: p.symbol, side: p.side,
@@ -62,8 +69,8 @@ export function pastTrades(positions: ClosedPosition[], releases: PositionReleas
       quantity: known ? Number(quantity) : null,
       entry_price: Number(known ? dec.div(cost, quantity) : p.averageEntryPrice),
       exit_price: known ? Number(dec.div(proceeds, quantity)) : null,
-      gross: Number(p.realizedPnl), fees: Number(p.totalFees), net: Number(net),
-      return_pct: known ? Number(dec.div(net, cost)) : null,
+      gross: Number(p.realizedPnl), fees: Number(p.totalFees), swap: Number(swap), net: Number(net),
+      return_pct: known ? Number(dec.div(net, margin)) : null,
       exit: exitLabel(last?.source ?? null, last?.orderType ?? null),
       // Paper orders carry no planned risk, tags or playbook.
       r_multiple: null, tags: [], playbook_id: null,

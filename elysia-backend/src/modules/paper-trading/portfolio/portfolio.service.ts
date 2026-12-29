@@ -2,7 +2,9 @@
 // transaction as every change), positions are marked with current prices. No ledger replay per request.
 import { dec } from '../../backtesting';
 import { accountView } from '../accounts/account.service';
+import { marginState } from '../accounts/margin';
 import type { AccountRepository } from '../accounts/account.repository';
+import { MARGIN } from '../paper-trading.constants';
 import { PaperError } from '../paper-trading.errors';
 import type { PositionRepository } from '../positions/position.repository';
 import type { PositionService } from '../positions/position.service';
@@ -22,16 +24,28 @@ export class PortfolioService {
     const unrealized = dec.sum(positions.map(p => p.unrealizedPnl ?? '0'));
     // Without a fresh price a position is valued at cost (unrealized 0) and listed in `unpricedSymbols`.
     const equity = dec.add(a.cashBalance, unrealized);
+    const margin = marginState(a.cashBalance, a.reservedBalance, positions.map(p => ({
+      side: p.side, quantity: p.quantity, averageEntryPrice: p.averageEntryPrice, collateral: p.collateral, leverage: p.leverage,
+      mark: p.markPrice && p.conversionRate ? { price: p.markPrice, rate: p.conversionRate } : null,
+    })));
     return {
       accountId, currency: a.currency, status: a.status,
+      accountType: a.accountType, forexLeverage: a.forexLeverage, cryptoLeverage: a.cryptoLeverage,
       initialBalance: a.initialBalance,
       cashBalance: a.cashBalance,
-      availableBalance: a.availableBalance,
+      /** What new orders can use: free margin. Without leveraged positions, cash minus what is reserved. */
+      availableBalance: dec.round(margin.freeMargin, 12),
+      usedMargin: margin.usedMargin,
+      marginEquity: dec.round(margin.equity, 8),
+      /** Equity ÷ used margin in percent; null without leveraged positions. */
+      marginLevel: margin.marginLevel,
+      marginCallLevel: MARGIN.callLevel, stopOutLevel: MARGIN.stopOutLevel, marginCallAt: a.marginCallAt,
       reservedBalance: a.reservedBalance,
       totalEquity: dec.round(equity, 8),
       realizedPnl: a.realizedPnl,
       unrealizedPnl: dec.round(unrealized, 8),
       totalFees: a.totalFees,
+      totalSwap: a.totalSwap,
       netPnl: dec.round(dec.sub(equity, a.initialBalance), 8),
       returnPercent: returnPercent(equity, a.initialBalance),
       totalExposure: dec.round(dec.sum(positions.map(p => p.exposure)), 8),
@@ -49,10 +63,10 @@ export class PortfolioService {
     const all = pastTrades(
       closed.map(p => ({
         id: p.id, symbol: p.symbol, side: p.side, averageEntryPrice: dec.from(p.averageEntryPrice),
-        realizedPnl: dec.from(p.realizedPnl), totalFees: dec.from(p.totalFees), openedAt: p.openedAt, closedAt: p.closedAt ?? p.updatedAt,
+        realizedPnl: dec.from(p.realizedPnl), totalFees: dec.from(p.totalFees), swap: dec.from(p.swap), openedAt: p.openedAt, closedAt: p.closedAt ?? p.updatedAt,
       })),
       releases.flatMap(r => (r.positionId && r.quantity
-        ? [{ positionId: r.positionId, quantity: dec.from(r.quantity), released: dec.abs(dec.from(r.reservedDelta)), source: r.source, orderType: r.orderType }]
+        ? [{ positionId: r.positionId, quantity: dec.from(r.quantity), released: dec.abs(dec.from(r.reservedDelta)), cost: r.cost && dec.from(r.cost), proceeds: r.proceeds && dec.from(r.proceeds), source: r.source, orderType: r.orderType }]
         : [])),
     );
     const result = tradeAnalytics(all, Number(account.initialBalance), {
@@ -69,7 +83,7 @@ export class PortfolioService {
       symbols: [...new Set(all.map(t => t.symbol_key))].sort(),
       trades: result.trades.slice(q.offset, q.offset + q.limit).map(t => ({
         id: t.id, symbol: t.symbol_key, side: t.side, quantity: t.quantity, entryPrice: t.entry_price, exitPrice: t.exit_price,
-        openedAt: t.entry_time, closedAt: t.exit_time, grossPnl: t.gross, fees: t.fees, netPnl: t.net, returnPct: t.return_pct, exit: t.exit,
+        openedAt: t.entry_time, closedAt: t.exit_time, grossPnl: t.gross, fees: t.fees, swap: t.swap, netPnl: t.net, returnPct: t.return_pct, exit: t.exit,
       })),
       total: result.trades.length, limit: q.limit, offset: q.offset,
     };

@@ -2,9 +2,10 @@
 // caller locked FOR UPDATE inside a transaction, appends entries (numbered without gaps) and writes
 // the new balances in the same transaction.
 //
-// Model (1×, simulated): cash changes only by the deposit, realized P/L and fees. The reserved
-// balance holds open-order reservations and the collateral (cost basis) of open positions.
-// Available = cash − reserved. Equity = cash + unrealized P/L.
+// Model (simulated): cash changes only by the deposit, realized P/L, fees, overnight costs and
+// adjustments. The reserved balance holds open-order reservations and the margin of open positions
+// (their full cost when they are not leveraged). Available = cash − reserved, plus the unrealized P/L
+// of leveraged positions when the caller sets `floating`. Equity = cash + unrealized P/L.
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { paperAccounts, paperOrders, paperPositions, paperTransactions } from '../../../db/schema';
 import { dec, type Decimal } from '../../backtesting';
@@ -20,6 +21,9 @@ export class LedgerWriter {
   private reserved: Decimal;
   private realized: Decimal;
   private fees: Decimal;
+  private swap: Decimal;
+  /** Unrealized P/L of the account's leveraged positions: it adds to (or takes from) what is available. */
+  floating: Decimal = '0';
   private sequence: number;
   private readonly entries: (Entry & { cashAfter: Decimal; reservedAfter: Decimal; sequence: number })[] = [];
 
@@ -28,10 +32,11 @@ export class LedgerWriter {
     this.reserved = dec.from(account.reservedBalance);
     this.realized = dec.from(account.realizedPnl);
     this.fees = dec.from(account.totalFees);
+    this.swap = dec.from(account.totalSwap);
     this.sequence = account.ledgerSequence;
   }
 
-  get available() { return dec.sub(this.cash, this.reserved); }
+  get available() { return dec.add(dec.sub(this.cash, this.reserved), this.floating); }
   get balances() { return { cash: this.cash, reserved: this.reserved, available: this.available, realizedPnl: this.realized, totalFees: this.fees }; }
 
   private post(e: Entry) {
@@ -69,6 +74,15 @@ export class LedgerWriter {
     this.fees = dec.add(this.fees, amount);
     this.post({ key, type: 'TRADING_FEE', cash: dec.sub('0', amount), reserved: '0', orderId, description: 'Trading fee', metadata });
   }
+  /** An overnight cost (positive) or credit (negative) on an open position. */
+  overnight(key: string, amount: Decimal, metadata: Record<string, unknown>) {
+    this.swap = dec.add(this.swap, amount);
+    this.post({ key, type: 'FUNDING_FEE', cash: dec.sub('0', amount), reserved: '0', description: dec.isNegative(amount) ? 'Overnight credit' : 'Overnight cost', metadata });
+  }
+  /** Writes off what a leveraged account owes after losing more than it had. */
+  writeOff(key: string, amount: Decimal, orderId: string) {
+    this.post({ key, type: 'ADJUSTMENT', cash: amount, reserved: '0', orderId, description: 'Negative balance written off' });
+  }
   /** The trade itself (no balance change on its own; the other entries carry the money). */
   trade(key: string, orderId: string, metadata: Record<string, unknown>) {
     this.post({ key, type: 'ORDER_FILL', cash: '0', reserved: '0', orderId, description: 'Simulated fill', metadata });
@@ -92,7 +106,7 @@ export class LedgerWriter {
       createdAt: this.now,
     })));
     await this.tx.update(paperAccounts).set({
-      currentBalance: this.cash, reservedBalance: this.reserved, realizedPnl: this.realized, totalFees: this.fees, ledgerSequence: this.sequence,
+      currentBalance: this.cash, reservedBalance: this.reserved, realizedPnl: this.realized, totalFees: this.fees, totalSwap: this.swap, ledgerSequence: this.sequence,
     }).where(eq(paperAccounts.id, this.account.id));
   }
 }
@@ -117,6 +131,7 @@ export async function reconcileAccount(db: Db, accountId: string): Promise<Recon
     reserved: sql<string>`coalesce(sum(${paperTransactions.reservedDelta}), 0)::text`,
     realized: sql<string>`coalesce(sum(${paperTransactions.amount}) filter (where ${paperTransactions.transactionType} = 'REALIZED_PNL'), 0)::text`,
     fees: sql<string>`coalesce(-sum(${paperTransactions.amount}) filter (where ${paperTransactions.transactionType} = 'TRADING_FEE'), 0)::text`,
+    swap: sql<string>`coalesce(-sum(${paperTransactions.amount}) filter (where ${paperTransactions.transactionType} = 'FUNDING_FEE'), 0)::text`,
     entries: sql<number>`count(*)::int`,
     maxSequence: sql<number>`coalesce(max(${paperTransactions.sequence}), 0)::int`,
   }).from(paperTransactions).where(eq(paperTransactions.paperAccountId, accountId));
@@ -134,6 +149,7 @@ export async function reconcileAccount(db: Db, accountId: string): Promise<Recon
   eq_('reserved', account.reservedBalance, s.reserved);
   eq_('realizedPnl', account.realizedPnl, s.realized);
   eq_('totalFees', account.totalFees, s.fees);
+  eq_('totalSwap', account.totalSwap, s.swap);
   if (last) { eq_('last balance_after', account.currentBalance, last.balanceAfter); eq_('last reserved_after', account.reservedBalance, last.reservedAfter); }
   if (s.entries !== s.maxSequence || s.maxSequence !== account.ledgerSequence) mismatches.push(`sequence: ${s.entries} entries, max ${s.maxSequence}, account ${account.ledgerSequence}`);
   // Positions carry their exact collateral, so this must match to the last digit.

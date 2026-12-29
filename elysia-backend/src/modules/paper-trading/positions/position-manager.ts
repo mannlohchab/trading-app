@@ -1,6 +1,7 @@
 // One-way position accounting (pure, exact decimals). A position is a signed quantity per account
 // and symbol: buys add, sells subtract. Reducing realizes P/L at the average entry price; crossing
-// zero reverses into the opposite side at the fill price.
+// zero reverses into the opposite side at the fill price. Everything here is in the symbol's quote
+// currency; margin, leverage and conversion to the account's currency are the caller's (accounts/margin.ts).
 import { dec, type Decimal } from '../../backtesting';
 import type { OrderSide, PositionSide } from '../paper-trading.types';
 
@@ -9,7 +10,7 @@ export type PositionState = {
   quantity: Decimal;
   averageEntryPrice: Decimal;
   /** Exact cost basis (Σ opening quantity × price, minus what was released). */
-  collateral: Decimal;
+  costBasis: Decimal;
 };
 
 export type FillEffect = {
@@ -20,10 +21,10 @@ export type FillEffect = {
   openedQuantity: Decimal;
   /** Gross P/L realized on the closed quantity: proceeds minus released cost basis (fees are separate). */
   realizedPnl: Decimal;
-  /** Collateral freed: the closed share of the position's exact cost basis (all of it on a full close). */
-  marginReleased: Decimal;
-  /** Collateral required: opened quantity × fill price (1×, no leverage). */
-  marginAdded: Decimal;
+  /** Cost freed: the closed share of the position's exact cost basis (all of it on a full close). */
+  costReleased: Decimal;
+  /** Cost of what was opened: opened quantity × fill price. The margin it needs is cost × rate ÷ leverage. */
+  costAdded: Decimal;
   reversed: boolean;
 };
 
@@ -36,33 +37,33 @@ export function applyFill(position: PositionState | null, side: OrderSide, quant
   const notional = dec.mul(quantity, price);
 
   if (!position || dec.isZero(position.quantity)) {
-    return { after: { side: direction, quantity, averageEntryPrice: price, collateral: notional }, closedQuantity: ZERO, openedQuantity: quantity, realizedPnl: ZERO, marginReleased: ZERO, marginAdded: notional, reversed: false };
+    return { after: { side: direction, quantity, averageEntryPrice: price, costBasis: notional }, closedQuantity: ZERO, openedQuantity: quantity, realizedPnl: ZERO, costReleased: ZERO, costAdded: notional, reversed: false };
   }
 
   if (position.side === direction) {
     const total = dec.add(position.quantity, quantity);
-    const collateral = dec.add(position.collateral, notional);
+    const costBasis = dec.add(position.costBasis, notional);
     return {
-      after: { side: direction, quantity: total, averageEntryPrice: dec.div(collateral, total), collateral },
-      closedQuantity: ZERO, openedQuantity: quantity, realizedPnl: ZERO, marginReleased: ZERO, marginAdded: notional, reversed: false,
+      after: { side: direction, quantity: total, averageEntryPrice: dec.div(costBasis, total), costBasis },
+      closedQuantity: ZERO, openedQuantity: quantity, realizedPnl: ZERO, costReleased: ZERO, costAdded: notional, reversed: false,
     };
   }
 
   // Opposite direction: reduce, close, or reverse.
   const fullClose = dec.cmp(quantity, position.quantity) >= 0;
   const closed = fullClose ? position.quantity : quantity;
-  const released = fullClose ? position.collateral : dec.div(dec.mul(position.collateral, closed), position.quantity);
+  const released = fullClose ? position.costBasis : dec.div(dec.mul(position.costBasis, closed), position.quantity);
   const proceeds = dec.mul(closed, price);
   const realizedPnl = position.side === 'LONG' ? dec.sub(proceeds, released) : dec.sub(released, proceeds);
   const opened = dec.sub(quantity, closed);
 
   if (dec.cmp(opened, ZERO) > 0) {
-    const collateral = dec.mul(opened, price);
-    return { after: { side: direction, quantity: opened, averageEntryPrice: price, collateral }, closedQuantity: closed, openedQuantity: opened, realizedPnl, marginReleased: released, marginAdded: collateral, reversed: true };
+    const costBasis = dec.mul(opened, price);
+    return { after: { side: direction, quantity: opened, averageEntryPrice: price, costBasis }, closedQuantity: closed, openedQuantity: opened, realizedPnl, costReleased: released, costAdded: costBasis, reversed: true };
   }
   return {
-    after: fullClose ? null : { ...position, quantity: dec.sub(position.quantity, closed), collateral: dec.sub(position.collateral, released) },
-    closedQuantity: closed, openedQuantity: ZERO, realizedPnl, marginReleased: released, marginAdded: ZERO, reversed: false,
+    after: fullClose ? null : { ...position, quantity: dec.sub(position.quantity, closed), costBasis: dec.sub(position.costBasis, released) },
+    closedQuantity: closed, openedQuantity: ZERO, realizedPnl, costReleased: released, costAdded: ZERO, reversed: false,
   };
 }
 

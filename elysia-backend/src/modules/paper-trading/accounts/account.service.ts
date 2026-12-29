@@ -19,17 +19,25 @@ export const accountView = (a: AccountRow) => ({
   availableBalance: dec.sub(dec.from(a.currentBalance), dec.from(a.reservedBalance)),
   realizedPnl: dec.from(a.realizedPnl),
   totalFees: dec.from(a.totalFees),
+  totalSwap: dec.from(a.totalSwap),
+  accountType: a.accountType,
+  forexLeverage: a.forexLeverage,
+  cryptoLeverage: a.cryptoLeverage,
+  marginCallAt: a.marginCallAt,
   createdAt: a.createdAt,
   updatedAt: a.updatedAt,
   closedAt: a.closedAt,
 });
 
+type AccountSettings = { accountType?: 'STANDARD' | 'RAW'; forexLeverage?: number; cryptoLeverage?: number };
+
 export class AccountService {
   constructor(private readonly deps: { db: AppDatabase; accounts: AccountRepository; clock: { now(): Date }; log: Logger }) {}
 
   /** Creates an account and funds it through the ledger (the only way virtual money enters). */
-  async create(userId: string, input: { name: string; initialBalance?: string }) {
-    const amount = dec.from(input.initialBalance ?? ACCOUNT_LIMITS.defaultInitialBalance);
+  async create(userId: string, input: { name: string; initialBalance?: string } & AccountSettings) {
+    const { name, initialBalance, ...settings } = input;
+    const amount = dec.from(initialBalance ?? ACCOUNT_LIMITS.defaultInitialBalance);
     if (dec.cmp(amount, ACCOUNT_LIMITS.minInitialBalance) < 0 || dec.cmp(amount, ACCOUNT_LIMITS.maxInitialBalance) > 0) {
       throw new PaperError('VALIDATION_ERROR', `Initial balance must be between ${ACCOUNT_LIMITS.minInitialBalance} and ${ACCOUNT_LIMITS.maxInitialBalance} ${PAPER_CURRENCY}.`, { fields: { initialBalance: 'Out of range.' } });
     }
@@ -37,7 +45,7 @@ export class AccountService {
       throw new PaperError('TOO_MANY_ACCOUNTS', `At most ${ACCOUNT_LIMITS.maxAccountsPerUser} open paper accounts.`);
     }
     const account = await this.deps.db.transaction(async tx => {
-      const row = await this.deps.accounts.insert(tx, { userId, name: input.name, initialBalance: amount });
+      const row = await this.deps.accounts.insert(tx, { userId, name, initialBalance: amount, ...settings });
       const locked = (await lockAccount(tx, row.id))!;
       const ledger = new LedgerWriter(tx, locked, this.deps.clock.now());
       ledger.deposit('deposit:initial', amount, 'Initial virtual funding');
@@ -60,8 +68,11 @@ export class AccountService {
     return { ...accountView(row), ledgerReconciled: reconciliation.ok };
   }
 
-  /** Rename, pause/resume, or close (final; only when nothing is open or running). */
-  async update(userId: string, id: string, changes: { name?: string; status?: 'ACTIVE' | 'PAUSED' | 'CLOSED' }) {
+  /**
+   * Rename, change leverage or type, pause/resume, or close (final; only when nothing is open or
+   * running). New leverage applies to new positions; open ones keep theirs.
+   */
+  async update(userId: string, id: string, changes: { name?: string; status?: 'ACTIVE' | 'PAUSED' | 'CLOSED' } & AccountSettings) {
     const row = await this.deps.db.transaction(async tx => {
       const account = await lockAccount(tx, id, userId);
       if (!account) throw new PaperError('NOT_FOUND', 'Paper account not found.');
@@ -74,6 +85,9 @@ export class AccountService {
       }
       const [updated] = await tx.update(paperAccounts).set({
         ...(changes.name && { name: changes.name }),
+        ...(changes.accountType && { accountType: changes.accountType }),
+        ...(changes.forexLeverage && { forexLeverage: changes.forexLeverage }),
+        ...(changes.cryptoLeverage && { cryptoLeverage: changes.cryptoLeverage }),
         ...(changes.status && { status: changes.status }),
         ...(changes.status === 'CLOSED' && { closedAt: this.deps.clock.now() }),
       }).where(eq(paperAccounts.id, id)).returning();

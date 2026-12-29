@@ -21,10 +21,10 @@ export class OrderRepository {
     const [r] = await db.select({ n: count() }).from(paperOrders).where(and(eq(paperOrders.paperAccountId, accountId), gte(paperOrders.createdAt, since)));
     return r?.n ?? 0;
   }
-  async get(id: string, db: Db = this.db): Promise<(OrderRow & { symbol: string }) | null> {
-    const [r] = await db.select({ o: paperOrders, symbol: tradingSymbols.symbol }).from(paperOrders)
-      .innerJoin(tradingSymbols, eq(tradingSymbols.id, paperOrders.symbolId)).where(eq(paperOrders.id, id));
-    return r ? { ...r.o, symbol: r.symbol } : null;
+  async get(id: string, db: Db = this.db): Promise<(OrderRow & { symbol: string; exchange: string }) | null> {
+    const [r] = await db.select({ o: paperOrders, symbol: tradingSymbols.symbol, exchange: exchanges.code }).from(paperOrders)
+      .innerJoin(tradingSymbols, eq(tradingSymbols.id, paperOrders.symbolId)).innerJoin(exchanges, eq(exchanges.id, tradingSymbols.exchangeId)).where(eq(paperOrders.id, id));
+    return r ? { ...r.o, symbol: r.symbol, exchange: r.exchange } : null;
   }
   async getForUser(userId: string, id: string) {
     const r = await this.get(id);
@@ -33,11 +33,11 @@ export class OrderRepository {
   async list(userId: string, f: { accountId?: string; status?: OrderRow['status']; symbol?: string; limit: number; offset: number }) {
     const where = and(eq(paperOrders.userId, userId), f.accountId ? eq(paperOrders.paperAccountId, f.accountId) : undefined, f.status ? eq(paperOrders.status, f.status) : undefined, f.symbol ? eq(tradingSymbols.symbol, f.symbol.toUpperCase()) : undefined);
     const [rows, [total]] = await Promise.all([
-      this.db.select({ o: paperOrders, symbol: tradingSymbols.symbol }).from(paperOrders).innerJoin(tradingSymbols, eq(tradingSymbols.id, paperOrders.symbolId))
+      this.db.select({ o: paperOrders, symbol: tradingSymbols.symbol, exchange: exchanges.code }).from(paperOrders).innerJoin(tradingSymbols, eq(tradingSymbols.id, paperOrders.symbolId)).innerJoin(exchanges, eq(exchanges.id, tradingSymbols.exchangeId))
         .where(where).orderBy(desc(paperOrders.createdAt), desc(paperOrders.id)).limit(f.limit).offset(f.offset),
       this.db.select({ n: count() }).from(paperOrders).innerJoin(tradingSymbols, eq(tradingSymbols.id, paperOrders.symbolId)).where(where),
     ]);
-    return { total: total?.n ?? 0, rows: rows.map(r => ({ ...r.o, symbol: r.symbol })) };
+    return { total: total?.n ?? 0, rows: rows.map(r => ({ ...r.o, symbol: r.symbol, exchange: r.exchange })) };
   }
   /** Every open order with its symbol, for the execution engine's index (one query per refresh, not per tick). */
   openForEngine() {

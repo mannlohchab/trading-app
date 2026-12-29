@@ -5,7 +5,7 @@ import { parseJson, validationError } from '../../http/validation';
 import type { UserGuard } from '../identity';
 import { PaperError, type PaperErrorCode } from './paper-trading.errors';
 import {
-  createAccountSchema, listOrdersQuery, listPositionsQuery, listStrategiesQuery, pageQuery, placeOrderSchema, startStrategySchema, stopStrategySchema, tradeAnalyticsQuery, updateAccountSchema,
+  createAccountSchema, instrumentQuery, listOrdersQuery, listPositionsQuery, listStrategiesQuery, pageQuery, placeOrderSchema, startStrategySchema, stopStrategySchema, tradeAnalyticsQuery, updateAccountSchema,
 } from './paper-trading.schemas';
 import type { PaperTradingServices } from './paper-trading.service';
 
@@ -64,6 +64,12 @@ export function paperTradingRoutes(s: PaperTradingServices, requireActiveUser: U
   r.get('/accounts/:id/transactions', async c => {
     const q = query(c.query, pageQuery);
     return 'response' in q ? q.response : await s.accounts.transactions(c.user.id, id(c.params), q.data.limit, q.data.offset);
+  });
+
+  // ---- Instruments
+  r.get('/instruments/:symbol', async c => {
+    const q = query(c.query, instrumentQuery);
+    return 'response' in q ? q.response : await s.instruments.get(c.user.id, q.data.accountId, q.data.exchange, c.params.symbol);
   });
 
   // ---- Orders

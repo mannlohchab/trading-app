@@ -21,7 +21,7 @@ import { createJournalModule } from '../../src/modules/journal';
 import { createProfilesModule } from '../../src/modules/profiles';
 import { createStrategiesModule } from '../../src/modules/strategies';
 import { FakeChatModel, FakeDescriber, FAKE_MODELS } from './fake-ai';
-import { FakeFeed, FakeProvider } from './fake-market';
+import { FakeFeed, FakeForexProvider, FakeProvider } from './fake-market';
 import { createTestDb } from './test-db';
 
 export const TEST_ORIGIN = 'http://localhost:4001';
@@ -75,19 +75,23 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   attachmentDescriber?: import('../../src/modules/ai/application/ports').AttachmentDescriber | false;
   /** A real model instead of the scripted fake (bench/agent-eval.ts). */
   chat?: { providers: import('../../src/modules/ai').ChatModelProvider[]; models: import('../../src/modules/ai').ModelProfile[]; defaultModelId: string; fallbackModelIds?: string[] };
+  /** Adds the FOREX exchange (currency pairs and gold). */
+  forex?: boolean;
+  /** Where the test clock starts; now by default. */
+  now?: Date;
   /** Voice chat: a text-to-speech provider for POST /api/v1/ai/speech. */
   speech?: import('../../src/modules/ai/http/ai.routes').SpeechSynthesizer;
 } = {}) {
   const database = await createTestDb();
   const sms = new FakeSms();
-  const clock = new FakeClock();
+  const clock = new FakeClock(options.now);
   // Tests act as a trusted reverse proxy that sets X-Forwarded-For.
   const identity = createIdentityModule({ db: database.appDb, config: authConfig(options.auth), sms, clock, clientIp: clientIpResolver('x-forwarded-for') });
   const profiles = createProfilesModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
   const calendar = createCalendarModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, request: options.calendarRequest ?? (async () => Response.json([])), now: () => clock.now().getTime() });
   const provider = new FakeProvider();
   const feed = new FakeFeed();
-  const market = createMarketModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, exchanges: [{ provider, feed }], clock });
+  const market = createMarketModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, exchanges: [{ provider, feed }, ...(options.forex ? [{ provider: new FakeForexProvider(), feed: new FakeFeed('FOREX') }] : [])], clock });
   const strategies = createStrategiesModule({
     db: database.appDb, requireActiveUser: identity.requireActiveUser,
     instruments: { isActive: (exchange, symbol) => market.service.isActiveInstrument(exchange, symbol) },
