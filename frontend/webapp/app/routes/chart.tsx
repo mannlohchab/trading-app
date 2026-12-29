@@ -114,7 +114,7 @@ function Terminal() {
       if (open) setLayout({ dockTool: null });
     });
 
-  /** The terminal asked for one of the page's panels (its Trade button, a chart menu, its panel list). */
+  /** The terminal asked for one of the page's panels (a chart menu, its panel list). */
   const hostPanel = useRef<(id: string) => void>(() => {});
   hostPanel.current = (id: string) => {
     if (id === "trade" && canTrade) setPanel("order", true);

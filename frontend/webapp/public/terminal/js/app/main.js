@@ -169,8 +169,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="settings" title="Settings">${ICON.settings}</button>
       <button class="tb-btn${fs ? ' on' : ''}" data-a="full" title="${fs ? 'Exit fullscreen mode (Esc)' : 'Fullscreen mode (Shift+F)'}">${fs ? FS_EXIT : ICON.full}</button>
       <button class="tb-btn" data-a="snap" title="Take a snapshot">${ICON.camera}</button>
-      ${this.embedded ? '' : `<button class="tb-btn" data-a="theme" title="Dark / light theme">${ICON.theme}</button>`}
-      ${this.inSession() ? '' : '<button class="tb-btn outline" data-a="trade" title="Paper trading order ticket">Trade</button>'}</div>`;
+      ${this.embedded ? '' : `<button class="tb-btn" data-a="theme" title="Dark / light theme">${ICON.theme}</button>`}</div>`;
     tb.onclick = e => {
       const b = e.target.closest('button,[data-a]'); if (!b || b.disabled || !b.dataset) return;
       if (b.dataset.tf) return this.setTf(this.activeCell, b.dataset.tf);
@@ -195,7 +194,7 @@ class App extends Emitter {
       addsym: () => D.compare(c), interval: () => D.interval(c, anchor), type: () => D.chartType(c, anchor), indicators: () => D.indicators(c),
       templates: () => this.templatesMenu(anchor), alert: () => D.alert(c),
       undo: () => this.doUndo(), redo: () => this.doRedo(), layout: () => this.layoutMenu(anchor), save: () => this.workspaceMenu(anchor),
-      palette: () => D.palette(), trade: () => this.openRight('trade'),
+      palette: () => D.palette(),
       liquidity: () => this.liquidity.toggle(),
       snap: () => this.snapshot(anchor), theme: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark'), settings: () => D.chartSettings(c),
       full: () => this.toggleFullscreen(),

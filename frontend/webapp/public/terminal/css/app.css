@@ -51,7 +51,6 @@ kbd { font: 11px ui-monospace, Menlo, monospace; background: var(--bg3); border:
 .tb-btn.pill { height: 28px; border-radius: 14px; background: var(--bg3); padding: 0 12px; margin: 0 4px; font-weight: 600; text-transform: uppercase; letter-spacing: .2px; }
 .tb-btn.pill:hover { background: var(--bg4); } .tb-btn.round { width: 32px; height: 32px; border-radius: 50%; padding: 0; justify-content: center; }
 .tb-btn.solid { height: 28px; border-radius: 14px; padding: 0 12px; background: var(--contrast); color: var(--contrast-text); margin: 0 4px; font-weight: 600; } .tb-btn.solid:hover { opacity: .9; background: var(--contrast); }
-.tb-btn.outline { height: 28px; border-radius: 14px; padding: 0 12px; border: 1px solid var(--border); margin: 0 4px; }
 .tb-sep { width: 1px; height: 22px; background: var(--frame); margin: 0 4px; flex-shrink: 0; }
 .logo { display: flex; align-items: center; justify-content: center; width: 52px; flex-shrink: 0; height: 38px; cursor: pointer; }
 .logo-mark { width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, #7c5cff, #2962ff); display: grid; place-items: center; color: #fff; }
