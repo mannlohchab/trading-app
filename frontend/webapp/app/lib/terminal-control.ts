@@ -149,8 +149,9 @@ export function terminalSnapshot(input: { symbol: string; price?: number; accoun
             orders: input.workingOrders.filter((o) => ok(o.symbol) && o.size > 0).slice(0, 8).map((o) => ({
               symbol: o.symbol,
               side: o.side,
-              type: o.type,
-              ...(o.price !== null && o.price > 0 ? { price: o.price } : {}),
+              type: o.type === "stop-limit" ? "stop" : o.type,
+              ...(o.type === "stop-limit" && o.stopPrice ? { price: o.stopPrice }
+                : o.price !== null && o.price > 0 ? { price: o.price } : {}),
               quantity: o.size,
             })),
           },

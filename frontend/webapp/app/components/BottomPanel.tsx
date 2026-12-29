@@ -2,7 +2,8 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { ListedMarket } from "../lib/api/market";
 import { formatCompact, formatDateTime, formatPct, formatPrice, formatQty, formatUsd } from "../lib/format";
 import type { BlotterTab } from "../lib/layout";
-import { contractSizeFor, orderKind, tradeSize, triggerPriceOf, type BlotterOrder, type BlotterPosition } from "../lib/paper-blotter";
+import { triggerPriceOf } from "../lib/paper-blotter";
+import { formatPaperPrice, formatPaperSize, paperContractSize } from "../lib/paper-sizing";
 import { useTradingStore } from "../lib/trading-store";
 import type { Order, Side } from "../lib/types";
 import { PaperTradeEditor, type TradeEdit } from "./PaperTradeEditor";
@@ -38,12 +39,11 @@ function Pnl({ value, suffix }: { value: number | null; suffix?: string }) {
   );
 }
 
-const typeLabel = (o: Order) => ({ stop: "Stop", "stop-limit": "Stop limit", limit: "Limit", market: "Market" })[orderKind(o)];
-const WORKING = new Set(["PENDING", "OPEN", "PARTIALLY_FILLED"]);
+const typeLabel = (o: Order) => ({ stop: "Stop", "stop-limit": "Stop limit", limit: "Limit", market: "Market" })[o.type];
 
-function expiryOf(order: BlotterOrder) {
+function expiryOf(order: Order) {
   if (order.expiresAt == null) return "—";
-  const ms = typeof order.expiresAt === "number" ? order.expiresAt : Date.parse(order.expiresAt);
+  const ms = Date.parse(order.expiresAt);
   return Number.isFinite(ms) && ms > 0 ? formatDateTime(ms) : "—";
 }
 
@@ -68,7 +68,8 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
     accountStale,
     accountError,
     positions,
-    orders,
+    openOrders,
+    stopOrders,
     account,
     fills,
     orderHistory,
@@ -93,7 +94,10 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
     const map = new Map(markets.map((m) => [m.market, m.pricePrecision]));
     return (s: string) => (s === symbol ? pricePrecision : map.get(s));
   }, [markets, pricePrecision, symbol]);
-  const price = (s: string, p: number | null | undefined) => (p == null ? "—" : formatPrice(p, precisionOf(s)));
+  const price = (row: { symbol: string; exchange?: string }, value: number | null | undefined) => {
+    const precision = precisionOf(row.symbol);
+    return precision === undefined ? formatPaperPrice(value ?? null, row.symbol, row.exchange) : formatPrice(value, precision);
+  };
 
   const run = async (id: string, done: string, failed: string, action: () => Promise<{ ok: boolean; error?: string }>) => {
     setBusy(id);
@@ -104,11 +108,9 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
   };
 
   const mine = <T extends { symbol: string }>(list: T[]) => (thisPair ? list.filter((x) => x.symbol === symbol) : list);
-  const pos: BlotterPosition[] = mine(positions);
-  const working: BlotterOrder[] = mine(orders).filter((o) => WORKING.has(o.rawStatus));
-  const isStop = (o: Order) => orderKind(o).startsWith("stop");
-  const openList = working.filter((o) => !isStop(o));
-  const stops = working.filter(isStop);
+  const pos = mine(positions);
+  const openList = mine(openOrders);
+  const stops = mine(stopOrders);
   const fillRows = mine(fills);
   const hist = mine(orderHistory);
 
@@ -121,11 +123,11 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
     { id: "screener", label: "Screener" },
   ];
 
-  const openRows = (list: BlotterOrder[]): Row[] =>
+  const openRows = (list: Order[]): Row[] =>
     list.map((o) => {
-      const contract = contractSizeFor(o.symbol, o.exchange);
-      const kind = orderKind(o);
-      const total = tradeSize(o.size, contract);
+      const contract = paperContractSize(o.symbol, o.exchange);
+      const kind = o.type;
+      const total = formatPaperSize(o.size, o.symbol, o.exchange);
       return {
         key: o.id,
         symbol: o.symbol,
@@ -141,11 +143,11 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
           </div>,
           <SideCell key="side" side={o.side} />,
           typeLabel(o),
-          kind === "stop" || kind === "stop-limit" ? price(o.symbol, triggerPriceOf(o)) : "—",
-          kind === "limit" || kind === "stop-limit" ? price(o.symbol, o.price) : "—",
+          kind === "stop" || kind === "stop-limit" ? price(o, triggerPriceOf(o)) : "—",
+          kind === "limit" || kind === "stop-limit" ? price(o, o.price) : "—",
           o.filledSize > 0 ? `${formatQty(o.filledSize / (contract ?? 1))} / ${total}` : total,
-          price(o.symbol, o.stopLoss),
-          price(o.symbol, o.takeProfit),
+          price(o, o.stopLoss),
+          price(o, o.takeProfit),
           expiryOf(o),
           formatDateTime(o.createdAt),
         ],
@@ -220,14 +222,14 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
                     </RowAction>
                   </div>,
                   <SideCell key="side" side={p.side} />,
-                  tradeSize(p.size, contractSizeFor(p.symbol, p.exchange)),
-                  price(p.symbol, p.entryPrice),
-                  price(p.symbol, p.markPrice),
+                  formatPaperSize(p.size, p.symbol, p.exchange),
+                  price(p, p.entryPrice),
+                  price(p, p.markPrice),
                   formatUsd(p.collateral, 2),
                   p.leverage == null ? "—" : `${p.leverage}×`,
-                  price(p.symbol, p.stopLoss),
-                  price(p.symbol, p.takeProfit),
-                  price(p.symbol, p.trailingDistance),
+                  price(p, p.stopLoss),
+                  price(p, p.takeProfit),
+                  price(p, p.trailingDistance),
                   <Pnl key="swap" value={p.swap ?? null} />,
                   <span key="pnl">
                     <Pnl value={p.unrealizedPnl} />
@@ -259,7 +261,7 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
                   formatDateTime(f.time),
                   <SymbolButton key="symbol" symbol={f.symbol} show={setSymbol} />,
                   <SideCell key="side" side={f.side} />,
-                  price(f.symbol, f.price),
+                  price(f, f.price),
                   formatQty(f.size),
                   formatUsd(f.price * f.size, 2),
                 ],
@@ -280,9 +282,9 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
                   <SymbolButton key="symbol" symbol={o.symbol} show={setSymbol} />,
                   <SideCell key="side" side={o.side} />,
                   typeLabel(o),
-                  o.price != null ? price(o.symbol, o.price) : "Market",
-                  price(o.symbol, o.avgFillPrice),
-                  tradeSize(o.size, contractSizeFor(o.symbol, (o as BlotterOrder).exchange)),
+                  o.price != null ? price(o, o.price) : "Market",
+                  price(o, o.avgFillPrice),
+                  formatPaperSize(o.size, o.symbol, o.exchange),
                   <span key="status" className={o.status === "rejected" ? "text-ex-down" : undefined}>
                     {STATUS_LABEL[o.rawStatus] ?? o.rawStatus}
                     {o.rejectReason && <span className="ml-1.5 font-sans text-ex-muted">· {o.rejectReason}</span>}

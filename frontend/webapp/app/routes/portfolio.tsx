@@ -4,12 +4,16 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/portfolio";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
+import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
+import { PaperAccountSettings } from "../components/portfolio/PaperAccountSettings";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
 import { EmptyNote, Page, Panel, Segmented, Stat } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { useAiActions } from "../lib/ai-chat";
-import { formatDateTime, formatPrice, formatQty, formatUsd } from "../lib/format";
+import { formatDateTime, formatUsd } from "../lib/format";
+import { registerExchange } from "../lib/api/market";
+import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
 import { setJournalNote, useJournalNotes } from "../lib/journal";
 import { useTradingStore } from "../lib/trading-store";
 import type { Fill, Order } from "../lib/types";
@@ -32,7 +36,7 @@ export default function PortfolioPage() {
       <PortfolioWaves />
       <Page
         title="Portfolio"
-      subtitle={accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with 100,000 USDT, no real money."}
+      subtitle={accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with virtual funds."}
       actions={
         <>
           <button
@@ -58,20 +62,23 @@ export default function PortfolioPage() {
           [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[94px] rounded-2xl" />)
         ) : (
           <>
-            <Stat label="Equity" value={account.equity == null ? "—" : formatUsd(account.equity, 2)} hint="USDT, at current prices" />
-            <Stat label="Available" value={formatUsd(account.available, 2)} hint={`${formatUsd(account.reserved, 2)} held in positions and orders`} />
+            <Stat label="Equity" value={account.equity == null ? "—" : paperMoney(account, account.equity)} hint="At current prices" />
+            <Stat label="Free margin" value={paperMoney(account, account.available)} />
+            <Stat label="Used margin" value={paperMoney(account, account.usedMargin)} />
+            <Stat label="Margin level" value={account.marginLevel == null ? "—" : `${formatUsd(account.marginLevel)}%`} />
             <Stat
               label="Total P&L"
               value={account.totalPnl == null ? "—" : signed(account.totalPnl)}
               tone={toneOf(account.totalPnl)}
               hint={account.totalPnlPct == null ? undefined : `${account.totalPnlPct >= 0 ? "+" : ""}${account.totalPnlPct.toFixed(2)}% since start`}
             />
-            <Stat label="Realized" value={signed(account.realizedPnl)} tone={toneOf(account.realizedPnl)} hint={`${formatUsd(account.fees, 2)} paid in fees`} />
+            <Stat label="Realized" value={signed(account.realizedPnl)} tone={toneOf(account.realizedPnl)} hint={`${paperMoney(account, account.fees)} paid in fees`} />
+            {account.totalSwap != null && <Stat label="Overnight costs" value={paperMoney(account, account.totalSwap)} hint="Included in total P&L" />}
           </>
         )}
       </div>
 
-      {/* The two panels rise in after the four stats. */}
+      {account?.marginCallAt && <div className="mb-6"><MarginCallNotice account={account} /></div>}
       <Panel title="Positions" padded={false} className="reveal mb-6 [--i:4]">
         <PositionsTable />
       </Panel>
@@ -96,6 +103,7 @@ export default function PortfolioPage() {
         {tab === "history" && <OrdersTable orders={orderHistory} empty="No past orders yet." />}
         {tab === "journal" && <Journal fills={fills} />}
       </Panel>
+      {account && <div className="mt-6"><PaperAccountSettings account={account} /></div>}
     </Page>
     </div>
   );
@@ -105,7 +113,7 @@ const TH = "px-5 py-2 text-left text-micro font-medium uppercase tracking-wide t
 const TD = "px-5 py-3 font-mono text-body text-ex-text";
 
 function PositionsTable() {
-  const { positions, closePosition, setSymbol, accountStatus } = useTradingStore();
+  const { positions, closePosition, setSymbol, accountStatus, account } = useTradingStore();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [closing, setClosing] = useState<string | null>(null);
@@ -124,6 +132,7 @@ function PositionsTable() {
             <th className={`${TH} text-right`}>Entry</th>
             <th className={`${TH} text-right`}>Mark</th>
             <th className={`${TH} text-right`}>Unrealized P&L</th>
+            <th className={`${TH} text-right`}>Overnight cost</th>
             <th className={TH} />
           </tr>
         </thead>
@@ -134,6 +143,7 @@ function PositionsTable() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (p.exchange) registerExchange(p.symbol, p.exchange);
                     setSymbol(p.symbol);
                     navigate("/chart");
                   }}
@@ -145,13 +155,14 @@ function PositionsTable() {
                   {p.side === "long" ? "Long" : "Short"}
                 </span>
               </td>
-              <td className={`${TD} text-right`}>{formatQty(p.size)}</td>
-              <td className={`${TD} text-right`}>{formatPrice(p.entryPrice)}</td>
-              <td className={`${TD} text-right`}>{p.markPrice == null ? "—" : formatPrice(p.markPrice)}</td>
+              <td className={`${TD} text-right`}>{formatPaperSize(p.size, p.symbol, p.exchange)}</td>
+              <td className={`${TD} text-right`}>{formatPaperPrice(p.entryPrice, p.symbol, p.exchange)}</td>
+              <td className={`${TD} text-right`}>{formatPaperPrice(p.markPrice, p.symbol, p.exchange)}</td>
               <td className={`${TD} text-right ${p.unrealizedPnl == null ? "" : p.unrealizedPnl >= 0 ? "text-ex-up" : "text-ex-down"}`}>
-                {p.unrealizedPnl == null ? "—" : signed(p.unrealizedPnl)}
+                {p.unrealizedPnl == null ? "—" : `${signed(p.unrealizedPnl)} ${account?.currency ?? "USDT"}`}
                 {p.unrealizedPnlPct != null && <span className="ml-1.5 text-label opacity-80">({p.unrealizedPnlPct.toFixed(2)}%)</span>}
               </td>
+              <td className={`${TD} text-right`}>{account ? paperMoney(account, p.swap) : "—"}</td>
               <td className="px-5 py-3 text-right">
                 <button
                   type="button"
@@ -204,12 +215,12 @@ function OrdersTable({ orders, cancellable, empty }: { orders: Order[]; cancella
                 <span className={o.side === "buy" ? "text-ex-up" : "text-ex-down"}>{o.side === "buy" ? "Buy" : "Sell"}</span>
                 <span className="text-ex-muted"> · {o.type}</span>
               </td>
-              <td className={`${TD} text-right`}>{o.avgFillPrice != null ? formatPrice(o.avgFillPrice) : o.price != null ? formatPrice(o.price) : "Market"}</td>
+              <td className={`${TD} text-right`}>{o.avgFillPrice != null ? formatPaperPrice(o.avgFillPrice, o.symbol, o.exchange) : o.price != null ? formatPaperPrice(o.price, o.symbol, o.exchange) : "Market"}</td>
               <td className={`${TD} text-right`}>
-                {formatQty(o.filledSize)} / {formatQty(o.size)}
+                {formatPaperSize(o.filledSize, o.symbol, o.exchange)} / {formatPaperSize(o.size, o.symbol, o.exchange)}
               </td>
               <td className="px-5 py-3 text-label text-ex-muted" title={o.rejectReason ?? undefined}>
-                {STATUS_LABEL[o.status] ?? o.rawStatus}
+                {o.rawStatus === "PARTIALLY_FILLED" ? "Partly filled" : STATUS_LABEL[o.status] ?? o.rawStatus}
               </td>
               {cancellable && (
                 <td className="px-5 py-3 text-right">
@@ -242,10 +253,10 @@ function Journal({ fills }: { fills: Fill[] }) {
         <li key={f.id} className="grid grid-cols-[220px_minmax(0,1fr)] gap-4 px-5 py-3.5 max-md:grid-cols-1">
           <div>
             <div className="text-body font-semibold text-ex-text">
-              <span className={f.side === "buy" ? "text-ex-up" : "text-ex-down"}>{f.side === "buy" ? "Bought" : "Sold"}</span> {formatQty(f.size)} {f.symbol}
+              <span className={f.side === "buy" ? "text-ex-up" : "text-ex-down"}>{f.side === "buy" ? "Bought" : "Sold"}</span> {formatPaperSize(f.size, f.symbol, f.exchange)} {f.symbol}
             </div>
             <div className="font-mono text-label text-ex-muted">
-              at {formatPrice(f.price)} · {formatDateTime(f.time)}
+              at {formatPaperPrice(f.price, f.symbol, f.exchange)} · {formatDateTime(f.time)}
             </div>
           </div>
           <textarea

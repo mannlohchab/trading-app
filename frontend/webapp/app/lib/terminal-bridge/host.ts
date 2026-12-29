@@ -4,19 +4,20 @@
 import { addAlert, listAlerts, onAlertsChange, removeAlert, type AlertCondition, type PriceAlert } from "../alerts";
 import { requestAccountRefresh } from "../account-refresh";
 import { humanizeApiError } from "../api/client";
-import { editOrder, paperTradeRules, setProtection, type OrderEdit, type PaperTradeRules, type Protection } from "../api/paper-orders";
-import { contractSizeFor, orderKind, triggerPriceOf, type BlotterOrder, type BlotterPosition } from "../paper-blotter";
+import { editOrder, setProtection, type OrderEdit, type Protection } from "../api/paper-orders";
+import { paperTradeRules, triggerPriceOf, type PaperTradeRules } from "../paper-blotter";
+import { paperContractSize } from "../paper-sizing";
 import { exchangeOf } from "../api/market";
 import type { ActionResult } from "../trading-store";
-import type { Fill } from "../types";
+import type { Fill, Order, Position } from "../types";
 import type { TerminalApp } from "./bridge";
 import { toTerminalKey } from "./convert";
 
 export type HostTrading = {
   accountId?: string;
-  positions: BlotterPosition[];
+  positions: Position[];
   /** Working orders: limit, market and stop. */
-  working: BlotterOrder[];
+  working: Order[];
   fills: Fill[];
   closePosition(id: string): Promise<ActionResult>;
   cancelOrder(id: string): Promise<ActionResult>;
@@ -136,7 +137,7 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
         const meta: Record<string, Partial<PaperTradeRules>> = Object.fromEntries(await Promise.all([...active].map(async ([key, x]) => {
           const exchange = x.exchange ?? (key.startsWith("FX:") ? "FOREX" : exchangeOf(x.symbol));
           const rules = t.accountId ? await paperTradeRules(t.accountId, exchange, x.symbol).catch(() => null) : null;
-          return [key, rules ?? { contractSize: contractSizeFor(x.symbol, exchange) }];
+          return [key, rules ?? { contractSize: paperContractSize(x.symbol, exchange) }];
         })));
         return {
           meta,
@@ -154,9 +155,9 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
           }),
           orders: orders.filter(({ x }) => !x.parentOrderId && x.source !== "PROTECTIVE")
             .map(({ x, key }) => ({
-              id: x.id, key, side: x.side.toUpperCase(), kind: orderKind(x),
-              otype: { limit: "LIMIT", stop: "SL-M", "stop-limit": "SL", market: "MARKET" }[orderKind(x)],
-              price: orderKind(x) === "stop" ? null : x.price,
+              id: x.id, key, side: x.side.toUpperCase(), kind: x.type,
+              otype: { limit: "LIMIT", stop: "SL-M", "stop-limit": "SL", market: "MARKET" }[x.type],
+              price: x.type === "stop" ? null : x.price,
               trigger: triggerPriceOf(x), sl: x.stopLoss, tp: x.takeProfit, reduceOnly: x.reduceOnly,
               triggered: !!x.triggeredAt || x.filledSize > 0, editable: !x.source || x.source === "USER",
               qty: x.size - x.filledSize, status: x.rawStatus ?? "OPEN",

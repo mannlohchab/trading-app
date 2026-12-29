@@ -2,21 +2,23 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { requestAccountRefresh } from "../lib/account-refresh";
 import { humanizeApiError } from "../lib/api/client";
 import { exchangeOf } from "../lib/api/market";
-import { closePosition, editOrder, paperTradeRules, setProtection, type OrderEdit, type PaperTradeRules } from "../lib/api/paper-orders";
-import { contractSizeFor, decimalText, orderKind, snapQuantity, triggerPriceOf, type BlotterOrder, type BlotterPosition } from "../lib/paper-blotter";
+import { closePosition, editOrder, setProtection, type OrderEdit } from "../lib/api/paper-orders";
+import { decimalText, paperTradeRules, snapQuantity, triggerPriceOf, type PaperTradeRules } from "../lib/paper-blotter";
+import { paperContractSize, positiveDecimal } from "../lib/paper-sizing";
+import type { Order, Position } from "../lib/types";
 import { Button } from "./ui/Button";
 
 export type TradeEdit =
-  | { kind: "protection"; row: BlotterPosition }
-  | { kind: "partial"; row: BlotterPosition }
-  | { kind: "order"; row: BlotterOrder };
+  | { kind: "protection"; row: Position }
+  | { kind: "partial"; row: Position }
+  | { kind: "order"; row: Order };
 
 const text = (value: number | null | undefined) => value == null ? "" : decimalText(value);
 const fieldClass = "h-7 w-full rounded border border-ex-border bg-ex-panel px-2 font-mono text-body text-ex-text";
 
 function positive(value: string, label: string): string {
   const input = value.trim();
-  if (!/^(?:\d+(?:\.\d{0,12})?|\.\d{1,12})$/.test(input) || !Number.isFinite(+input) || !(+input > 0)) {
+  if (!positiveDecimal(input)) {
     throw new Error(`Enter a positive ${label}.`);
   }
   return input.startsWith(".") ? `0${input}` : input.replace(/\.$/, "");
@@ -32,7 +34,7 @@ export function PaperTradeEditor({ edit, accountId, onClose, onSaved }: {
   const exchange = row.exchange ?? exchangeOf(row.symbol);
   const [rules, setRules] = useState<PaperTradeRules | null>(null);
   const [rulesError, setRulesError] = useState("");
-  const contract = rules?.contractSize ?? contractSizeFor(row.symbol, exchange);
+  const contract = rules?.contractSize ?? paperContractSize(row.symbol, exchange);
   const basePerSize = contract ?? 1;
   const sizeLabel = contract ? "Size (lots)" : "Size (units)";
   const [size, setSize] = useState(() => kind === "order" ? text(row.size / basePerSize) : "");
@@ -45,7 +47,7 @@ export function PaperTradeEditor({ edit, accountId, onClose, onSaved }: {
   const [error, setError] = useState("");
   const form = useRef<HTMLFormElement>(null);
 
-  const orderType = kind === "order" ? orderKind(row) : null;
+  const orderType = kind === "order" ? row.type : null;
   const needsRules = kind === "order" || kind === "partial";
   const title = kind === "partial" ? "Close part" : kind === "order" ? "Edit order" : "Edit protection";
 

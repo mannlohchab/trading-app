@@ -99,7 +99,7 @@ test("the chart includes the current protective trigger and both prices of a par
     { ...order({ id: "trail", symbol: "XAUUSD", type: "stop", side: "buy", source: "PROTECTIVE" }),
       exchange: "FOREX", parentOrderId: "original-entry", stopPrice: 2310, trailingDistance: 5 },
     { ...order({ id: "limit", symbol: "XAUUSD", side: "sell", rawStatus: "PARTIALLY_FILLED", size: 5, filledSize: 2, price: 2290 }),
-      exchange: "FOREX", rawType: "STOP_LIMIT", stopPrice: 2291 },
+      exchange: "FOREX", type: "stop-limit", stopPrice: 2291 },
   ];
   try {
     const data = await api("GET", "/api/paper/chart?keys=FX%3AXAUUSD");

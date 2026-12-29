@@ -31,39 +31,3 @@ export async function closePosition(id: string, quantity?: string): Promise<void
   });
   if (response?.order?.status === "REJECTED") throw new Error(response.order.rejectReason || "The close order was rejected.");
 }
-
-export type PaperTradeRules = {
-  tickSize: number;
-  quantityStep: number;
-  minQuantity: number;
-  contractSize: number | null;
-  pipSize: number | null;
-  conversionRate: number | null;
-  accountCurrency: string;
-};
-
-type DecimalRules = {
-  [K in Exclude<keyof PaperTradeRules, "accountCurrency">]: string | number | null;
-} & { accountCurrency: string };
-
-const rules = new Map<string, { until: number; result: Promise<PaperTradeRules> }>();
-
-export function paperTradeRules(accountId: string, exchange: string, symbol: string): Promise<PaperTradeRules> {
-  const query = new URLSearchParams({ accountId, exchange });
-  const path = `${PAPER}/instruments/${encodeURIComponent(symbol)}?${query}`;
-  const cached = rules.get(path);
-  if (cached && cached.until > Date.now()) return cached.result;
-  const result = apiFetch<DecimalRules>(path).then((value) => ({
-    tickSize: Number(value.tickSize),
-    quantityStep: Number(value.quantityStep),
-    minQuantity: Number(value.minQuantity),
-    contractSize: value.contractSize == null ? null : Number(value.contractSize),
-    pipSize: value.pipSize == null ? null : Number(value.pipSize),
-    conversionRate: value.conversionRate == null ? null : Number(value.conversionRate),
-    accountCurrency: value.accountCurrency,
-  }));
-  const entry = { until: Date.now() + 15_000, result };
-  rules.set(path, entry);
-  void result.catch(() => { if (rules.get(path) === entry) rules.delete(path); });
-  return result;
-}
