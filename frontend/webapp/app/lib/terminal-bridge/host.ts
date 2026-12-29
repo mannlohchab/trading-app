@@ -22,8 +22,8 @@ export type HostTrading = {
   fills: Fill[];
   closePosition(id: string): Promise<ActionResult>;
   cancelOrder(id: string): Promise<ActionResult>;
-  /** The one trade to show ("View on chart"); without it, all of them. */
-  focus?: { trade: ChartTrade; hidden: boolean } | null;
+  /** The one trade to show ("View on chart"); without it, all of them. `pill`: where its pill covers the terminal. */
+  focus?: { trade: ChartTrade; hidden: boolean; view: number; pill?: { x: number; y: number; w: number; h: number } | null } | null;
 };
 
 export type HostDeps = {
@@ -168,7 +168,9 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
             })),
           fills: on(t.fills).map(({ x, key }) => ({ key, side: x.side.toUpperCase(), qty: x.size, price: x.price, ts: x.time / 1000 })),
           focus: focus && {
-            key: focus.key, id: focus.x.key, hidden: t.focus!.hidden,
+            key: focus.key, id: focus.x.key, hidden: t.focus!.hidden, view: t.focus!.view, pill: t.focus!.pill ?? null,
+            // In seconds, as the chart's candles are.
+            at: focus.x.at == null ? null : focus.x.at / 1000, exitAt: focus.x.exit ? focus.x.exit.time / 1000 : null,
             // A trade from the history is no longer among the account's orders, so its levels go along.
             past: focus.x.past ? {
               side: focus.x.side.toUpperCase(), name: focus.x.name, qty: focus.x.size, price: focus.x.entry,

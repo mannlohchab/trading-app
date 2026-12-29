@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import type { Route } from "./+types/chart";
 import { AiPanel } from "../components/ai/AiPanel";
 import { TrackingEngine, TrackingToggle } from "../components/chart/ActiveTracking";
-import { TradeFocusPill, useFocusedTrade } from "../components/chart/TradeFocusPill";
+import { TRADE_PILL_LABEL, TradeFocusPill, useFocusedTrade } from "../components/chart/TradeFocusPill";
 import { ChartAiBubble } from "../components/shell/AiBubble";
 import { BottomPanel } from "../components/BottomPanel";
 import { OrderForm } from "../components/OrderForm";
@@ -310,8 +310,9 @@ function ChartFrame({
   const handlers = useRef({ onHostPanel, onPanels, onTrade, onReplay, ticketOpen });
   handlers.current = { onHostPanel, onPanels, onTrade, onReplay, ticketOpen };
   const trading = useRef<HostTrading>(null!);
-  const { trade: focused, hidden: focusHidden } = useFocusedTrade();
-  trading.current = { positions, working: [...openOrders, ...stopOrders], fills, closePosition, cancelOrder, focus: focused && { trade: focused, hidden: focusHidden } };
+  const overlay = useRef<HTMLDivElement>(null);
+  const { trade: focused, hidden: focusHidden, view: focusView } = useFocusedTrade();
+  trading.current = { positions, working: [...openOrders, ...stopOrders], fills, closePosition, cancelOrder, focus: focused && { trade: focused, hidden: focusHidden, view: focusView } };
 
   useEffect(() => {
     const el = frame.current;
@@ -384,12 +385,21 @@ function ChartFrame({
     const late = requestedTimeframe();
     clearRequestedTimeframe();
     if (late && late !== asked) t.openSymbol(toTerminalKey(symbolNow.current, exchangeOf(symbolNow.current)), late);
-    const stops = [connectAssistant(t), feedLiquidity(t), connectHost(t, () => ({ ...trading.current, accountId: accountIdNow.current }))];
+    const pillRect = () => {
+      const pill = overlay.current?.querySelector(`[aria-label="${TRADE_PILL_LABEL}"]`)?.getBoundingClientRect();
+      const at = frame.current?.getBoundingClientRect();
+      return pill && at ? { x: pill.x - at.x, y: pill.y - at.y, w: pill.width, h: pill.height } : null;
+    };
+    const hosted = (): HostTrading => {
+      const { focus, ...rest } = trading.current;
+      return { ...rest, focus: focus && { ...focus, pill: pillRect() }, accountId: accountIdNow.current };
+    };
+    const stops = [connectAssistant(t), feedLiquidity(t), connectHost(t, hosted)];
     return () => stops.forEach((stop) => stop());
   }, [t, asked]);
 
   // Positions, orders and fills on the chart follow the paper account.
-  useEffect(() => t?.emit("paper", { event: "local" }), [t, positions, openOrders, stopOrders, fills, focused, focusHidden]);
+  useEffect(() => t?.emit("paper", { event: "local" }), [t, positions, openOrders, stopOrders, fills, focused, focusHidden, focusView]);
 
   // The app → the terminal: a pair or interval chosen elsewhere (the watchlist, the blotter, the AI).
   useEffect(() => {
@@ -419,7 +429,7 @@ function ChartFrame({
     <div className="relative min-w-0 flex-1">
       <iframe ref={frame} src={src} title="Chart" className="block h-full w-full border-0 bg-ex-bg" />
       {area && (
-        <div className={`pointer-events-none absolute ${dialogOpen ? "hidden" : ""}`} style={{ left: area.left, top: area.top, width: area.width, height: area.height }}>
+        <div ref={overlay} className={`pointer-events-none absolute ${dialogOpen ? "hidden" : ""}`} style={{ left: area.left, top: area.top, width: area.width, height: area.height }}>
           <ChartAiBubble docked={aiDocked} onToggle={onToggleAi}>
             {trackable && <TrackingToggle />}
           </ChartAiBubble>

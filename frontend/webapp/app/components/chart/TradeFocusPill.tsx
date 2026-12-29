@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { exchangeOf } from "../../lib/api/market";
 import { formatPaperPrice, formatPaperSize } from "../../lib/paper-sizing";
-import { clearTradeFocus, focusTrade, openTradesOn, resolveTrade, setTradeFocusHidden, useTradeFocus, type ChartTrade } from "../../lib/trade-focus";
+import { clearTradeFocus, continueTradeFocus, focusTrade, openTradesOn, resolveTrade, setTradeFocusHidden, useTradeFocus, type ChartTrade } from "../../lib/trade-focus";
 import { useTradingStore } from "../../lib/trading-store";
 import { useDismiss } from "../ui/dismiss";
 import { Caret, CloseIcon, EyeIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuTitle } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
+
+export const TRADE_PILL_LABEL = "Trade on the chart";
 
 /** Longer than one account refresh: an order can show as filled just before its position does. */
 const GONE_AFTER_MS = 4000;
@@ -39,13 +41,10 @@ export function useFocusedTrade() {
   // A filled order carries on as its position.
   const moved = !!focus && !!trade && trade.id !== focus.id;
   useEffect(() => {
-    if (moved && focus && trade) {
-      focusTrade(focus.accountId, trade);
-      if (focus.hidden) setTradeFocusHidden(true);
-    }
-  }, [moved, focus, trade]);
+    if (moved && trade) continueTradeFocus(trade);
+  }, [moved, trade]);
 
-  return { trade, hidden: !!focus?.hidden };
+  return { trade, hidden: !!focus?.hidden, view: focus?.view ?? 0 };
 }
 
 const priceOf = (t: ChartTrade, value: number) => formatPaperPrice(value, t.symbol, t.exchange);
@@ -65,7 +64,7 @@ export function TradeFocusPill({ trade, hidden }: { trade: ChartTrade | null; hi
     <div
       ref={ref}
       role="group"
-      aria-label="Trade on the chart"
+      aria-label={TRADE_PILL_LABEL}
       className="pointer-events-auto absolute bottom-[8.25rem] left-3 z-(--z-raised) flex max-w-[calc(100%-6rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] border border-ex-border bg-ex-panel py-1 pl-3 pr-1 text-label text-ex-text shadow-lg"
     >
       <button
@@ -84,6 +83,7 @@ export function TradeFocusPill({ trade, hidden }: { trade: ChartTrade | null; hi
       <span className="text-ex-muted">{trade.status}</span>
       <Level name="SL" missing="No stop loss" value={trade.stopLoss} trade={trade} tone="text-ex-down" />
       <Level name="TP" missing="No take profit" value={trade.takeProfit} trade={trade} tone="text-ex-up" />
+      {trade.exit && <Level name="Exit" missing="" value={trade.exit.price} trade={trade} tone="text-ex-text" />}
       <span className="flex items-center">
         <IconButton label={hidden ? "Show this trade's lines" : "Hide this trade's lines"} active={hidden} onClick={() => setTradeFocusHidden(!hidden)}>
           <EyeIcon off={hidden} />

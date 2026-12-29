@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { openTradesOn, resolveTrade, tradeOfOrder, type TradeFocus } from "../../app/lib/trade-focus";
+import { clearTradeFocus, continueTradeFocus, focusTrade, openTradesOn, setTradeFocusHidden, tradeFocus, resolveTrade, tradeOfOrder, type TradeFocus } from "../../app/lib/trade-focus";
 import type { Order, Position } from "../../app/lib/types";
 
 const position = { id: "p1", symbol: "EURUSD", exchange: "FOREX", side: "long", size: 625_000, entryPrice: 1.06675, stopLoss: 1.06, takeProfit: null } as Position;
@@ -7,7 +7,7 @@ const order = (o: Partial<Order>) => ({
   id: "o1", symbol: "EURUSD", exchange: "FOREX", side: "buy", type: "limit", price: 1.05, size: 100_000, filledSize: 0,
   avgFillPrice: null, status: "open", rawStatus: "OPEN", source: "USER", stopLoss: 1.04, takeProfit: 1.08, ...o,
 }) as Order;
-const focus = (f: Partial<TradeFocus> = {}): TradeFocus => ({ accountId: "a1", kind: "position", id: "p1", past: false, hidden: false, ...f });
+const focus = (f: Partial<TradeFocus> = {}): TradeFocus => ({ accountId: "a1", kind: "position", id: "p1", past: false, hidden: false, view: 1, ...f });
 const account = { accountId: "a1", positions: [position], orders: [order({})] };
 
 describe("the trade on the chart follows the account", () => {
@@ -36,10 +36,19 @@ describe("order rows", () => {
     expect(tradeOfOrder(order({ source: "PROTECTIVE" }), [])).toBeNull();
   });
 
-  test("history opens at the fill price, and only with a stop or target", () => {
-    const filled = order({ status: "filled", filledSize: 100_000, avgFillPrice: 1.0501 });
-    expect(tradeOfOrder(filled, [position])).toMatchObject({ key: "order:o1", entry: 1.0501, past: true, status: "Filled" });
-    expect(tradeOfOrder({ ...filled, stopLoss: null, takeProfit: null }, [position])).toBeNull();
+  test("showing a hidden trade again asks the chart to go back to it; an order that fills does not", () => {
+    focusTrade("a1", { kind: "order", id: "o1", past: false });
+    const first = tradeFocus()!.view;
+    setTradeFocusHidden(true);
+    expect(tradeFocus()!.view).toBe(first);
+    setTradeFocusHidden(false);
+    const again = tradeFocus()!.view;
+    expect(again).not.toBe(first);
+    continueTradeFocus({ kind: "position", id: "p1", past: false });
+    expect(tradeFocus()).toMatchObject({ id: "p1", view: again });
+    focusTrade("a1", { kind: "position", id: "p1", past: false });
+    expect(tradeFocus()!.view).not.toBe(again);
+    clearTradeFocus();
   });
 
   test("the switcher lists the pair's position and entry orders, not its stop or other pairs", () => {

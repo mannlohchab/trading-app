@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { planOrder, protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview, stackLabels } from '../../public/terminal/js/app/trade-line-math.js';
+import { placeFocusLabels, planOrder, protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview, stackLabels } from '../../public/terminal/js/app/trade-line-math.js';
 
 test('prices snap to the market tick without floating point tails', () => {
   expect(snapTradePrice(1.239876, 0.00005)).toBe(1.2399);
@@ -57,4 +57,19 @@ test('a Long / Short position becomes an order with entry, stop loss and take pr
   expect(planOrder(plan('short', 1.06, 1.061, 1.058), 0.00001, 1.06771).type).toBe('stop');
   expect(planOrder(plan('long', 1, -1, 3), 0.01, 2)).toBeNull();
   expect(planOrder(plan('rect', 1, 2), 0.01, 2)).toBeNull();
+});
+
+test('focused trade labels keep off candles, each other and the right edge', () => {
+  const area = { left: 0, right: 1000, top: 0, bottom: 400 }, H = 20, w = 200;
+  const at = (labels, span, cover = () => 0) => placeFocusLabels(labels, span, area, H, cover).map(p => ({ ...p, w }));
+  const trade = [{ y: 100, w, out: -1 }, { y: 104, w, out: -1 }, { y: 300, w, out: 1 }];
+  expect(at(trade.slice(0, 1), { x0: 400, x1: 500 })[0]).toMatchObject({ x: 508, y: 100 });
+  for (const span of [{ x0: 400, x1: 500 }, { x0: 900, x1: 1000 }, { x0: 0, x1: 40 }]) {
+    const boxes = at(trade, span);
+    for (const b of boxes) { expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + w).toBeLessThanOrEqual(1000); }
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(Math.abs(a.y - b.y) >= H || Math.abs(a.x - b.x) >= w).toBe(true);
+  }
+  const candles = r => (r.x + r.w > 505 && r.y < 115 && r.y + r.h > 85 ? 5 : 0);   // right of the box, at the line's height
+  const [moved] = at(trade.slice(0, 1), { x0: 400, x1: 500 }, candles);
+  expect(candles({ x: moved.x, y: moved.y - H / 2, w, h: H })).toBe(0);
 });

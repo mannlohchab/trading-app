@@ -42,7 +42,7 @@ export class Cell extends Emitter {
           let k = bars.time.length - 1; while (k >= 0 && bars.time[k] + tfSeconds(this.tf) > this._at) k--;
           this.chart.replayCut = k; this.chart.replayBar = null;
         }
-        this.chart.setData(bars, { tf: this.tf, tfSec: tfSeconds(this.tf), instrument: this.ins, reset: true }); this.showNote(this.feed.info?.note);
+        this.chart.setData(bars, { tf: this.tf, tfSec: tfSeconds(this.tf), instrument: this.ins, reset: true }); this.trading.recentre(); this.showNote(this.feed.info?.note);
       } else {
         this.chart.view.end += added || 0;
         if (added && this.chart.replayCut != null) this.chart.replayCut += added;   // older bars went in front of the cut

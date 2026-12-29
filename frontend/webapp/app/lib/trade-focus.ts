@@ -3,6 +3,7 @@
 // another account can never leave old levels on the chart.
 import { useSyncExternalStore } from "react";
 import { triggerPriceOf } from "./paper-blotter";
+import { isProtective, tradeHistory, type TradeRow } from "./trade-history";
 import type { Order, Position } from "./types";
 
 export type TradeKind = "position" | "order";
@@ -14,6 +15,8 @@ export interface TradeFocus {
   /** Opened from the order history: it stays on the chart although it is no longer working. */
   past: boolean;
   hidden: boolean;
+  /** Changes each time the trade is opened or shown again: the chart then goes back to it. */
+  view: number;
 }
 
 /** A position or order as the chart shows it. */
@@ -35,12 +38,13 @@ export interface ChartTrade {
   takeProfit: number | null;
   status: string;
   past: boolean;
+  /** When it was executed; null for an order still waiting. The chart draws the trade from here. */
+  at: number | null;
+  exit?: { price: number; time: number } | null;
 }
 
 const STATUS_LABEL: Record<Order["status"], string> = { open: "Open", filled: "Filled", canceled: "Canceled", rejected: "Rejected", expired: "Expired" };
 
-/** A position's own stop and target are orders too; on the chart they belong to the position. */
-const isProtective = (o: Order) => o.source === "PROTECTIVE" || !!o.parentOrderId;
 const samePair = (a: { symbol: string; exchange?: string }, b: { symbol: string; exchange?: string }) =>
   a.symbol === b.symbol && (!a.exchange || !b.exchange || a.exchange === b.exchange);
 
@@ -49,7 +53,7 @@ export function positionTrade(p: Position): ChartTrade {
     key: `position:${p.id}`, kind: "position", id: p.id, symbol: p.symbol, exchange: p.exchange,
     side: p.side === "long" ? "buy" : "sell", name: p.side === "long" ? "Long" : "Short",
     size: p.size, entry: p.entryPrice, stopLoss: p.stopLoss ?? null, takeProfit: p.takeProfit ?? null,
-    status: "Open position", past: false,
+    status: "Open position", past: false, at: p.openedAt ?? null,
   };
 }
 
@@ -63,19 +67,24 @@ function orderTrade(o: Order): ChartTrade {
     entry: (past ? o.avgFillPrice : null) ?? o.price ?? triggerPriceOf(o),
     stopLoss: o.stopLoss ?? null, takeProfit: o.takeProfit ?? null,
     status: o.rawStatus === "PARTIALLY_FILLED" ? "Partly filled" : past ? STATUS_LABEL[o.status] : "Pending", past,
+    at: !past ? null : o.filledSize > 0 ? o.updatedAt : o.createdAt,
   };
 }
 
-/** What "View on chart" opens for an order row, or null when there is nothing useful to show. */
+/** What "View on chart" opens for a working order, or null when there is nothing useful to show. */
 export function tradeOfOrder(o: Order, positions: Position[]): ChartTrade | null {
-  if (o.status === "open") {
-    if (!isProtective(o)) return orderTrade(o);
-    const position = positions.find((p) => samePair(p, o));
-    return position ? positionTrade(position) : null;
-  }
-  if (isProtective(o) || (o.stopLoss == null && o.takeProfit == null)) return null;
-  const trade = orderTrade(o);
-  return trade.entry == null ? null : trade;
+  if (o.status !== "open") return null;
+  if (!isProtective(o)) return orderTrade(o);
+  const position = positions.find((p) => samePair(p, o));
+  return position ? positionTrade(position) : null;
+}
+
+/** What "View on chart" opens for a History row: the position while the trade is open, else the trade as it ended. */
+export function tradeOfRow({ order, entry, exit, stopLoss, takeProfit, position }: TradeRow): ChartTrade | null {
+  if (position) return positionTrade(position);
+  // Never executed and without levels: there is only a price, and nothing happened at it.
+  if (entry == null || (order.filledSize === 0 && stopLoss == null && takeProfit == null)) return null;
+  return { ...orderTrade(order), entry, stopLoss, takeProfit, exit, ...(exit?.complete ? { status: "Closed" } : {}) };
 }
 
 type AccountTrades = { accountId: string | null; positions: Position[]; orders: Order[] };
@@ -87,9 +96,13 @@ export function resolveTrade(focus: TradeFocus | null, { accountId, positions, o
     const position = positions.find((p) => p.id === focus.id);
     return position ? positionTrade(position) : null;
   }
+  if (focus.past) {
+    const row = tradeHistory(orders, positions).find((r) => r.order.id === focus.id);
+    return row ? tradeOfRow(row) : null;
+  }
   const order = orders.find((o) => o.id === focus.id);
   if (!order) return null;
-  if (focus.past || order.status === "open") return tradeOfOrder(order, positions);
+  if (order.status === "open") return tradeOfOrder(order, positions);
   // The order filled while it was on the chart: go on with the position it opened or added to.
   const position = order.status === "filled" && positions.find((p) => samePair(p, order) && (p.side === "long") === (order.side === "buy"));
   return position ? positionTrade(position) : null;
@@ -106,6 +119,7 @@ export function openTradesOn(pair: { symbol: string; exchange?: string }, positi
 // ---- The choice, shared by the Portfolio and Chart pages --------------------------------------------
 
 let current: TradeFocus | null = null;
+let views = 0;
 const listeners = new Set<() => void>();
 
 function set(next: TradeFocus | null) {
@@ -114,13 +128,17 @@ function set(next: TradeFocus | null) {
 }
 
 export function focusTrade(accountId: string, trade: Pick<ChartTrade, "kind" | "id" | "past">) {
-  set({ accountId, kind: trade.kind, id: trade.id, past: trade.past, hidden: false });
+  set({ accountId, kind: trade.kind, id: trade.id, past: trade.past, hidden: false, view: ++views });
+}
+/** The trade on the chart goes on under another id (its order filled); the chart stays where it is. */
+export function continueTradeFocus(trade: Pick<ChartTrade, "kind" | "id" | "past">) {
+  if (current) set({ ...current, kind: trade.kind, id: trade.id, past: trade.past });
 }
 export const clearTradeFocus = () => {
   if (current) set(null);
 };
 export const setTradeFocusHidden = (hidden: boolean) => {
-  if (current) set({ ...current, hidden });
+  if (current) set({ ...current, hidden, view: hidden ? current.view : ++views });
 };
 
 const subscribe = (l: () => void) => {
@@ -129,4 +147,5 @@ const subscribe = (l: () => void) => {
     listeners.delete(l);
   };
 };
-export const useTradeFocus = () => useSyncExternalStore(subscribe, () => current, () => null);
+export const tradeFocus = () => current;
+export const useTradeFocus = () => useSyncExternalStore(subscribe, tradeFocus, () => null);

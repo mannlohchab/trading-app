@@ -97,6 +97,7 @@ export interface Position {
   stopLoss?: number | null;
   takeProfit?: number | null;
   trailingDistance?: number | null;
+  openedAt?: number | null;
   id: string;
   symbol: string;
   side: "long" | "short";

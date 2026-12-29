@@ -37,6 +37,7 @@ type BackendPosition = {
   leverage?: number; swap?: Decimal | null;
   quoteAsset?: string; conversionRate?: Decimal | null;
   stopLoss?: Decimal | null; takeProfit?: Decimal | null; trailingDistance?: Decimal | null;
+  openedAt?: string | null;
 };
 type BackendPortfolio = Partial<PaperAccountSettings> & {
   currency?: string; usedMargin?: Decimal; marginEquity?: Decimal; marginLevel?: Decimal | null;
@@ -175,6 +176,7 @@ function toPosition(p: BackendPosition): Position {
     stopLoss: n(p.stopLoss),
     takeProfit: n(p.takeProfit),
     trailingDistance: n(p.trailingDistance),
+    openedAt: time(p.openedAt) || null,
   };
 }
 
@@ -258,8 +260,11 @@ export async function fetchAccount(userId: string, signal?: AbortSignal): Promis
   return toAccount(await apiFetch<BackendPortfolio>(`/api/v1/paper/accounts/${accountId}/portfolio`, { signal }));
 }
 
+/** How many orders are loaded; older ones are not shown. */
+export const ORDER_PAGE = 100;
+
 /** Newest first. */
-export async function fetchOrders(userId: string, limit = 100, signal?: AbortSignal): Promise<Order[]> {
+export async function fetchOrders(userId: string, limit = ORDER_PAGE, signal?: AbortSignal): Promise<Order[]> {
   const accountId = await paperAccountId(userId);
   const { orders } = await apiFetch<{ orders: BackendOrder[] }>(
     `/api/v1/paper/orders?accountId=${accountId}&limit=${limit}`,

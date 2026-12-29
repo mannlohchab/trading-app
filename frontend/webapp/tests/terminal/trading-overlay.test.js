@@ -2,10 +2,19 @@ import { expect, test } from 'bun:test';
 import { TradingOverlay } from '../../public/terminal/js/app/trading-overlay.js';
 
 const key = 'FX:EURUSD';
+/** Enough of the chart's time axis: 1-minute candles from t = 0, in a 1000 px wide plot. */
+function fakeView() {
+  return {
+    view: { spacing: 8, end: 10 }, plotX0: 0, plotW: 1000, mainPane: {}, raw: { time: [0] }, _userView() {},
+    timeToIndex: t => t / 60,
+    xOf(i) { return this.plotX0 + this.plotW - (this.view.end - i) * this.view.spacing - this.view.spacing / 2; },
+    visibleRange() { return { from: Math.ceil(this.view.end - this.plotW / this.view.spacing), to: Math.floor(this.view.end) }; },
+  };
+}
 function setup(editProtection) {
   const errors = [];
-  const chart = { settings: {}, n: 1, replayCut: null, live: { bid: 1.105, ask: 1.106, ltp: 1.1055 }, invalidate() {} };
-  const cell = { ins: { key, symbol: 'EURUSD', tick: 0.0001, type: 'FOREX' } };
+  const chart = { settings: {}, n: 1, replayCut: null, live: { bid: 1.105, ask: 1.106, ltp: 1.1055 }, invalidate() {}, ...fakeView() };
+  const cell = { feed: { noMore: true, loadMore: async () => 0 }, ins: { key, symbol: 'EURUSD', tick: 0.0001, type: 'FOREX' } };
   const overlay = new TradingOverlay(chart, cell, { editProtection, hostError: message => errors.push(message) });
   overlay.setData({
     hosted: true, key, positions: [{ id: 'p1', qty: 2000, avg: 1.10, sl: 1.09, fx: 1 }], orders: [], fills: [],
@@ -76,4 +85,51 @@ test('a past trade is drawn from its own levels and cannot be dragged or closed'
   expect(lines.map(l => l.price)).toEqual([1.11, 1.12]);
   expect(lines.every(l => l.fixed && !l.drag)).toBe(true);
   expect(overlay._text(lines[0]).t).toBe('Sell limit 1 lots @ 1.11000 · Filled');
+});
+
+const past = { side: 'BUY', name: 'Buy limit', qty: 625000, price: 1.06675, sl: 1.0657, tp: 1.0689, status: 'Closed' };
+const opened = async focus => {
+  const { overlay, errors } = setup();
+  Object.assign(overlay.chart, { n: 2000, settings: { rightOffset: 10 } });
+  show(overlay, focus);
+  await Promise.resolve();
+  return { overlay, errors, chart: overlay.chart };
+};
+
+test('"View on chart" draws a few bars from the execution candle, not the whole chart', async () => {
+  const { overlay, chart } = await opened({ id: 'order:old', view: 1, at: 500 * 60 + 20, past });
+  expect(overlay.focusSpan()).toEqual({ from: 500, to: 512 });
+  const box = overlay._focusBox();
+  expect(box.x1 - box.x0).toBe(12 * 8);
+  expect(Math.abs((box.x0 + box.x1) / 2 - 500)).toBeLessThan(10);      // in the middle of the plot
+  overlay.data.focus.exitAt = 515 * 60;
+  expect(overlay.focusSpan()).toEqual({ from: 500, to: 517 });         // through a near exit
+  overlay.data.focus.exitAt = 1900 * 60;
+  expect(overlay.focusSpan()).toEqual({ from: 500, to: 530 });         // never deep into later candles
+  chart.view.end = 1500;                                               // scrolled away: nothing drawn, and the price scale is free
+  expect(overlay._focusBox()).toBeNull();
+  expect(overlay.scaleLevels()).toEqual([]);
+});
+
+test('opening the trade again goes back to it; an account refresh leaves the chart where the user put it', async () => {
+  const focus = { id: 'order:old', view: 1, at: 500 * 60, past };
+  const { overlay, chart } = await opened(focus);
+  const end = chart.view.end;
+  Object.assign(chart.view, { end: 1500, spacing: 60 });
+  show(overlay, { ...focus });
+  expect(chart.view.end).toBe(1500);
+  show(overlay, { ...focus, view: 2 });
+  expect(chart.view).toEqual({ end: expect.any(Number), spacing: 16 });
+  expect(overlay._focusBox()).not.toBeNull();
+  Object.assign(chart.view, { end: 1500, spacing: 8 });
+  overlay.recentre();                                                  // new candles, e.g. another timeframe
+  expect(chart.view.end).toBe(end);
+});
+
+test('a fresh trade sits left of its label room; one older than the candles says so', async () => {
+  const { overlay, chart } = await opened({ id: 'order:old', view: 1, at: 1999 * 60, past });
+  expect(chart.plotW - overlay._focusBox().x1).toBeGreaterThan(230);
+  const old = await opened({ id: 'order:old', view: 1, at: -600, past });
+  expect(old.errors[0]).toContain('longer timeframe');
+  expect(old.overlay._focusBox()).toBeNull();
 });

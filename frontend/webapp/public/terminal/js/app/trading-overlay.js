@@ -2,7 +2,7 @@
 // working order lines and TP/SL bracket lines. Lines are dragged to change price, TP/SL handles are dragged out of a
 // position or entry-order line, the X closes / cancels. Drawn on the chart's base canvas through chart.trading hooks.
 import { pipSize } from '../drawings/tools.js';
-import { protectionIssue, snapTradePrice, stackLabels, stopOrderIssue, tradeDecimal, tradePreview } from './trade-line-math.js';
+import { focusBars, focusViewEnd, placeFocusLabels, protectionIssue, snapTradePrice, stackLabels, stopOrderIssue, tradeDecimal, tradePreview } from './trade-line-math.js';
 import { fmtPrice, decimalsFor } from '../core/util.js';
 import { pnl, projected, fmtMoney as fmtMoneyINR, fmtQty, typeLabel, orderPrice, roundTick } from './paper-math.js';
 
@@ -10,6 +10,7 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu,
 const C = { buy: '#2962ff', sell: '#f23645', tp: '#089981', sl: '#f23645', up: '#089981', down: '#f23645' };
 const REPLAY_BUY = '#ff9800';       // buy lines and markers during Bar Replay
 const H = 20;                      // label height
+const LABEL_ROOM = 250;            // px kept right of a trade opened with "View on chart" for its labels
 
 function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
@@ -18,6 +19,7 @@ export class TradingOverlay {
     this.chart = chart; this.cell = cell; this.actions = actions;
     this.data = { pos: null, orders: [], fills: [], meta: null };
     this.hits = []; this.lines = []; this.drag = null; this.hot = null;
+    this._centred = null;              // the opening of the focused trade the chart has already gone to
     chart.trading = this;
     const s = chart.settings;
     for (const k of ['tradePositions', 'tradeOrders', 'tradeExecutions']) if (s[k] === undefined) s[k] = true;
@@ -34,9 +36,8 @@ export class TradingOverlay {
       const current = row?.[kind === 'handle' ? field : line.field];
       if (!row || (kind === 'click' ? current == null : Math.abs(current - price) < this.tick / 2)) this.pending = null;
     }
-    // A newly opened trade brings its levels into view, also on a price scale dragged by hand.
-    if (d.focus && d.focus.id !== this.data.focus?.id && this.chart.mainPane) this.chart.mainPane.auto = true;
     this.data = d;
+    this._centre();
     this.chart.invalidate();
   }
   /** Bar Replay: draw the replay account instead of the paper account (d = {pos, orders, fills, meta, fmtMoney}); null restores paper. */
@@ -49,10 +50,48 @@ export class TradingOverlay {
   get buyColor() { return this.mode === 'replay' ? REPLAY_BUY : C.buy; }
   /** The one trade to show ("View on chart"): {id, hidden, past}. Null shows them all. */
   get focus() { return this.on && this.hosted ? this.data.focus || null : null; }
-  /** Prices the automatic price scale has to keep on screen. */
+  /** The candles the focused trade is drawn over: from the one it was executed in, or the latest while it waits.
+   *  Null when that candle is older than the loaded history. */
+  focusSpan() {
+    const F = this.focus, ch = this.chart;
+    if (!F) return null;
+    const barOf = t => Math.min(ch.n - 1, Math.floor(ch.timeToIndex(t) + 1e-6));
+    const from = F.at == null ? ch.n - 1 : barOf(F.at);
+    return from < 0 ? null : focusBars(from, F.exitAt == null ? null : barOf(F.exitAt));
+  }
+  /** Its left and right edge in pixels, or null when it is scrolled out of view. */
+  _focusBox() {
+    const span = this.focusSpan(), ch = this.chart;
+    if (!span) return null;
+    const x = ch.xOf(span.from), end = Math.max(x + 24, ch.xOf(span.to));
+    const x0 = Math.max(ch.plotX0, x), x1 = Math.min(ch.plotX0 + ch.plotW, end);
+    return x1 - x0 < 2 ? null : { x0, x1 };
+  }
+  /** New candles (another timeframe or pair) reset the view: go back to the focused trade. */
+  recentre() { this._centred = null; this._centre(); }
+  /** Takes the chart to the focused trade, once each time it is opened or shown again. After that the user is free to scroll. */
+  async _centre() {
+    const F = this.focus, ch = this.chart, feed = this.cell.feed;
+    if (!F || F.hidden || F.view === this._centred) return;
+    this._centred = F.view;
+    const job = this._centring = (this._centring || 0) + 1;
+    if (F.at != null) for (let k = 0; k < 25 && ch.raw.time[0] > F.at && !feed.noMore; k++) {
+      if (!(await feed.loadMore()) && !feed.noMore) await new Promise(r => setTimeout(r, 1500));
+      if (job !== this._centring || this.focus?.view !== F.view || this.focus.hidden) return;
+    }
+    const span = this.focusSpan();
+    if (!span) return this.actions.hostError?.('This trade is older than the candles available on this timeframe. Choose a longer timeframe to see it.');
+    const v = ch.view;
+    v.spacing = Math.max(6, Math.min(v.spacing, 16));
+    v.end = focusViewEnd(span, { visible: ch.plotW / v.spacing, latest: ch.n - 1 + ch.settings.rightOffset, labelBars: LABEL_ROOM / v.spacing });
+    ch.mainPane.auto = true;                                  // its levels fit, also on a price scale dragged by hand
+    ch._userView(); ch.invalidate();
+    if (ch.visibleRange().from < 40) feed.loadMore();
+  }
+  /** Prices the automatic price scale has to keep on screen, while the trade itself is. */
   scaleLevels() {
     const F = this.focus;
-    if (!F || F.hidden) return [];
+    if (!F || F.hidden || !this._focusBox()) return [];
     const { positions, orders } = this.data;
     const x = F.past || positions.find(p => 'position:' + p.id === F.id) || orders.find(o => 'order:' + o.id === F.id);
     return x ? [x.avg, x.price, x.trigger, x.sl, x.tp].filter(v => v > 0) : [];
@@ -215,14 +254,14 @@ export class TradingOverlay {
 
   // ---------------------------------------------------------------- render
   render(c, p) {
-    this.hits = []; this.lines = [];
+    this.hits = []; this.lines = []; this._marks = [];
     if (!this.on) return;
     const ch = this.chart, x0 = ch.plotX0, w = ch.plotW;
     c.save(); c.font = '11px ' + FONT; c.textBaseline = 'middle';
     if (ch.settings.tradeExecutions !== false && !ch.disp?.synthetic) this._renderFills(c, p);
     if (this.draft) this._renderZones(c, p);
     const lines = this.lines = this._build(), placed = [];
-    if (this.focus) this._renderFocusZones(c, p, lines);
+    if (this.focus) { this._renderFocus(c, p, lines); c.restore(); return; }
     const onScreen = y => y >= p.top - 2 && y <= p.top + p.height + 2;
     const labels = this.hosted
       ? stackLabels(lines.map(L => [L, Math.round(ch.yOf(p, L.price)) + 0.5]).filter(([, y]) => onScreen(y)), H + 2, p.top + H / 2, p.top + p.height - H / 2) : null;
@@ -256,8 +295,50 @@ export class TradingOverlay {
       c.fillStyle = fill; c.fillRect(x, Math.min(y, y2), w, Math.abs(y2 - y));
     }
   }
-  /** Risk (red) and reward (green) of the trade opened with "View on chart", across the chart. */
-  _renderFocusZones(c, p, lines) {
+  /** The trade opened with "View on chart": zones, lines and labels in a compact window at its own candles. */
+  _renderFocus(c, p, lines) {
+    const ch = this.chart, box = this._focusBox();
+    if (!box) { this.lines = []; return; }
+    this._renderFocusZones(c, p, lines, box);
+    const shown = [];
+    for (const L of lines) {
+      const y = L.y = Math.round(ch.yOf(p, L.price)) + 0.5;
+      L.x0 = box.x0; L.x1 = box.x1;
+      if (y < p.top - 2 || y > p.top + p.height + 2) continue;
+      shown.push(L);
+      c.strokeStyle = L.color; c.lineWidth = L.solid ? 1.5 : 1; c.setLineDash(L.solid ? [] : [5, 4]);
+      c.beginPath(); c.moveTo(box.x0, y); c.lineTo(box.x1, y); c.stroke(); c.setLineDash([]);
+    }
+    const area = { left: ch.plotX0 + 4, right: ch.plotX0 + ch.plotW - 6, top: p.top + 2, bottom: p.top + p.height - 2 };
+    const entry = lines.find(L => L.kind === 'pos' || L.kind === 'order' || L.kind === 'past');
+    const pill = this._pillRect();
+    const labels = shown.map(L => ({ L, y: L.y, out: entry && L.price < entry.price ? 1 : -1,
+      w: this._segments(c, L, area.right - area.left).reduce((a, s) => a + s.w, 0) }));
+    const at = placeFocusLabels(labels, box, area, H, r => this._covered(p, r, pill));
+    for (const [i, { L, y, w }] of labels.entries()) {
+      const { x, y: ly } = at[i];
+      // A short leader ties a label that had to move to its line.
+      const from = Math.max(box.x0, Math.min(x + w / 2, box.x1)), to = Math.max(x, Math.min(from, x + w));
+      if (Math.abs(to - from) > 1 || Math.abs(ly - y) > H / 2) { c.strokeStyle = L.color; c.lineWidth = 1; c.beginPath(); c.moveTo(from, y); c.lineTo(to, ly); c.stroke(); }
+      this._label(c, L, x + w, ly, area.right - area.left);
+    }
+  }
+  /** The page's trade pill floats over the chart: where it is on this chart, or null. */
+  _pillRect() {
+    const pill = this.data.focus?.pill, at = pill && this.chart.cv?.getBoundingClientRect();
+    return at ? { x: pill.x - at.left, y: pill.y - at.top, w: pill.w, h: pill.h } : null;
+  }
+  /** How many candles and execution marks a rectangle would hide; behind the pill it could not be read at all. */
+  _covered(p, r, pill) {
+    const ch = this.chart, d = ch.disp, half = ch.view.spacing / 2;
+    const a = Math.max(0, Math.ceil(ch.indexAtX(r.x - half))), b = Math.min(ch.n - 1, Math.floor(ch.indexAtX(r.x + r.w + half)));
+    let n = pill && r.x < pill.x + pill.w && pill.x < r.x + r.w && r.y < pill.y + pill.h && pill.y < r.y + r.h ? 200 : 0;
+    for (let i = a; i <= b; i++) if (ch.yOf(p, d.high[i]) < r.y + r.h && ch.yOf(p, d.low[i]) > r.y) n++;
+    for (const f of this._marks || []) if (f.x + 30 > r.x && f.x - 30 < r.x + r.w && f.top < r.y + r.h && f.bottom > r.y) n += 2;
+    return n;
+  }
+  /** Risk (red) and reward (green) of that trade. */
+  _renderFocusZones(c, p, lines, box) {
     const ch = this.chart, entry = lines.findLast(L => L.kind === 'pos' || L.kind === 'order' || L.kind === 'past');
     if (!entry) return;
     const y = ch.yOf(p, entry.price);
@@ -268,10 +349,12 @@ export class TradingOverlay {
       if ((L.price > entry.price) !== (target === (L.side === 'BUY'))) continue;
       const y2 = ch.yOf(p, L.price);
       c.fillStyle = target ? 'rgba(8, 153, 129, .10)' : 'rgba(242, 54, 69, .10)';
-      c.fillRect(ch.plotX0, Math.min(y, y2), ch.plotW, Math.abs(y2 - y));
+      c.fillRect(box.x0, Math.min(y, y2), box.x1 - box.x0, Math.abs(y2 - y));
     }
   }
-  _label(c, L, right, y) {
+  /** A label's parts with their widths, within `room` pixels. */
+  _segments(c, L, room) {
+    c.font = '11px ' + FONT;                                  // the execution marks leave a smaller one behind
     const segs = [], tx = this._text(L), ro = !!this.data.readonly || !!L.fixed;   // readonly: a session review, nothing to edit
     const fixed = ro || !!this.data.fixed || (this.hosted && !!this.pending);   // fixed: lines close and cancel, but orders cannot be changed
     if (L.canSL && !this.drag && !fixed) segs.push({ t: 'SL', act: 'sl', bg: null, fg: C.sl, border: C.sl });
@@ -287,9 +370,13 @@ export class TradingOverlay {
       const label = segs.find(s => s.act === 'info' || (s.act === 'body' && s.t === tx.t));
       if (label) {
         const controls = segs.filter(s => s !== label).reduce((width, s) => width + s.w, 0);
-        label.w = Math.max(12, Math.min(label.w, right - this.chart.plotX0 - controls));
+        label.w = Math.max(12, Math.min(label.w, room - controls));
       }
     }
+    return segs;
+  }
+  _label(c, L, right, y, room = right - this.chart.plotX0) {
+    const segs = this._segments(c, L, room);
     let x = right - segs.reduce((a, s) => a + s.w, 0); const left = x;
     const top = Math.round(y - H / 2) + 0.5;
     for (const s of segs) {
@@ -310,6 +397,7 @@ export class TradingOverlay {
       const i = Math.min(n - 1, Math.floor(ch.timeToIndex(f.ts) + 1e-6));
       if (i < from - 1 || i > to + 1 || i < 0) continue;
       const x = Math.round(ch.xOf(i)), y = ch.yOf(p, f.price), buy = f.side === 'BUY', col = buy ? this.buyColor : C.sell, s = buy ? 1 : -1;
+      this._marks.push({ x, top: Math.min(y, y + s * 28), bottom: Math.max(y, y + s * 28) });
       c.fillStyle = col; c.beginPath();
       c.moveTo(x, y + s * 1); c.lineTo(x - 5, y + s * 8); c.lineTo(x - 1.5, y + s * 8); c.lineTo(x - 1.5, y + s * 14); c.lineTo(x + 1.5, y + s * 14); c.lineTo(x + 1.5, y + s * 8); c.lineTo(x + 5, y + s * 8); c.closePath(); c.fill();
       c.textAlign = 'center'; c.font = '10px ' + FONT; c.fillText(`${buy ? 'Buy' : 'Sell'} ${this.hosted && this.data.meta?.contractSize ? `${fmtQty(f.qty / this.data.meta.contractSize)} lots` : fmtQty(f.qty)}`, x, y + s * 22);
@@ -332,7 +420,7 @@ export class TradingOverlay {
   // ---------------------------------------------------------------- pointer
   _hitAt(h) {
     for (let k = this.hits.length - 1; k >= 0; k--) { const b = this.hits[k]; if (h.x >= b.x && h.x <= b.x + b.w && h.y >= b.y && h.y <= b.y + b.h) return b; }
-    for (const L of this.lines) if (L.drag && L.y != null && Math.abs(h.y - L.y) <= 3) return { act: 'line', L };
+    for (const L of this.lines) if (L.drag && L.y != null && Math.abs(h.y - L.y) <= 3 && !(h.x < L.x0 || h.x > L.x1)) return { act: 'line', L };
     return null;
   }
   cursor(h) {
