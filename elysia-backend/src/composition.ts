@@ -204,7 +204,7 @@ export async function startJobRunner(modules: ReturnType<typeof composeModules>,
   }
   const runner = new JobRunner({
     queue: backtesting.queue,
-    handlers: [...(sandboxReady ? [backtesting.jobHandler, backtesting.experimentJobHandler] : []), modules.paperTrading.jobHandler, modules.news.jobHandler, ...(modules.market.repairJobHandler ? [modules.market.repairJobHandler] : [])],
+    handlers: [...(sandboxReady ? [backtesting.jobHandler, backtesting.experimentJobHandler] : []), modules.paperTrading.jobHandler, modules.news.jobHandler, ...modules.market.repairJobHandlers],
     workerId,
     concurrency: config.backtesting.jobConcurrency,
     leaseMs: backtesting.leaseMs,

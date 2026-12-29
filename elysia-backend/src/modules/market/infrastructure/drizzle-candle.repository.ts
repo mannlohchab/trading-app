@@ -1,8 +1,8 @@
-import { and, count, desc, eq, gte, lte, max, min, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, lt, lte, max, min, sql } from 'drizzle-orm';
 import { marketCandles } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type { CandleCoverage, CandleRepository } from '../application/ports';
-import { isTimeframe, type Timeframe } from '../domain/market-options';
+import { isTimeframe, TIMEFRAMES, type Timeframe } from '../domain/market-options';
 import { normalizeDecimal } from '../domain/rules';
 import type { Candle } from '../domain/types';
 
@@ -50,6 +50,18 @@ export class DrizzleCandleRepository implements CandleRepository {
     }
   }
 
+  /** Missing volumes and live tick estimates on closed forex candles in [start, before). */
+  async volumeTargets(symbolId: string, start: number, before: number) {
+    const c = marketCandles;
+    const rows = await this.db.select({ timeframe: c.timeframe, openTime: c.openTime, volume: c.volume })
+      .from(c).where(and(
+        eq(c.symbolId, symbolId), inArray(c.timeframe, TIMEFRAMES), eq(c.isClosed, true),
+        gte(c.openTime, start), lt(c.openTime, before), lt(c.closeTime, before),
+        sql`(${c.volume} = 0 or ${c.tradesCount} is not null)`,
+      ));
+    return rows.flatMap(r => isTimeframe(r.timeframe) ? [{ timeframe: r.timeframe, openTime: r.openTime, volume: Number(r.volume) }] : []);
+  }
+
   /** Sets the volume of rows already stored, touching nothing else. Returns how many changed. */
   async fillVolumes(symbolId: string, timeframe: Timeframe, volumes: { openTime: number; volume: string }[]) {
     let changed = 0;
@@ -61,7 +73,7 @@ export class DrizzleCandleRepository implements CandleRepository {
         .from(sql`(values ${values}) as v(open_time, volume)`)
         .where(and(
           eq(marketCandles.symbolId, symbolId), eq(marketCandles.timeframe, timeframe),
-          sql`${marketCandles.openTime} = v.open_time`,
+          eq(marketCandles.isClosed, true), sql`${marketCandles.openTime} = v.open_time`,
           sql`(${marketCandles.volume} = 0 or ${marketCandles.tradesCount} is not null)`,
           sql`${marketCandles.volume} <> v.volume`,
         ))

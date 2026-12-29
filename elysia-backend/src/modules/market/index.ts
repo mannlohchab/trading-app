@@ -7,6 +7,7 @@ import type { UserGuard } from '../identity';
 import { PostgresJobQueue } from '../system/jobs';
 import { InstrumentCatalogService } from './application/instrument-catalog.service';
 import { LiveMarketHub } from './application/live-market.hub';
+import { ForexVolumeBackfill } from './application/forex-volume-backfill';
 import { ForexCandleRepair } from './application/forex-candle-repair';
 import { MarketDataService } from './application/market-data.service';
 import type { CandleRepository, Clock, InstrumentRepository, LiveFeed, MarketDataProvider } from './application/ports';
@@ -42,6 +43,8 @@ export type { Candle, Instrument, Ticker } from './domain/types';
 export type ExchangeAdapters = {
   provider: MarketDataProvider;
   feed?: LiveFeed;
+  /** Direct REST history for volume repairs, without live estimates or chart caches. */
+  volumeHistory?: Pick<EodhdHttp, 'intraday' | 'daily'>;
   /**
    * Called once the candle and instrument repositories exist. EODHD uses it to keep minute bars
    * in Postgres and, on the API process, to open the stream without waiting for the first chart.
@@ -87,7 +90,8 @@ export type EodhdSettings = { apiKey: string; baseUrl?: string; streamUrl?: stri
 export function eodhdAdapters(settings: EodhdSettings): ExchangeAdapters {
   const log = (message: string, error?: unknown) => console.warn(`[market:eodhd] ${message}`, error ?? '');
   const info = (message: string) => console.info(`[market:eodhd] ${message}`);
-  const provider = new EodhdRestProvider({ http: new EodhdHttp({ apiKey: settings.apiKey, baseUrl: settings.baseUrl }), log });
+  const http = new EodhdHttp({ apiKey: settings.apiKey, baseUrl: settings.baseUrl });
+  const provider = new EodhdRestProvider({ http, log });
   const feed = new EodhdLiveFeed({
     apiKey: settings.apiKey,
     url: settings.streamUrl,
@@ -101,6 +105,7 @@ export function eodhdAdapters(settings: EodhdSettings): ExchangeAdapters {
   return {
     provider,
     feed,
+    volumeHistory: http,
     whenReady({ candles, instruments, connect }) {
       const minuteStore = new EodhdMinuteStore({ candles, instruments, log });
       feed.useMinuteLog(minuteStore);
@@ -208,11 +213,14 @@ export function createMarketModule(deps: {
   const connect = deps.connectMarketFeeds !== false;
   for (const exchange of deps.exchanges) exchange.whenReady?.({ candles, instruments, connect });
   const eodhd = providers.find((provider): provider is EodhdRestProvider => provider instanceof EodhdRestProvider);
-  const repair = eodhd ? new ForexCandleRepair({
-    provider: eodhd, instruments, candles, queue: new PostgresJobQueue(deps.db, () => clock.now()),
+  const repairDeps = {
+    instruments, candles, queue: new PostgresJobQueue(deps.db, () => clock.now()),
     now: () => clock.now().getTime(),
-    log: (message, fields) => console.info(`[market:repair] ${message}`, fields ?? {}),
-  }) : null;
+    log: (message: string, fields?: Record<string, unknown>) => console.info(`[market:repair] ${message}`, fields ?? {}),
+  };
+  const repair = eodhd ? new ForexCandleRepair({ ...repairDeps, provider: eodhd }) : null;
+  const http = deps.exchanges.find(e => e.provider === eodhd)?.volumeHistory;
+  const backfill = eodhd && http ? new ForexVolumeBackfill({ ...repairDeps, http, symbols: eodhd.fixedSymbols() }) : null;
 
   let syncTimer: ReturnType<typeof setInterval> | undefined;
   let repairTimer: ReturnType<typeof setInterval> | undefined;
@@ -220,7 +228,7 @@ export function createMarketModule(deps: {
     catalog,
     service,
     hub,
-    repairJobHandler: repair?.jobHandler,
+    repairJobHandlers: [...(repair ? [repair.jobHandler] : []), ...(backfill ? [backfill.jobHandler] : [])],
     routes: marketRoutes({ service, hub, requireActiveUser: deps.requireActiveUser, defaultExchange: deps.defaultExchange ?? providers[0]?.exchange ?? 'BINANCE' }),
     /** Syncs stale catalogs now and every few hours. */
     startCatalogSync(everyMs = 6 * 3_600_000) {
@@ -230,7 +238,10 @@ export function createMarketModule(deps: {
     },
     async startRepairScheduling(everyMs = 5 * 60_000) {
       if (!repair) return;
-      const run = () => repair.schedule().catch(error => log('Scheduling forex candle repair failed', error));
+      const run = () => Promise.all([
+        repair.schedule().catch(error => log('Scheduling forex candle repair failed', error)),
+        backfill?.schedule().catch(error => log('Scheduling forex volume backfill failed', error)),
+      ]);
       await run();
       repairTimer = setInterval(run, everyMs);
     },

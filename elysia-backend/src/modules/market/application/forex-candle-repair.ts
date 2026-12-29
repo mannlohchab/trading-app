@@ -1,7 +1,7 @@
 // Recurring EURUSD repair on the existing durable job queue. Stored live minutes repair recent
 // gaps on every intraday timeframe without an upstream call; the daily pass retries EODHD after
 // its delayed history arrives and replaces stored candles on every chart timeframe.
-import { createHash } from 'node:crypto';
+import { marketJobId } from './market-job-id';
 import type { Timeframe } from '../domain/market-options';
 import type { Candle } from '../domain/types';
 import { normalizeDecimal } from '../domain/rules';
@@ -24,12 +24,6 @@ const SIZE: Record<(typeof RECENT_TIMEFRAMES)[number], number> = { '5m': 5, '15m
 
 type Mode = 'recent' | 'daily';
 type Log = (message: string, fields?: Record<string, unknown>) => void;
-
-/** Stable UUID: a restarted scheduler cannot enqueue a completed slot again. */
-function slotId(mode: Mode, at: number): string {
-  const hex = createHash('sha256').update(`${FOREX_CANDLE_REPAIR_JOB}:${SYMBOL}:${mode}:${at}`).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
 
 export function repairSlots(now: number) {
   return {
@@ -110,7 +104,7 @@ export class ForexCandleRepair {
     const { recent, daily } = repairSlots((this.deps.now ?? Date.now)());
     for (const [mode, at] of [['recent', recent], ['daily', daily]] as const) {
       await this.deps.queue.enqueueOnce({
-        id: slotId(mode, at), type: FOREX_CANDLE_REPAIR_JOB,
+        id: marketJobId(`${FOREX_CANDLE_REPAIR_JOB}:${SYMBOL}:${mode}:${at}`), type: FOREX_CANDLE_REPAIR_JOB,
         payload: { mode, at }, availableAt: new Date(at), maxAttempts: 4,
       });
     }
