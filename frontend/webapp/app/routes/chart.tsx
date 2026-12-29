@@ -83,7 +83,9 @@ const NO_PANELS: TerminalPanels = { right: null, bottom: null };
 
 function Terminal() {
   const [layout, setLayout] = useTerminalLayout();
-  const { setOrderSideFocus } = useTradingStore();
+  const { symbol, setOrderSideFocus } = useTradingStore();
+  const [replaying, setReplaying] = useState(false);
+  const canTrade = !replaying && [EXCHANGE, "FOREX"].includes(exchangeOf(symbol));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [termPanels, setTermPanels] = useState<TerminalPanels>(NO_PANELS);
   /** Both side panels fit next to the chart. */
@@ -101,6 +103,7 @@ function Terminal() {
     if (layout.dockTool !== tool) setTool(tool);
   };
   const openTicket = (side: Side) => {
+    if (!canTrade) return;
     setOrderSideFocus(side);
     setPanel("order", true);
   };
@@ -114,7 +117,7 @@ function Terminal() {
   /** The terminal asked for one of the page's panels (its Trade button, a chart menu, its panel list). */
   const hostPanel = useRef<(id: string) => void>(() => {});
   hostPanel.current = (id: string) => {
-    if (id === "trade") setPanel("order", true);
+    if (id === "trade" && canTrade) setPanel("order", true);
     else if (id === "ai") setPanel("ai", true);
     else if (id === "watchlist" || id === "alerts" || id === "objects") openTool(id);
     else if (id === "depth") openTool("book");
@@ -129,9 +132,11 @@ function Terminal() {
   const panelShortcuts = useMemo<Shortcut[]>(
     () => [
       { id: "help", keys: "?", description: "Show keyboard shortcuts", group: "General", run: () => setShortcutsOpen(true) },
-      { id: "panel.trade", keys: "Shift+T", description: "Trade panel", group: "Panels", run: () => setPanel("order", !layout.orderOpen) },
-      { id: "panel.buy", keys: "Shift+B", description: "Buy ticket", group: "Panels", run: () => openTicket("buy") },
-      { id: "panel.sell", keys: "Shift+S", description: "Sell ticket", group: "Panels", run: () => openTicket("sell") },
+      ...(canTrade ? [
+        { id: "panel.trade", keys: "Shift+T", description: "Trade panel", group: "Panels", run: () => setPanel("order", !layout.orderOpen) },
+        { id: "panel.buy", keys: "Shift+B", description: "Buy ticket", group: "Panels", run: () => openTicket("buy") },
+        { id: "panel.sell", keys: "Shift+S", description: "Sell ticket", group: "Panels", run: () => openTicket("sell") },
+      ] satisfies Shortcut[] : []),
       { id: "panel.ai", keys: "Shift+A", description: "AI assistant", group: "Panels", run: () => setPanel("ai", !layout.aiOpen) },
       { id: "panel.watchlist", keys: "Shift+W", description: "Watchlist", group: "Panels", run: () => setTool("watchlist") },
       { id: "panel.book", keys: "Shift+D", description: "Order book & time and sales", group: "Panels", run: () => setTool("book") },
@@ -149,7 +154,7 @@ function Terminal() {
     ],
     // setPanel/setTool/openTicket only close over `wide` and stable setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layout.orderOpen, layout.aiOpen, wide],
+    [layout.orderOpen, layout.aiOpen, wide, canTrade],
   );
   useShortcuts(panelShortcuts);
 
@@ -166,15 +171,19 @@ function Terminal() {
           <AiPanel onClose={() => setPanel("ai", false)} />
         </SidePanelFrame>
       )}
-      {layout.orderOpen && (
+      {canTrade && layout.orderOpen && (
         <SidePanelFrame
           label="Resize trade panel"
+          tradeTicket
           width={layout.orderWidth}
           limits={LIMITS.orderWidth}
           defaultWidth={DEFAULT_LAYOUT.orderWidth}
           onWidth={(orderWidth) => setLayout({ orderWidth })}
         >
-          <OrderForm onClose={() => setPanel("order", false)} />
+          <OrderForm onClose={() => {
+            setPanel("order", false);
+            document.getElementById("chart-trade-button")?.focus();
+          }} />
         </SidePanelFrame>
       )}
       {layout.dockTool && layout.dockTool !== "community" && (
@@ -194,6 +203,8 @@ function Terminal() {
         </SidePanelFrame>
       )}
       <RightDock
+        tradeOpen={canTrade && layout.orderOpen}
+        onToggleTrade={canTrade ? () => setPanel("order", !layout.orderOpen) : undefined}
         aiOpen={layout.aiOpen}
         onToggleAi={() => setPanel("ai", !layout.aiOpen)}
         dockTool={layout.dockTool}
@@ -207,13 +218,14 @@ function Terminal() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-ex-bg">
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <ChartFrame
           aiDocked={layout.aiOpen}
           onToggleAi={(open) => setPanel("ai", open)}
           onHostPanel={(id) => hostPanel.current(id)}
           onPanels={setTermPanels}
-          onTrade={() => setPanel("order", true)}
+          onTrade={() => { if (canTrade) setPanel("order", true); }}
+          onReplay={setReplaying}
         />
         {side}
       </div>
@@ -261,6 +273,7 @@ function ChartFrame({
   onHostPanel,
   onPanels,
   onTrade,
+  onReplay,
 }: {
   aiDocked: boolean;
   onToggleAi: (open: boolean) => void;
@@ -268,6 +281,7 @@ function ChartFrame({
   onPanels: (panels: TerminalPanels) => void;
   /** An order was started on the chart: the ticket is filled in and should be on screen. */
   onTrade: () => void;
+  onReplay: (replaying: boolean) => void;
 }) {
   const { symbol, setSymbol, interval, setInterval: setChartInterval, positions, openOrders, stopOrders, fills, closePosition, cancelOrder } = useTradingStore();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -284,8 +298,8 @@ function ChartFrame({
   const [replaying, setReplaying] = useState(false);
   const area = useChartArea(t);
   const dialogOpen = useTerminalDialog(t);
-  const handlers = useRef({ onHostPanel, onPanels, onTrade });
-  handlers.current = { onHostPanel, onPanels, onTrade };
+  const handlers = useRef({ onHostPanel, onPanels, onTrade, onReplay });
+  handlers.current = { onHostPanel, onPanels, onTrade, onReplay };
   const trading = useRef<HostTrading>(null!);
   trading.current = { positions, working: [...openOrders, ...stopOrders], fills, closePosition, cancelOrder };
 
@@ -313,15 +327,21 @@ function ChartFrame({
       }
     };
     follow(t.activeCell);
+    const replayChanged = (active: boolean) => {
+      setReplaying(active);
+      handlers.current.onReplay(active);
+    };
+    replayChanged(!!t.replay);
     onPanels({ right: t.rightOpen ?? null, bottom: null });
     if (t.theme !== currentTheme()) t.setTheme(currentTheme());
     const win = t.activeCell?.el.ownerDocument.defaultView;
     const offs = [
       t.on("symbol", follow),
       t.on("active", follow),
-      t.on("replay", setReplaying),
+      t.on("replay", replayChanged),
       t.on("hostpanel", (id) => handlers.current.onHostPanel(id)),
       t.on("hosttrade", (o) => {
+        if (t.replay) return;
         setOrderDraft({ symbol: o.key.slice(o.key.indexOf(":") + 1), side: o.side, type: o.type, ...(o.price ? { price: o.price } : {}) });
         handlers.current.onTrade();
       }),
@@ -481,16 +501,19 @@ function SidePanelFrame({
   defaultWidth,
   onWidth,
   children,
+  tradeTicket = false,
 }: {
   label: string;
   width: number;
+  tradeTicket?: boolean;
   limits: readonly [number, number];
   defaultWidth: number;
   onWidth: (width: number) => void;
   children: ReactNode;
 }) {
   return (
-    <aside className="panel-lg relative flex shrink-0 flex-col border-l border-ex-border bg-ex-panel" style={{ width }}>
+    <aside className={`panel-lg relative flex shrink-0 flex-col border-l border-ex-border bg-ex-panel ${tradeTicket ? "max-md:absolute max-md:inset-y-0 max-md:right-14 max-md:z-20 max-md:max-w-[calc(100%_-_3.5rem)]" : ""}`}
+      style={{ width }}>
       <Splitter
         axis="x"
         grow="left"
@@ -500,7 +523,7 @@ function SidePanelFrame({
         max={limits[1]}
         defaultValue={defaultWidth}
         onChange={onWidth}
-        className="left-0"
+        className={`left-0 ${tradeTicket ? "max-md:hidden" : ""}`}
       />
       {children}
     </aside>

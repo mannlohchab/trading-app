@@ -3,7 +3,15 @@ export type Interval = "1m" | "5m" | "15m" | "30m" | "1h" | "4h" | "1d" | "1w";
 
 export type Side = "buy" | "sell";
 
-export type OrderType = "market" | "limit" | "stop";
+export type OrderType = "market" | "limit" | "stop" | "stop-limit";
+export type PaperExchange = "BINANCE" | "FOREX";
+export type TimeInForce = "GTC" | "DAY" | "GTD" | "IOC" | "FOK";
+
+export interface PaperAccountSettings {
+  accountType: "STANDARD" | "RAW";
+  forexLeverage: number;
+  cryptoLeverage: number;
+}
 
 export type OrderStatus = "open" | "filled" | "canceled" | "rejected" | "expired";
 
@@ -39,6 +47,13 @@ export interface Ticker {
 }
 
 export interface Order {
+  exchange?: string;
+  stopPrice?: number | null;
+  stopLoss?: number | null;
+  takeProfit?: number | null;
+  trailingDistance?: number | null;
+  expiresAt?: string | null;
+  parentOrderId?: string | null;
   id: string;
   symbol: string;
   side: Side;
@@ -61,6 +76,7 @@ export interface Order {
 }
 
 export interface Fill {
+  exchange?: string;
   id: string;
   orderId: string;
   symbol: string;
@@ -71,6 +87,12 @@ export interface Fill {
 }
 
 export interface Position {
+  exchange?: string;
+  leverage?: number;
+  swap?: number | null;
+  stopLoss?: number | null;
+  takeProfit?: number | null;
+  trailingDistance?: number | null;
   id: string;
   symbol: string;
   side: "long" | "short";
@@ -83,10 +105,16 @@ export interface Position {
 }
 
 /** The paper account the terminal trades on, valued at current prices. */
-export interface Account {
+export interface Account extends Partial<PaperAccountSettings> {
+  currency?: string;
+  usedMargin?: number | null;
+  marginEquity?: number | null;
+  marginLevel?: number | null;
+  marginCallAt?: string | null;
+  totalSwap?: number | null;
   id: string;
   startingBalance: number;
-  /** Cash not tied up in positions or open orders. */
+  /** Free margin available for new orders. */
   available: number;
   reserved: number;
   /** Null when some position has no current price. */
@@ -100,6 +128,13 @@ export interface Account {
 }
 
 export interface PlaceOrderInput {
+  exchange?: PaperExchange;
+  reduceOnly?: boolean;
+  timeInForce?: TimeInForce;
+  expiresAt?: string;
+  stopLoss?: string;
+  takeProfit?: string;
+  trailingDistance?: string;
   side: Side;
   type: OrderType;
   /** Base-asset quantity as a decimal string. */
