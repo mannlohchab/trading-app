@@ -122,10 +122,12 @@ export class LiveMarketHub {
     return this.topics.size;
   }
 
-  stop() {
-    for (const feed of this.feeds.values()) feed.stop();
+  /** Resolves once the feeds have saved what they still held. */
+  async stop() {
+    const stopped = [...this.feeds.values()].map(feed => feed.stop());
     this.clients.clear();
     this.topics.clear();
+    await Promise.all(stopped);
   }
 
   private release(clientId: number, keys: string[]) {

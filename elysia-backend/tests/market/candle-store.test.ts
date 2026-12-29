@@ -32,6 +32,13 @@ const hourly = (count: number, from = START): Candle[] =>
   Array.from({ length: count }, (_, i) => candle(from + i * HOUR, String(100 + i), true, 60));
 
 describe('candle store range', () => {
+  test('merge joins the later part of a candle to the stored part', async () => {
+    const part = (open: string, high: string, low: string, close: string): Candle => ({ ...candle(START, close, true, 1), open, high, low, close });
+    await store.saveClosed(symbolId, '1m', [part('1.05', '1.07', '1.04', '1.06')], { merge: true });
+    await store.saveClosed(symbolId, '1m', [part('1.06', '1.065', '1.02', '1.03')], { merge: true });
+    expect(await store.latest(symbolId, '1m', { limit: 5 })).toMatchObject([{ open: '1.05', high: '1.07', low: '1.02', close: '1.03' }]);
+  });
+
   test('provider correction replaces a stored closed bar only when requested', async () => {
     await store.saveClosed(symbolId, '5m', [candle(START, '1.07', true, 5)]);
     await store.saveClosed(symbolId, '5m', [candle(START, '1.08', true, 5)]);

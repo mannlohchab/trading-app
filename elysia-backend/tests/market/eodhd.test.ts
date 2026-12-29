@@ -602,7 +602,7 @@ describe('live feed', () => {
     expect(rows.map(r => [r.openTime, r.close])).toEqual([[utc(10, 30), '1.3'], [utc(10, 31), '1.29']]);
   });
 
-  test('reloads stored minutes and keeps a live bar ahead of the copy that was stored', async () => {
+  test('reloads stored minutes and joins the stored start of a minute to its live part', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });
     const stored = { time: utc(10, 0), open: 1.2, high: 1.2, low: 1.2, close: 1.2 };
@@ -622,8 +622,34 @@ describe('live feed', () => {
     await h.feed.whenRestored();
     expect(h.feed.minuteBars('GBPUSD', 0, Infinity)).toEqual([
       stored,
-      { time: utc(10, 30), open: 1.4, high: 1.4, low: 1.4, close: 1.4 },
+      { time: utc(10, 30), open: 1, high: 1.4, low: 1, close: 1.4 },
     ]);
+  });
+
+  test('a restart inside a minute loses no candle: stop saves the forming minute and the next feed continues it', async () => {
+    const db = new Map<number, EodhdBar>();
+    const minuteLog: EodhdMinuteLog = {
+      load: async symbol => (symbol === 'EURUSD' ? [...db.values()] : []),
+      save: async (symbol, bar) => { if (symbol === 'EURUSD') db.set(bar.time, bar); },
+    };
+    const before = feedHarness({ minuteLog });
+    before.feed.begin();
+    before.sockets[0]!.receive({ status_code: 200 });
+    before.tick('EURUSD', 1.0674, utc(10, 34, 59));
+    before.tick('EURUSD', 1.0675, utc(10, 35, 1));
+    before.tick('EURUSD', 1.0679, utc(10, 35, 10));
+    await before.feed.stop();
+    expect(db.get(utc(10, 35))).toEqual({ time: utc(10, 35), open: 1.0675, high: 1.0679, low: 1.0675, close: 1.0679 });
+
+    const after = feedHarness({ minuteLog });
+    after.setNow(utc(10, 35, 20));
+    after.feed.begin();
+    await after.feed.whenRestored();
+    after.sockets[0]!.receive({ status_code: 200 });
+    after.tick('EURUSD', 1.0676, utc(10, 35, 20));
+    after.tick('EURUSD', 1.0677, utc(10, 36, 1));
+    expect(after.feed.minuteBars('EURUSD', utc(10, 34), Infinity).map(b => b.time)).toEqual([utc(10, 34), utc(10, 35), utc(10, 36)]);
+    expect(db.get(utc(10, 35))).toEqual({ time: utc(10, 35), open: 1.0675, high: 1.0679, low: 1.0675, close: 1.0676 });
   });
 
   test('stop closes the socket and stays down', () => {

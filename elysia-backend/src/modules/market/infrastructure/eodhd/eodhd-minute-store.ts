@@ -90,7 +90,8 @@ export class EodhdMinuteStore implements EodhdMinuteLog {
         continue;
       }
       try {
-        await this.deps.candles.saveClosed(id, '1m', [candle]);
+        // A restart splits a minute in two: the stopping process stored its part, this adds the rest.
+        await this.deps.candles.saveClosed(id, '1m', [candle], { merge: true });
       } catch (error) {
         this.unsaved.set(key, bar);
         for (const [blockedKey, blockedBar] of blocked) if (!this.unsaved.has(blockedKey)) this.unsaved.set(blockedKey, blockedBar);

@@ -233,10 +233,11 @@ export function createMarketModule(deps: {
       repairTimer = setInterval(run, everyMs);
     },
     stopRepairScheduling() { clearInterval(repairTimer); },
-    stop() {
+    /** Resolves once the feeds have saved what they still held. */
+    async stop() {
       clearInterval(syncTimer);
       clearInterval(repairTimer);
-      hub.stop();
+      await hub.stop();
     },
   };
 }

@@ -2,7 +2,8 @@
 // streams every listed pair's bid and ask, several prices a second. Once started it stays connected,
 // because it records one-minute bars for every pair. EODHD's REST history runs hours behind, and
 // those bars fill the recent end of the charts. A minute is handed to `minuteLog` once the next
-// minute starts, so a restart can load it back; the minute still forming stays in memory.
+// minute starts, so a restart can load it back; the minute still forming stays in memory and is
+// handed over when the feed stops, for the next process to continue.
 // Bursts of prices are coalesced: tickers and forming candles are emitted at most every `flushMs`.
 import type { FeedEvent, FeedStatus, LiveFeed } from '../../application/ports';
 import type { Timeframe } from '../../domain/market-options';
@@ -146,13 +147,18 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   /** Resolves when the latest attempt to reload stored minutes has finished. */
   whenRestored() { return this.restoreTask; }
 
-  stop() {
+  /** Closes the stream, then saves the minute still forming for every pair so a restart does not lose it. */
+  async stop() {
     this.stopped = true;
     this.topics = [];
     [this.flushTimer, this.reconnectTimer, this.watchdogTimer].forEach(t => this.clear(t));
     this.flushTimer = this.reconnectTimer = this.watchdogTimer = undefined;
     this.closeSocket();
     this.setStatus('idle');
+    await Promise.all([...this.minutes].map(([symbol, bars]) => {
+      const last = bars.at(-1);
+      return last && this.closedMinute(symbol, last);
+    }));
   }
 
   private start() {
@@ -281,18 +287,22 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
       return;
     }
     // The previous minute has had its last price. Hand off a copy; the forming minute stays here.
-    if (last) this.closedMinute(symbol, last);
+    if (last) void this.closedMinute(symbol, last);
     bars.push({ time, open: bid, high: bid, low: bid, close: bid });
     const keepFrom = time - this.keepMinutes() * MINUTE;
     if (bars[0]!.time < keepFrom) bars.splice(0, bars.findIndex(b => b.time >= keepFrom));
   }
 
   /** Writes one finished minute. Failures stay in the log's own retry; this only reports them. */
-  private closedMinute(symbol: string, bar: EodhdBar) {
+  private async closedMinute(symbol: string, bar: EodhdBar) {
     // Called on the log itself: a detached `save` loses `this`, and EodhdMinuteStore needs it.
     const log = this.minuteLog;
     if (!log) return;
-    void Promise.resolve(log.save(symbol, { ...bar })).catch(error => this.options.log?.(`Saving the ${symbol} minute at ${bar.time} failed`, error));
+    try {
+      await log.save(symbol, { ...bar });
+    } catch (error) {
+      this.options.log?.(`Saving the ${symbol} minute at ${bar.time} failed`, error);
+    }
   }
 
   /** Loads stored minutes once. A failed attempt is tried again from the watchdog. */
@@ -322,7 +332,10 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
     this.loggedRestoreFailure = false;
   }
 
-  /** Folds stored minutes into the buffer. A bar already updated live wins, so a late restore cannot rewind it. */
+  /**
+   * Folds stored minutes into the buffer. A minute held in both was split by a restart: the stored
+   * part came first, so it gives the open, and the live part keeps the close.
+   */
   private mergeStored(symbol: string, stored: EodhdBar[]) {
     const now = this.now();
     const incoming = stored.filter(b =>
@@ -330,7 +343,10 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
     if (!incoming.length) return;
     const byTime = new Map<number, EodhdBar>();
     for (const bar of incoming) byTime.set(bar.time, { ...bar });
-    for (const bar of this.minutes.get(symbol) ?? []) byTime.set(bar.time, bar);
+    for (const bar of this.minutes.get(symbol) ?? []) {
+      const earlier = byTime.get(bar.time);
+      byTime.set(bar.time, earlier ? { ...bar, open: earlier.open, high: Math.max(earlier.high, bar.high), low: Math.min(earlier.low, bar.low) } : bar);
+    }
     const merged = [...byTime.values()].sort((a, b) => a.time - b.time);
     const keepFrom = (merged.at(-1)?.time ?? 0) - this.keepMinutes() * MINUTE;
     const kept = merged.filter(b => b.time >= keepFrom);

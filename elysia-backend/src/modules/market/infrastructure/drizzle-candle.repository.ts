@@ -20,7 +20,7 @@ const toCandle = (r: Row): Candle => ({
 export class DrizzleCandleRepository implements CandleRepository {
   constructor(private readonly db: AppDatabase) {}
 
-  async saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options: { replace?: boolean } = {}) {
+  async saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options: { replace?: boolean; merge?: boolean } = {}) {
     const closed = candles.filter(c => c.isClosed);
     for (let i = 0; i < closed.length; i += CHUNK) {
       const insert = this.db
@@ -37,6 +37,10 @@ export class DrizzleCandleRepository implements CandleRepository {
         closeTime: sql`excluded.close_time`, open: sql`excluded.open`, high: sql`excluded.high`,
         low: sql`excluded.low`, close: sql`excluded.close`, volume: sql`excluded.volume`,
         quoteVolume: sql`excluded.quote_volume`, tradesCount: sql`excluded.trades_count`, isClosed: true,
+      } });
+      // The stored part came first: its open stays, and the later part brings the close.
+      else if (options.merge) await insert.onConflictDoUpdate({ target, set: {
+        high: sql`greatest(${marketCandles.high}, excluded.high)`, low: sql`least(${marketCandles.low}, excluded.low)`, close: sql`excluded.close`,
       } });
       else await insert.onConflictDoNothing({ target });
     }

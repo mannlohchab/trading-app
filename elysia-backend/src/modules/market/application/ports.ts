@@ -32,7 +32,8 @@ export interface LiveFeed {
   onEvent(listener: (event: FeedEvent) => void): void;
   onStatus(listener: (status: FeedStatus) => void): void;
   readonly status: FeedStatus;
-  stop(): void;
+  /** Closes the stream. A feed that still holds unsaved data returns a promise for saving it. */
+  stop(): void | Promise<void>;
 }
 
 /** An active instrument plus its database id. */
@@ -54,8 +55,11 @@ export interface InstrumentRepository {
 export type CandleCoverage = { from: number; to: number; bars: number };
 
 export interface CandleRepository {
-  /** Stores closed candles; `replace` lets authoritative provider history correct existing rows. */
-  saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options?: { replace?: boolean }): Promise<void>;
+  /**
+   * Stores closed candles. An existing row is kept, unless `replace` lets authoritative provider
+   * history correct it, or `merge` joins the later part of a candle to the part already stored.
+   */
+  saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options?: { replace?: boolean; merge?: boolean }): Promise<void>;
   /** Newest `limit` stored candles ending at `endTime` (or the latest), oldest first. */
   latest(symbolId: string, timeframe: Timeframe, options: { limit: number; endTime?: number }): Promise<Candle[]>;
   /**

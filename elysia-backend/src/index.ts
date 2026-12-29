@@ -6,6 +6,7 @@ import { config } from './config';
 import { closeDatabase, pingDatabase, sql } from './db/client';
 import { observeLogs } from './logger';
 import { createMetrics, type DatabaseStats } from './observability/metrics';
+import { shutDown } from './shutdown';
 
 const metrics = config.metrics.port > 0 ? createMetrics({ databaseStats }) : undefined;
 if (metrics) observeLogs(metrics.observeLogEvent);
@@ -39,12 +40,18 @@ if (metricsServer) console.log(`Metrics on ${metricsServer.url}metrics`);
 
 const stopJobs = config.backtesting.runJobs ? await startJobRunner(modules, `api:${hostname()}:${process.pid}`) : async () => {};
 
+let stopping = false;
 const shutdown = async () => {
-  await stopJobs();
-  modules.market.stop();
-  await app.stop();
-  await metricsServer?.stop();
-  await closeDatabase();
+  if (stopping) return;
+  stopping = true;
+  await shutDown({
+    stopJobs,
+    stopServer: async closeActive => { await app.stop(closeActive); },
+    stopMarket: () => modules.market.stop(),
+    stopMetrics: async () => { await metricsServer?.stop(true); },
+    closeDatabase,
+    log: (message, error) => console.warn(message, error ?? ''),
+  });
   process.exit(0);
 };
 process.on('SIGTERM', shutdown);

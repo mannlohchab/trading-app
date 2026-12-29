@@ -11,7 +11,7 @@ console.log('Background jobs worker running');
 
 const shutdown = async () => {
   await stop();
-  modules.market.stop();
+  await modules.market.stop();
   await closeDatabase();
   process.exit(0);
 };
