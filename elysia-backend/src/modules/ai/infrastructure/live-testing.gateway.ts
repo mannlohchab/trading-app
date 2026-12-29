@@ -165,21 +165,25 @@ export function createLiveTestingGateway({ paper, strategies }: { paper: PaperTr
     },
     // ---- The trading terminal's own paper account (the order ticket on the Chart page) ----------
 
-    /** The account the Chart page trades in: the user's first active one, opened with 100,000 USDT when there is none. */
-    async terminalAccountId(userId: string): Promise<string> {
-      const { accounts } = await paper.accounts.list(userId, 10, 0);
-      const active = accounts.find(a => a.status === 'ACTIVE');
-      return active ? active.id : (await paper.accounts.create(userId, { name: 'Main', initialBalance: '100000' })).id;
+    /**
+     * The account the terminal trades in: the one selected in the app when it says so (checked to be
+     * the user's own, and never swapped for another), else their primary one, opened with 100,000
+     * USDT when there is none.
+     */
+    async terminalAccountId(userId: string, selected?: string): Promise<string> {
+      if (selected) return (await paper.accounts.get(userId, selected)).id;
+      const primary = await paper.accounts.primary(userId);
+      return (primary ?? (await paper.accounts.create(userId, { name: 'Main', initialBalance: '100000' }))).id;
     },
     /** Cash, equity, open positions and working orders of that account. */
-    async terminalPortfolio(userId: string) {
-      const accountId = await this.terminalAccountId(userId);
+    async terminalPortfolio(userId: string, selected?: string) {
+      const accountId = await this.terminalAccountId(userId, selected);
       const [summary, working] = await Promise.all([
         paper.portfolio.summary(userId, accountId),
         Promise.all((['PENDING', 'OPEN', 'PARTIALLY_FILLED'] as const).map(status => paper.orders.list(userId, { accountId, status, limit: 50, offset: 0 }))),
       ]);
       return labelledTerminal({
-        accountId, currency: summary.currency,
+        accountId, accountName: summary.name, currency: summary.currency,
         cash: summary.cashBalance, available: summary.availableBalance, reserved: summary.reservedBalance,
         equity: summary.totalEquity, netPnl: summary.netPnl, returnPercent: summary.returnPercent, realizedPnl: summary.realizedPnl, fees: summary.totalFees,
         positions: summary.openPositions.map(p => ({ id: p.id, symbol: p.symbol, side: p.side, quantity: p.quantity, averageEntryPrice: p.averageEntryPrice, markPrice: p.markPrice, unrealizedPnl: p.unrealizedPnl })),
@@ -190,9 +194,9 @@ export function createLiveTestingGateway({ paper, strategies }: { paper: PaperTr
      * Places an order from the terminal's ticket. Sells only reduce what is held (the terminal is
      * spot-style, no shorts). `amount` is in USDT and is turned into a quantity at the order's price.
      */
-    async placeTerminalOrder(userId: string, raw: z.input<typeof terminalOrderSchema>) {
+    async placeTerminalOrder(userId: string, raw: z.input<typeof terminalOrderSchema>, selected?: string) {
       const input = terminalOrderSchema.parse(raw);
-      const accountId = await this.terminalAccountId(userId);
+      const accountId = await this.terminalAccountId(userId, selected);
       const symbol = input.symbol.toUpperCase();
       const rules = await paper.repo.symbolRules(PAPER_EXCHANGE, symbol);
       if (!rules || rules.quoteAsset !== PAPER_CURRENCY) {
@@ -220,9 +224,9 @@ export function createLiveTestingGateway({ paper, strategies }: { paper: PaperTr
       return labelledTerminal({ order: { id: order.id, symbol: order.symbol, side: order.side, type: order.type, status: order.status, quantity: order.quantity, price: order.price, stopPrice: order.stopPrice, filledQuantity: order.filledQuantity, averageFillPrice: order.averageFillPrice, commission: order.commission, rejectReason: order.rejectReason } });
     },
     /** Cancels one working order, the working orders of a pair, or all of them. */
-    async cancelTerminalOrders(userId: string, raw: z.input<typeof terminalCancelSchema>) {
+    async cancelTerminalOrders(userId: string, raw: z.input<typeof terminalCancelSchema>, selected?: string) {
       const input = terminalCancelSchema.parse(raw);
-      const accountId = await this.terminalAccountId(userId);
+      const accountId = await this.terminalAccountId(userId, selected);
       const working = (await Promise.all((['PENDING', 'OPEN', 'PARTIALLY_FILLED'] as const).map(status => paper.orders.list(userId, { accountId, status, limit: 50, offset: 0 })))).flatMap(page => page.orders);
       const symbol = input.symbol?.toUpperCase();
       const targets = input.orderId ? working.filter(o => o.id === input.orderId) : symbol ? working.filter(o => o.symbol === symbol) : working;
@@ -235,9 +239,9 @@ export function createLiveTestingGateway({ paper, strategies }: { paper: PaperTr
       return labelledTerminal({ cancelled, remainingWorkingOrders: working.length - cancelled.length });
     },
     /** Closes the open position in a pair at the market. */
-    async closeTerminalPosition(userId: string, rawSymbol: string) {
+    async closeTerminalPosition(userId: string, rawSymbol: string, selected?: string) {
       const symbol = z.string().min(2).max(30).parse(rawSymbol).toUpperCase();
-      const accountId = await this.terminalAccountId(userId);
+      const accountId = await this.terminalAccountId(userId, selected);
       const held = (await paper.portfolio.summary(userId, accountId)).openPositions.find(p => p.symbol === symbol);
       if (!held) throw new PaperError('NOT_FOUND', `There is no open ${symbol} position.`);
       const result = await paper.positions.close(userId, held.id);

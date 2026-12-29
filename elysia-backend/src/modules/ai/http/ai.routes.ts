@@ -89,6 +89,8 @@ const turnContext = z.strictObject({
       .transform((list) => list.filter((r): r is NonNullable<typeof r> => r !== undefined))
       .optional().catch(undefined),
   }).optional().catch(undefined),
+  /** The paper account selected in the app. A bad id is an error, not dropped: orders must never land on another account. */
+  paperAccountId: z.uuid().optional(),
   /** Voice chat: the reply will be read aloud, so the assistant keeps it short and speakable. */
   voice: z.boolean().optional().catch(undefined),
   /** Active tracking on the chart, with the range being watched once one is set. */

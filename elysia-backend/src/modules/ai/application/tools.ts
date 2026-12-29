@@ -99,7 +99,7 @@ export function createTools(
   portfolio?: { gateway: PortfolioGateway; userId: string },
   backtest?: { gateway: BacktestGateway; userId: string },
   research?: { gateway: BacktestResearchGateway; userId: string },
-  liveTesting?: { gateway: LiveTestingGateway; userId: string },
+  liveTesting?: { gateway: LiveTestingGateway; userId: string; accountId?: string },
   webResearch?: WebResearchGateway,
 ): AssistantTool[] {
   let draftCount = 0;

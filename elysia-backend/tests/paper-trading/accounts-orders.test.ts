@@ -201,6 +201,66 @@ describe('limit and stop orders', () => {
   });
 });
 
+describe('several accounts: one account per trade', () => {
+  let first: string, second: string;
+  const portfolio = async (id: string) => (await c.get(`/api/v1/paper/accounts/${id}/portfolio`)).body;
+  const buy = (id: string, extra: object = {}) => c.post('/api/v1/paper/orders', order(id, { side: 'BUY', type: 'MARKET', quantity: '0.01', ...extra }));
+  beforeAll(async () => {
+    c = (await activeUser(t)).c;
+    first = (await c.post('/api/v1/paper/accounts', { name: 'Account 1', initialBalance: '10000' })).body.id;
+    t.clock.advance(1);
+    second = (await c.post('/api/v1/paper/accounts', { name: 'Account 2', initialBalance: '5000' })).body.id;
+  });
+
+  test('a trade on Account 2 changes Account 2 only: position, balance, orders, ledger and P/L', async () => {
+    tick(t, 'BTCUSDT', '70000', { bid: '70000', ask: '70000' });
+    const before = await portfolio(first);
+    const placed = await buy(second);
+    expect([placed.status, placed.body.accountId, placed.body.status]).toEqual([201, second, 'FILLED']);
+    tick(t, 'BTCUSDT', '71000', { bid: '71000', ask: '71000' });
+
+    const two = await portfolio(second);
+    expect(two).toMatchObject({ accountId: second, name: 'Account 2', openPositions: [{ accountId: second, symbol: 'BTCUSDT', side: 'LONG', quantity: '0.01' }], unrealizedPnl: '9.65' });
+    expect(Number(two.availableBalance)).toBeLessThan(4300);
+    const { valuedAt: _a, ...untouched } = await portfolio(first), { valuedAt: _b, ...was } = before;
+    expect(untouched).toEqual(was);
+    expect((await c.get(`/api/v1/paper/orders?accountId=${first}`)).body.total).toBe(0);
+    expect((await c.get(`/api/v1/paper/orders?accountId=${second}`)).body.total).toBe(1);
+    expect(await ledger(first)).toHaveLength(1);
+
+    // The same pair held on both accounts stays two positions, and closing one leaves the other.
+    await buy(first);
+    const [p] = two.openPositions;
+    expect((await c.post(`/api/v1/paper/positions/${p.id}/close`)).body.order.accountId).toBe(second);
+    expect((await portfolio(second)).openPositions).toEqual([]);
+    expect(Number((await portfolio(second)).realizedPnl)).toBeGreaterThan(0);
+    expect(await portfolio(first)).toMatchObject({ realizedPnl: '0', openPositions: [{ quantity: '0.01' }] });
+    await reconciled(t, first); await reconciled(t, second);
+  });
+
+  test('the portfolio reports each account\'s own limits', async () => {
+    await buy(second, { type: 'LIMIT', price: '60000' });
+    expect((await portfolio(second)).limits).toEqual({ openOrders: 1, maxOpenOrders: 50, openPositions: 0, maxOpenPositions: 20, maxOrdersPerMinute: 30 });
+    expect((await portfolio(first)).limits).toMatchObject({ openOrders: 0, openPositions: 1 });
+  });
+
+  test('a refused order never lands on another account', async () => {
+    tick(t, 'BTCUSDT', '70000', { bid: '70000', ask: '70000' });
+    const count = async () => (await c.get('/api/v1/paper/orders')).body.total;
+    const before = await count();
+    // Too big for Account 2, though Account 1 could pay for it.
+    expect((await buy(second, { quantity: '0.08' })).body.code).toBe('INSUFFICIENT_BALANCE');
+    await c.patch(`/api/v1/paper/accounts/${second}`, { status: 'PAUSED' });
+    expect((await buy(second)).body.code).toBe('ACCOUNT_NOT_ACTIVE');
+    await c.patch(`/api/v1/paper/accounts/${second}`, { status: 'ACTIVE' });
+    // Someone else's account, one that does not exist, and none at all.
+    expect((await buy(accountId)).status).toBe(404);
+    expect((await buy(crypto.randomUUID())).status).toBe(404);
+    expect((await c.post('/api/v1/paper/orders', { symbol: 'BTCUSDT', side: 'BUY', type: 'MARKET', quantity: '0.01' })).status).toBe(400);
+    expect(await count()).toBe(before);
+  });
+});
+
 describe('ownership and API conventions', () => {
   beforeAll(() => { c = main; });
   test('other users see nothing and can touch nothing', async () => {

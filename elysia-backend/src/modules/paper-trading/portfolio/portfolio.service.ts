@@ -4,7 +4,9 @@ import { dec } from '../../backtesting';
 import { accountView } from '../accounts/account.service';
 import { marginState } from '../accounts/margin';
 import type { AccountRepository } from '../accounts/account.repository';
-import { MARGIN } from '../paper-trading.constants';
+import type { AppDatabase } from '../../../db/types';
+import type { OrderRepository } from '../orders/order.repository';
+import { MARGIN, ORDER_LIMITS } from '../paper-trading.constants';
 import { PaperError } from '../paper-trading.errors';
 import type { PositionRepository } from '../positions/position.repository';
 import type { PositionService } from '../positions/position.service';
@@ -13,13 +15,14 @@ import { returnPercent } from './pnl.service';
 import { pastTrades, tradeAnalytics } from './trade-analytics';
 
 export class PortfolioService {
-  constructor(private readonly deps: { accounts: AccountRepository; positions: PositionRepository; positionService: PositionService }) {}
+  constructor(private readonly deps: { db: AppDatabase; orders: OrderRepository; accounts: AccountRepository; positions: PositionRepository; positionService: PositionService }) {}
 
   async summary(userId: string, accountId: string) {
     const account = await this.deps.accounts.getForUser(userId, accountId);
     if (!account) throw new PaperError('NOT_FOUND', 'Paper account not found.');
     const a = accountView(account);
-    const positions = await Promise.all((await this.deps.positions.openForAccount(accountId)).map(p => this.deps.positionService.view(p)));
+    const [openOrders, open] = await Promise.all([this.deps.orders.countOpen(this.deps.db, accountId), this.deps.positions.openForAccount(accountId)]);
+    const positions = await Promise.all(open.map(p => this.deps.positionService.view(p)));
     const unpriced = positions.filter(p => p.unrealizedPnl === null).map(p => p.symbol);
     const unrealized = dec.sum(positions.map(p => p.unrealizedPnl ?? '0'));
     // Without a fresh price a position is valued at cost (unrealized 0) and listed in `unpricedSymbols`.
@@ -29,7 +32,7 @@ export class PortfolioService {
       mark: p.markPrice && p.conversionRate ? { price: p.markPrice, rate: p.conversionRate } : null,
     })));
     return {
-      accountId, currency: a.currency, status: a.status,
+      accountId, name: a.name, currency: a.currency, status: a.status,
       accountType: a.accountType, forexLeverage: a.forexLeverage, cryptoLeverage: a.cryptoLeverage,
       initialBalance: a.initialBalance,
       cashBalance: a.cashBalance,
@@ -49,6 +52,12 @@ export class PortfolioService {
       netPnl: dec.round(dec.sub(equity, a.initialBalance), 8),
       returnPercent: returnPercent(equity, a.initialBalance),
       totalExposure: dec.round(dec.sum(positions.map(p => p.exposure)), 8),
+      /** What this account may still open; enforced again when an order is placed. */
+      limits: {
+        openOrders, maxOpenOrders: ORDER_LIMITS.maxOpenOrdersPerAccount,
+        openPositions: positions.length, maxOpenPositions: ORDER_LIMITS.maxOpenPositionsPerAccount,
+        maxOrdersPerMinute: ORDER_LIMITS.maxOrdersPerMinute,
+      },
       openPositions: positions,
       unpricedSymbols: unpriced,
       valuedAt: new Date().toISOString(),

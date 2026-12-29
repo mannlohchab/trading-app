@@ -62,7 +62,7 @@ type Deps = {
   /** What the user has saved and running, summarised into the system prompt each turn. */
   snapshot?: UserSnapshotSource;
   /** Tools for one turn, scoped to the user who is asking; `files` are the ones sent with this question. */
-  tools: (userId: string, turn?: { files: string[]; conversationId?: string }) => AssistantTool[];
+  tools: (userId: string, turn?: { files: string[]; conversationId?: string; paperAccountId?: string }) => AssistantTool[];
   limits: UsageLimits;
   clock: Clock;
   /** When set, the system prompt may delegate public-source questions to research_web. */
@@ -335,7 +335,7 @@ export class AssistantService {
       const simple = isSimpleRequest({ message: content, teaching, hasFiles: files.length > 0, rework: !!input.rework });
       const startingGroups = loaded.size;
       const tools = [
-        ...this.deps.tools(input.userId, { files: files.map(f => f.id), conversationId: conversation.id }),
+        ...this.deps.tools(input.userId, { files: files.map(f => f.id), conversationId: conversation.id, paperAccountId: input.context?.paperAccountId }),
         loadToolsTool(loaded, group => groupGuidance(group, persona)),
         // Offered whether or not the picture is attached: a tool list that changes between messages
         // cannot be reused from the provider's cache.

@@ -57,7 +57,7 @@ async function trading<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createTerminalTools(liveTesting?: { gateway: LiveTestingGateway; userId: string }): AssistantTool[] {
+export function createTerminalTools(liveTesting?: { gateway: LiveTestingGateway; userId: string; accountId?: string }): AssistantTool[] {
   let trades = 0;
   const tradeGuard = () => {
     if (trades >= MAX_TRADES_PER_TURN) throw new ToolInputError(`At most ${MAX_TRADES_PER_TURN} orders, cancels or closes per answer.`);
@@ -128,14 +128,15 @@ export function createTerminalTools(liveTesting?: { gateway: LiveTestingGateway;
   ];
 
   if (!liveTesting) return tools;
-  const { gateway, userId } = liveTesting;
+  // `accountId`: the paper account selected in the app; the gateway checks it belongs to the user.
+  const { gateway, userId, accountId } = liveTesting;
 
   tools.push(
     defineTool(
       'get_trading_account',
       'Read the user\'s paper-trading account on the terminal: cash, available balance, equity, profit and loss, every open position with its entry, mark and unrealized P/L, and the working (open, limit and stop) orders with their ids. Call it before sizing, selling, cancelling or closing, and whenever they ask how their paper trades are doing.',
       z.strictObject({}),
-      async () => ({ result: await trading(() => gateway.terminalPortfolio(userId)) }),
+      async () => ({ result: await trading(() => gateway.terminalPortfolio(userId, accountId)) }),
     ),
     defineTool(
       'place_paper_order',
@@ -160,7 +161,7 @@ export function createTerminalTools(liveTesting?: { gateway: LiveTestingGateway;
           ...(args.sellPercent !== undefined && { sellPercent: args.sellPercent }),
           ...(args.price !== undefined && { price: args.price }),
           ...(args.stopPrice !== undefined && { stopPrice: args.stopPrice }),
-        }));
+        }, accountId));
         const o = result.order;
         const filled = o.status === 'FILLED' || o.status === 'PARTIALLY_FILLED';
         const [done, todo] = args.side === 'buy' ? ['Bought', 'Buy'] : ['Sold', 'Sell'];
@@ -178,7 +179,7 @@ export function createTerminalTools(liveTesting?: { gateway: LiveTestingGateway;
       z.strictObject({ orderId: z.uuid().optional(), symbol: symbol.optional() }),
       async args => {
         tradeGuard();
-        const result = await trading(() => gateway.cancelTerminalOrders(userId, { ...(args.orderId && { orderId: args.orderId }), ...(args.symbol && { symbol: normalizeSymbol(args.symbol) }) }));
+        const result = await trading(() => gateway.cancelTerminalOrders(userId, { ...(args.orderId && { orderId: args.orderId }), ...(args.symbol && { symbol: normalizeSymbol(args.symbol) }) }, accountId));
         const n = result.cancelled.length;
         return { result, blocks: [accountBlock([n ? `Cancelled ${n} order${n === 1 ? '' : 's'}` : 'No working orders to cancel'], 'order_history')] };
       },
@@ -190,7 +191,7 @@ export function createTerminalTools(liveTesting?: { gateway: LiveTestingGateway;
       async args => {
         tradeGuard();
         const pair = normalizeSymbol(args.symbol);
-        const result = await trading(() => gateway.closeTerminalPosition(userId, pair));
+        const result = await trading(() => gateway.closeTerminalPosition(userId, pair, accountId));
         return { result, blocks: [accountBlock([`Closed the ${pair} position`], 'fills')] };
       },
     ),

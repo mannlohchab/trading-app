@@ -53,6 +53,7 @@ export const APP_GUIDE = {
     title: 'Paper trading (virtual money)',
     where: ['Full chart of a USDT pair → "Buy" or "Sell".'],
     actions: [
+      'With several paper accounts, pick the one to trade on under "Account" at the top of the order ticket. The first account is used until another is picked.',
       'Choose Market or Limit, enter Quantity (or "Use all available quantity"), then "Place buy order" / "Place sell order".',
       'Every account starts with 100,000 virtual USDT. Open orders can be cancelled in Profile → Portfolio → "Paper orders" → "Cancel".',
     ],
@@ -101,7 +102,7 @@ export const APP_GUIDE = {
     where: ['Web app: sidebar "Chart". Top bar: pair, timeframes, chart style, "Indicators", layout menu. Left rail: drawing tools. Right rail: TradingGurukul AI, Watchlist, Order book, Price alerts, Objects & data, Trade journal, Symbol details, Economic calendar, News, Script editor. Bottom: "Paper trading" bar, click it to open the panel.'],
     actions: [
       'Drawing tools (left rail): Trend line, Ray, Extended line, Arrow, Horizontal line, Horizontal ray, Vertical line, Fib retracement, Parallel channel, Long position, Short position, Rectangle, Brush, Path, Text, Callout, Measure. Select a drawing to move it, change its colour or delete it; undo and redo are under the tools.',
-      'Order ticket ("Trade" at the top of the right rail, or Shift+T): "Buy" / "Sell", "Market" / "Limit" / "Stop", "Amount (USDT)" with 25% / 50% / 75% / 100%, then "Buy BTC" / "Sell BTC". Paper money only.',
+      'Order ticket ("Trade" at the top of the right rail, or Shift+T): "Account" (which paper account the order goes to; the blotter and Portfolio page follow it), "Buy" / "Sell", "Market" / "Limit" / "Stop", "Amount (USDT)" with 25% / 50% / 75% / 100%, then "Buy BTC" / "Sell BTC". Paper money only.',
       '"Paper trading" panel tabs: "Positions" (with "Close"), "Open orders" and "Stop orders" (with "Cancel"), "Fills", "Order history", "Screener"; "This pair only" filters them.',
       'Price alerts panel: "Alert me when <pair> crosses" Above / Below a price → "Create alert". A fired alert shows a notice and lands in the bell.',
       'Watchlist: star a pair in the symbol search or with the button in the Watchlist panel.',
@@ -109,6 +110,7 @@ export const APP_GUIDE = {
       'The assistant can do all of this for the user: every drawing tool except the freehand Brush and Path (including a Fibonacci retracement of the latest swing and a long/short plan box whose stop and target come from real support and resistance), indicators and chart style, open or close any panel and tab, set and remove price alerts, add and remove watchlist pairs, change the chart grid and save or load layouts, switch the theme, and on the paper account read it, place market, limit and stop orders, cancel orders and close positions. It sees what is on the terminal: open panels, the price, positions and orders, alerts, the watchlist, saved layouts and the drawings (the user\'s and its own).',
     ],
     notes: [
+      'Portfolio page, "Accounts": "New account" opens another paper account (100 to 10,000,000 virtual USDT, at most 10), "Use" trades on it, "Delete" removes one for good. An account with open positions, open orders or a running strategy cannot be deleted, nor can the only one.',
       'Paper trading covers Binance USDT pairs, spot-style: sells only reduce a holding; no shorts, no leverage. Forex pairs can be charted, marked, planned and alerted, not paper traded.',
       'The assistant places, cancels or closes only when asked to, at most three such actions per answer.',
       'Alerts, the watchlist, layouts and drawings are saved in the browser, not on the account: another browser starts without them.',

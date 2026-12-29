@@ -42,6 +42,8 @@ export type ClientTurnContext = {
   calendarItem?: CalendarItem;
   /** The news headline the user selected (News page, or the Calendar's news for the day). */
   article?: PickedArticle;
+  /** The paper account selected in the app: the terminal's order tools use it, after checking who owns it. */
+  paperAccountId?: string;
   /** Voice chat: the reply is read aloud to the user. */
   voice?: boolean;
   /** Active tracking is on for the chart; `low`/`high` are the range being watched, once set. */

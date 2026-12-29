@@ -291,6 +291,51 @@ describe('the paper account, run by the assistant', () => {
   });
 });
 
+describe('the assistant trades on the account selected in the app', () => {
+  let t: Awaited<ReturnType<typeof createTestApp>>, u: Awaited<ReturnType<typeof activeUser>>;
+  let first: string, second: string;
+  beforeAll(async () => {
+    t = await createTestApp();
+    await t.market.catalog.sync('BINANCE');
+    u = await activeUser(t);
+    first = (await u.c.post('/api/v1/paper/accounts', { name: 'Account 1' })).body.id;
+    t.clock.advance(1);
+    second = (await u.c.post('/api/v1/paper/accounts', { name: 'Account 2' })).body.id;
+  });
+  afterAll(() => t.close());
+
+  const buy = async (paperAccountId?: string) => {
+    tick(t, 'BTCUSDT', '70000', { bid: '69999.99', ask: '70000.01' });
+    t.model.script([call('place_paper_order', { symbol: 'BTCUSDT', side: 'buy', amountUsdt: 700 }), done(100, 10, 'tool_calls')], [text('Done.'), done()]);
+    const id = (await u.c.post('/api/v1/ai/conversations', {})).body.id as string;
+    return u.c.post(`/api/v1/ai/conversations/${id}/messages`, { stream: false, content: 'Buy it.', context: { mode: 'chat', ...(paperAccountId && { paperAccountId }) } });
+  };
+  const orders = async (id: string) => (await u.c.get(`/api/v1/paper/orders?accountId=${id}`)).body.total as number;
+
+  test('the selected account, or the first one when none is named', async () => {
+    expect((await buy(second)).status).toBe(201);
+    expect([await orders(first), await orders(second)]).toEqual([0, 1]);
+    await buy();
+    expect([await orders(first), await orders(second)]).toEqual([1, 1]);
+  });
+
+  test('with every account paused the order is refused, and no new account is opened for it', async () => {
+    for (const id of [first, second]) await u.c.patch(`/api/v1/paper/accounts/${id}`, { status: 'PAUSED' });
+    expect((await buy()).body.assistantMessage.metadata.toolCalls[0].ok).toBe(false);
+    expect((await u.c.get('/api/v1/paper/accounts')).body.total).toBe(2);
+    for (const id of [first, second]) await u.c.patch(`/api/v1/paper/accounts/${id}`, { status: 'ACTIVE' });
+    expect([await orders(first), await orders(second)]).toEqual([1, 1]);
+  });
+
+  test('an account that is not theirs, or a malformed id, is refused and nothing is placed elsewhere', async () => {
+    const other = (await (await activeUser(t)).c.post('/api/v1/paper/accounts', { name: 'Theirs' })).body.id as string;
+    const res = await buy(other);
+    expect(res.body.assistantMessage.metadata.toolCalls[0].ok).toBe(false);
+    expect((await buy('nope')).status).toBe(400);
+    expect([await orders(first), await orders(second)]).toEqual([1, 1]);
+  });
+});
+
 describe('the terminal in the assistant\'s context', () => {
   const terminal: TerminalState = {
     price: 45812.07,

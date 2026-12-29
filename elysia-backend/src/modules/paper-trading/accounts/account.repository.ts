@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import { paperAccounts, paperOrders, paperPositions, paperStrategyInstances } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type { Db, Tx } from '../paper-trading.repository';
@@ -19,6 +19,12 @@ export class AccountRepository {
   }
   list(userId: string, limit: number, offset: number) {
     return this.db.select().from(paperAccounts).where(eq(paperAccounts.userId, userId)).orderBy(desc(paperAccounts.createdAt)).limit(limit).offset(offset);
+  }
+  /** The account a user trades on until they pick another: their first active one, or a paused one (which refuses orders) when none is active. */
+  async primaryForUser(userId: string) {
+    const [r] = await this.db.select().from(paperAccounts).where(and(eq(paperAccounts.userId, userId), inArray(paperAccounts.status, ['ACTIVE', 'PAUSED'])))
+      .orderBy(asc(paperAccounts.status), asc(paperAccounts.createdAt), asc(paperAccounts.id)).limit(1);
+    return r ?? null;
   }
   async totalForUser(userId: string) {
     const [r] = await this.db.select({ n: count() }).from(paperAccounts).where(eq(paperAccounts.userId, userId));

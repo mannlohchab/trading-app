@@ -175,7 +175,7 @@ export function createAiModule(deps: {
         deps.portfolio && { gateway: deps.portfolio, userId },
         deps.backtest && { gateway: deps.backtest, userId },
         deps.research && { gateway: deps.research, userId },
-        deps.liveTesting && { gateway: deps.liveTesting, userId },
+        deps.liveTesting && { gateway: deps.liveTesting, userId, accountId: turn?.paperAccountId },
         webResearch,
       ),
       ...createMemoryTools(memories, userId),

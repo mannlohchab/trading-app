@@ -61,6 +61,12 @@ export class AccountService {
     return { accounts: rows.map(accountView), total, limit, offset };
   }
 
+  /** The user's primary account (see the repository), or null when every account is closed or there is none. */
+  async primary(userId: string) {
+    const row = await this.deps.accounts.primaryForUser(userId);
+    return row && accountView(row);
+  }
+
   async get(userId: string, id: string) {
     const row = await this.deps.accounts.getForUser(userId, id);
     if (!row) throw new PaperError('NOT_FOUND', 'Paper account not found.');
