@@ -7,7 +7,7 @@ import { breakdown, computeAnalytics, filterTrades, type AnalyticsFilter, type A
 /** A reduction of a position, from the ledger (POSITION_MARGIN_RELEASE) and the order that made it. */
 export type PositionRelease = { positionId: string; quantity: Decimal; released: Decimal;
   /** Cost and proceeds of the closed part in the quote currency. Absent on trades from before leverage, whose released margin was their cost. */
-  cost?: Decimal | null; proceeds?: Decimal | null; source: string | null; orderType: string | null };
+  cost?: Decimal | null; proceeds?: Decimal | null; source: string | null; orderType: string | null; trailing?: boolean };
 
 export type ClosedPosition = {
   id: string; symbol: string; side: 'LONG' | 'SHORT'; averageEntryPrice: Decimal; realizedPnl: Decimal; totalFees: Decimal; swap?: Decimal; openedAt: Date; closedAt: Date;
@@ -38,11 +38,11 @@ export function holdingTime(ms: number): string {
 }
 
 /** What ended the trade: the order that closed the last of the position. */
-export function exitLabel(source: string | null, orderType: string | null): string {
+export function exitLabel(source: string | null, orderType: string | null, trailing = false): string {
   if (source === 'LIQUIDATION') return 'Liquidation';
   if (source === 'STRATEGY') return 'Strategy exit';
   if (source === 'CLOSE') return 'Position closed';
-  if (orderType === 'STOP_MARKET') return 'Stop';
+  if (orderType === 'STOP_MARKET' || orderType === 'STOP_LIMIT') return trailing ? 'Trailing stop' : 'Stop';
   if (orderType === 'LIMIT') return source === 'PROTECTIVE' ? 'Take profit' : 'Limit order';
   return orderType === 'MARKET' ? 'Market order' : 'Other';
 }
@@ -71,7 +71,7 @@ export function pastTrades(positions: ClosedPosition[], releases: PositionReleas
       exit_price: known ? Number(dec.div(proceeds, quantity)) : null,
       gross: Number(p.realizedPnl), fees: Number(p.totalFees), swap: Number(swap), net: Number(net),
       return_pct: known ? Number(dec.div(net, margin)) : null,
-      exit: exitLabel(last?.source ?? null, last?.orderType ?? null),
+      exit: exitLabel(last?.source ?? null, last?.orderType ?? null, last?.trailing),
       // Paper orders carry no planned risk, tags or playbook.
       r_multiple: null, tags: [], playbook_id: null,
     };

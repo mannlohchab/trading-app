@@ -4,6 +4,7 @@ import type { CurrencyConverter } from '../accounts/currency';
 import { leverageFor } from '../accounts/margin';
 import { normalizeSymbol } from '../../market/domain/rules';
 import { maxQuantity, paperMarketOpen, paperNextOpen, typicalSpread } from '../execution/market-conditions';
+import { overnightRates } from '../execution/overnight';
 import { executionFor } from '../execution/trading-costs';
 import { PAPER_CURRENCY } from '../paper-trading.constants';
 import { PaperError } from '../paper-trading.errors';
@@ -22,13 +23,14 @@ export class InstrumentService {
     const spec = contractSpec(rules.exchange, rules.symbol);
     const execution = executionFor(account.accountType, rules.exchange);
     const now = this.deps.clock.now().getTime();
+    const leverage = leverageFor(account, rules.exchange);
     return {
       exchange: rules.exchange, symbol: rules.symbol, baseAsset: rules.baseAsset, quoteAsset: rules.quoteAsset, accountCurrency: PAPER_CURRENCY,
       tickSize: rules.tickSize, quantityStep: rules.lotSize, minQuantity: rules.minQuantity, minNotional: rules.minNotional,
       contractSize: spec.contractSize, pipSize: spec.pipSize,
       /** Account currency per unit of the quote currency; null while no price for it is known. */
       conversionRate: await this.deps.rates.rate(rules.quoteAsset),
-      leverage: leverageFor(account, rules.exchange),
+      leverage, ...overnightRates(rules.exchange, rules.symbol, leverage),
       commissionPercent: execution.commissionPercent, commissionPerLot: execution.commissionPerLot ?? '0', slippageBps: execution.slippageBps,
       typicalSpread: typicalSpread(rules, account.accountType), maxQuantity: maxQuantity(rules),
       marketOpen: paperMarketOpen(rules, now), nextOpen: paperNextOpen(rules, now),

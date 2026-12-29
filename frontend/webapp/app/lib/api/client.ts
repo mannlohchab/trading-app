@@ -9,6 +9,7 @@ export class ApiError extends Error {
     message: string,
     public readonly code?: string,
     public readonly fields?: Record<string, string>,
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -38,23 +39,26 @@ async function errorFrom(res: Response): Promise<ApiError> {
   let message = res.statusText || "Request failed";
   let code: string | undefined;
   let fields: Record<string, string> | undefined;
+  let details: Record<string, unknown> | undefined;
   try {
     const json = (await res.json()) as {
       error?: string;
       message?: string;
       code?: string;
       fields?: Record<string, string>;
+      details?: Record<string, unknown>;
     };
     const fieldMessage = json.fields ? Object.values(json.fields)[0] : undefined;
     message = fieldMessage ?? json.error ?? json.message ?? message;
     code = json.code;
     fields = json.fields;
+    details = json.details;
   } catch {
     // Not JSON.
   }
   if (res.status === 401) onAuthProblem?.("signed-out");
   if (res.status === 403 && code === "PHONE_VERIFICATION_REQUIRED") onAuthProblem?.("phone-verification");
-  return new ApiError(res.status, message, code, fields);
+  return new ApiError(res.status, message, code, fields, details);
 }
 
 export interface RequestOptions {

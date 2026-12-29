@@ -1,6 +1,8 @@
 // On-chart paper-trading objects (TradingView "Trading" layer): execution arrows, the position line with live P&L,
 // working order lines and TP/SL bracket lines. Lines are dragged to change price, TP/SL handles are dragged out of a
 // position or entry-order line, the X closes / cancels. Drawn on the chart's base canvas through chart.trading hooks.
+import { pipSize } from '../drawings/tools.js';
+import { protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview } from './trade-line-math.js';
 import { fmtPrice, decimalsFor } from '../core/util.js';
 import { pnl, projected, fmtMoney as fmtMoneyINR, fmtQty, typeLabel, orderPrice, roundTick } from './paper-math.js';
 
@@ -22,22 +24,96 @@ export class TradingOverlay {
   }
   /** The order being planned in the session's order panel: {side, type, entry, sl, tp, qty}. `actions`: move, clear, place. */
   setDraft(draft, actions) { this.draft = draft; if (actions) this.draftActions = actions; this.chart.invalidate(); }
-  setData(d) { if (this.mode === 'replay') { this._saved = d; return; } this.data = d; this.chart.invalidate(); }
+  setData(d) {
+    if (this.mode === 'replay') { this._saved = d; return; }
+    if (d.key !== this.data.key) { this.drag = null; this.pending = null; }
+    const pending = this.pending;
+    if (pending?.saved) {
+      const { line, kind, field, price } = pending.drag;
+      const row = line.p ? d.positions?.find(p => p.id === line.p.id) : d.orders.find(o => o.id === line.o?.id);
+      const current = row?.[kind === 'handle' ? field : line.field];
+      if (!row || (kind === 'click' ? current == null : Math.abs(current - price) < this.tick / 2)) this.pending = null;
+    }
+    this.data = d;
+    this.chart.invalidate();
+  }
   /** Bar Replay: draw the replay account instead of the paper account (d = {pos, orders, fills, meta, fmtMoney}); null restores paper. */
   setReplayData(d, actions) {
     if (d == null) { if (this.mode === 'replay') { this.mode = null; this.data = this._saved || { pos: null, orders: [], fills: [], meta: null }; this.actions = this._savedActions || this.actions; } this.drag = null; this.chart.invalidate(); return; }
-    if (this.mode !== 'replay') { this._saved = this.data; this._savedActions = this.actions; this.mode = 'replay'; }
+    if (this.mode !== 'replay') { this.pending = null; if (this.hosted) this.drag = null; this._saved = this.data; this._savedActions = this.actions; this.mode = 'replay'; }
     this.data = d; this.actions = actions || this.actions; this.chart.invalidate();
   }
   get on() { const ch = this.chart; if (this.mode === 'replay') return ch.replayCut != null && ch.n > 0; return ch.replayCut == null && !!this.cell.ins && this.data.key === this.cell.ins.key && ch.n > 0; }
   get buyColor() { return this.mode === 'replay' ? REPLAY_BUY : C.buy; }
-  get tick() { return this.cell.ins?.tick || 0.05; }
-  get dec() { return this.chart.priceDec ?? decimalsFor(this.tick); }
+  get hosted() { return this.mode !== 'replay' && !!this.data.hosted; }
+  get tick() { return (this.hosted && this.data.meta?.tickSize) || this.cell.ins?.tick || 0.05; }
+  get dec() { return this.hosted ? (tradeDecimal(this.tick).split('.')[1]?.length ?? 0) : this.chart.priceDec ?? decimalsFor(this.tick); }
   ltp() { const ch = this.chart, r = ch.raw; if (this.mode === 'replay') { const b = ch.bars; return b.close.length ? b.close[b.close.length - 1] : null; } return ch.live?.ltp ?? (r.close.length ? r.close[r.close.length - 1] : null); }
   k() { const m = this.data.meta, p = this.data.pos; return p ? (p.mult || 1) * (p.fx || 1) : m ? (m.mult || 1) * (m.fx || 1) : 1; }
 
   // ---------------------------------------------------------------- model -> lines
+  _buildHosted() {
+    const out = [], { positions, orders, meta } = this.data, S = this.chart.settings;
+    for (const p of S.tradePositions === false ? [] : positions) {
+      const side = p.qty > 0 ? 'BUY' : 'SELL', qty = Math.abs(p.qty), ref = { side, qty, entry: p.avg, rate: p.fx, p };
+      const base = 'position:' + p.id;
+      out.push({ ...ref, id: base, kind: 'pos', price: p.avg, name: side === 'BUY' ? 'Long' : 'Short',
+        color: side === 'BUY' ? C.buy : C.sell, solid: true, canSL: !p.sl, canTP: !p.tp });
+      for (const field of ['sl', 'tp']) if (p[field] > 0) {
+        out.push({ ...ref, id: base + ':' + field, kind: field, field, price: p[field], drag: true,
+          name: field.toUpperCase(), color: C[field] });
+      }
+      if (p.trailingDistance > 0) {
+        const mark = this._mark(side, p);
+        const estimate = mark > 0 ? snapTradePrice(mark + (side === 'BUY' ? -1 : 1) * p.trailingDistance, this.tick) : null;
+        const price = p.trail ?? (estimate && p.sl ? (side === 'BUY' ? Math.max(estimate, p.sl) : Math.min(estimate, p.sl)) : estimate);
+        if (price > 0) out.push({ ...ref, id: base + ':trail', kind: 'trail', field: 'trail', price,
+          name: p.trail == null ? 'Trail est.' : 'Trail', drag: true, color: C.sl });
+      }
+    }
+    for (const o of S.tradeOrders === false ? [] : orders) {
+      if (!(o.qty > 0)) continue;
+      const live = this.chart.live;
+      const market = (o.side === 'BUY' ? live?.bid : live?.ask) ?? this.ltp();
+      const orderMark = (o.side === 'BUY' ? live?.ask : live?.bid) ?? this.ltp();
+      const entry = o.price ?? o.trigger ?? orderMark;
+      const reducing = o.reduceOnly && positions.find(p => (p.qty > 0) !== (o.side === 'BUY'));
+      const rate = meta?.conversionRate ?? (meta?.contractSize && !this.cell.ins.symbol.endsWith('USD') ? null : 1);
+      const type = { limit: 'limit', stop: 'stop', 'stop-limit': 'stop-limit', market: 'market' }[o.kind];
+      const side = o.side === 'BUY' ? 'Buy' : 'Sell';
+      const fields = o.kind === 'stop-limit' ? ['trigger', 'price'] : [o.kind === 'stop' ? 'trigger' : 'price'];
+      for (const [i, field] of fields.entries()) {
+        const price = o.kind === 'market' ? orderMark : o[field];
+        if (!(price > 0)) continue;
+        const name = o.kind === 'stop-limit' ? (field === 'trigger' ? 'stop trigger' : 'stop-limit') : type;
+        out.push({ id: 'order:' + o.id + ':' + field, kind: 'order', field, o, side: o.side, qty: o.qty, rate,
+          entry: market ?? entry, reducing, price, name: side + ' ' + name, drag: o.editable && o.kind !== 'market', color: o.side === 'BUY' ? C.buy : C.sell,
+          canSL: o.editable && i === 0 && !o.sl, canTP: o.editable && i === 0 && !o.tp });
+      }
+      for (const field of ['sl', 'tp']) if (o[field] > 0) {
+        out.push({ id: 'order:' + o.id + ':' + field, kind: field, field, o, side: o.side,
+          entry, qty: o.qty, rate, price: o[field], name: field.toUpperCase(), drag: o.editable, color: C[field] });
+      }
+    }
+    const preview = this.drag || this.pending?.drag;
+    if (preview?.moved && preview.kind === 'move') {
+      const line = out.find(L => L.id === preview.line.id);
+      if (line) line.price = preview.price;
+    }
+    if (preview?.moved && preview.kind === 'handle') {
+      out.push({ ...preview.line, id: 'new', kind: 'n' + preview.field, field: preview.field, price: preview.price,
+        entry: preview.line.o ? preview.line.o.price ?? preview.line.o.trigger ?? preview.line.price : preview.line.entry,
+        name: preview.field.toUpperCase(), color: C[preview.field], solid: false, canSL: false, canTP: false, drag: false });
+    }
+    return out;
+  }
+  _mark(side, position) {
+    const live = this.chart.live;
+    const quote = side === 'BUY' ? live?.bid : live?.ask;
+    return quote > 0 ? quote : position?.mark ?? this.ltp();
+  }
   _build() {
+    if (this.hosted) return this._buildHosted();
     const S = this.chart.settings, out = [], { pos, orders } = this.data, d = this.drag;
     const live = o => d && d.line && d.line.id === o ? d.price : null;
     const kids = orders.filter(o => o.parent_id && pos && pos.qty);
@@ -74,6 +150,19 @@ export class TradingOverlay {
   }
   _text(L) {
     const fmtMoney = this.data.fmtMoney || fmtMoneyINR;
+    if (this.hosted) {
+      const dragging = (this.drag || this.pending?.drag);
+      // An unfilled order is a hypothetical entry, so its P&L is marked back to the market.
+      const opening = L.kind === 'order' && !L.reducing;
+      const entry = opening ? L.price : L.reducing?.avg ?? L.entry;
+      const price = opening ? L.entry : L.price;
+      const side = L.reducing ? (L.reducing.qty > 0 ? 'BUY' : 'SELL') : L.side;
+      const { distance, money } = tradePreview({ side, entry, price, quantity: L.qty, rate: L.reducing?.fx ?? L.rate,
+        pip: this.data.meta?.pipSize ?? pipSize(this.cell.ins) });
+      const active = L.id === 'new' || (dragging?.moved && dragging.line.id === L.id);
+      const suffix = active ? ` · ${fmtPrice(L.price, this.dec)} · ${distance}` : '';
+      return { t: `${L.name} ${fmtMoney(money)}${suffix}`, col: money > 0 ? C.up : money < 0 ? C.down : null };
+    }
     if (L.kind === 'draft') {
       const P = this.draft;
       if (L.field === 'entry') return { t: `${P.side === 'BUY' ? 'Buy' : 'Sell'} ${P.type === 'MARKET' ? 'market' : P.type.toLowerCase()} ${fmtPrice(L.price, this.dec)}` };
@@ -105,6 +194,24 @@ export class TradingOverlay {
       if (y < p.top - 2 || y > p.top + p.height + 2) continue;
       c.strokeStyle = L.color; c.lineWidth = 1; c.setLineDash(L.solid ? [] : [5, 4]); c.globalAlpha = L.kind.startsWith('n') ? 0.8 : 1;
       c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); c.setLineDash([]);
+      if (this.hosted) {
+        // Stack nearby labels vertically so their actions stay visible even on narrow charts.
+        let labelY = Math.max(p.top + H / 2, y);
+        while (placed.some(q => Math.abs(q.y - labelY) < H + 2)) labelY += H + 2;
+        if (labelY > p.top + p.height - H / 2) {
+          labelY = Math.min(y, p.top + p.height - H / 2);
+          while (placed.some(q => Math.abs(q.y - labelY) < H + 2)) labelY -= H + 2;
+        }
+        if (labelY >= p.top + H / 2) {
+          const right = x0 + w - 6;
+          if (labelY !== y) {
+            c.beginPath(); c.moveTo(right, y); c.lineTo(right, labelY); c.stroke();
+          }
+          placed.push({ y: labelY });
+          this._label(c, L, right, labelY);
+        }
+        continue;
+      }
       let right = x0 + w - 30;                                  // labels sit left of the price scale; overlapping ones step left
       for (let moved = true; moved;) { moved = false; for (const q of placed) if (Math.abs(q.y - y) < H && right > q.left - 4 && right - 40 < q.right) { right = q.left - 4; moved = true; } }
       placed.push({ y, right, left: this._label(c, L, right, y) });
@@ -125,22 +232,31 @@ export class TradingOverlay {
   }
   _label(c, L, right, y) {
     const segs = [], tx = this._text(L), ro = !!this.data.readonly;   // readonly: a session review, nothing to edit
-    const fixed = ro || !!this.data.fixed;   // fixed: lines close and cancel, but orders cannot be changed
+    const fixed = ro || !!this.data.fixed || (this.hosted && !!this.pending);   // fixed: lines close and cancel, but orders cannot be changed
     if (L.canSL && !this.drag && !fixed) segs.push({ t: 'SL', act: 'sl', bg: null, fg: C.sl, border: C.sl });
     if (L.canTP && !this.drag && !fixed) segs.push({ t: 'TP', act: 'tp', bg: null, fg: C.tp, border: C.tp });
     const th = this.chart.theme;
     if (tx.t) segs.push({ t: tx.t, act: L.kind === 'pos' ? 'info' : 'body', bg: th.bg, fg: tx.col || th.textStrong, border: L.color });
-    segs.push({ t: fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });
+    const contract = this.hosted && this.data.meta?.contractSize;
+    segs.push({ t: contract ? `${fmtQty(L.qty / contract)} lots` : this.hosted ? tradeDecimal(Math.abs(L.qty)) : fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });
     if (L.kind === 'draft' && L.field === 'entry') segs.unshift({ t: 'Place order', act: 'place', bg: '#2962ff', fg: '#fff', border: '#2962ff' });
     if (!L.kind.startsWith('n') && !ro) segs.push({ t: '×', act: 'x', bg: th.bg, fg: L.color, border: L.color });
     for (const s of segs) s.w = Math.ceil(c.measureText(s.t).width) + (s.t === '×' ? 12 : 12);
+    if (this.hosted) {
+      const label = segs.find(s => s.act === 'info' || (s.act === 'body' && s.t === tx.t));
+      if (label) {
+        const controls = segs.filter(s => s !== label).reduce((width, s) => width + s.w, 0);
+        label.w = Math.max(12, Math.min(label.w, right - this.chart.plotX0 - controls));
+      }
+    }
     let x = right - segs.reduce((a, s) => a + s.w, 0); const left = x;
     const top = Math.round(y - H / 2) + 0.5;
     for (const s of segs) {
       rr(c, x, top, s.w, H, 2);
       c.fillStyle = s.bg || (this.chart.theme.bg); c.fill(); c.strokeStyle = s.border; c.lineWidth = 1; c.stroke();
       c.fillStyle = s.fg; c.textAlign = 'center'; c.font = (s.act === 'x' ? '14px ' : s.act === 'tp' || s.act === 'sl' ? '600 10px ' : '11px ') + FONT;
-      c.fillText(s.t, x + s.w / 2, y + 0.5);
+      if (this.hosted) c.fillText(s.t, x + s.w / 2, y + 0.5, Math.max(1, s.w - 9));
+      else c.fillText(s.t, x + s.w / 2, y + 0.5);
       this.hits.push({ x, y: top, w: s.w, h: H, act: s.act, L });
       x += s.w;
     }
@@ -165,7 +281,9 @@ export class TradingOverlay {
     for (const L of this.lines) {
       const y = ch.yOf(p, L.price); if (y < p.top || y > p.top + p.height) continue;
       c.fillStyle = L.color; rr(c, x + 1, y - 8.5, 68, 17, 2); c.fill();
-      c.fillStyle = '#fff'; c.fillText(ch.fmtAxis(p, L.price), x + 6, y);
+      c.fillStyle = '#fff';
+      if (this.hosted) c.fillText(fmtPrice(L.price, this.dec), x + 6, y, 60);
+      else c.fillText(ch.fmtAxis(p, L.price), x + 6, y);
     }
     c.restore();
   }
@@ -182,7 +300,14 @@ export class TradingOverlay {
     const b = this._hitAt(h); if (!b) return null;
     return b.act === 'x' || b.act === 'info' || b.act === 'place' ? 'pointer' : (b.act === 'tp' || b.act === 'sl' || b.L.drag) ? 'ns-resize' : 'default';
   }
+  cancelHostedDrag() {
+    if (!this.hosted || !this.drag) return false;
+    this.drag = null;
+    this.chart.invalidate();
+    return true;
+  }
   pointerDown(h) {
+    if (this.hosted && this.pending) return false;
     if (!this.on || h.pane?.id !== 'main') return false;
     const b = this._hitAt(h); if (!b) return false;
     const L = b.L;
@@ -193,15 +318,68 @@ export class TradingOverlay {
   }
   pointerMove(h) {
     const d = this.drag; if (!d) return;
+    if (this.hosted && h.pane?.id !== 'main') h = { ...h, pane: this.chart.panes[0], price: this.chart.priceAt(this.chart.panes[0], h.y) };
     if (Math.abs(h.y - d.y0) > 2) d.moved = true;
     if ((d.kind === 'move' || d.kind === 'handle') && d.moved && h.pane?.id === 'main' && h.price != null) {
-      d.price = roundTick(h.price, this.tick);
+      d.price = this.hosted ? snapTradePrice(h.price, this.tick) ?? d.price : roundTick(h.price, this.tick);
       if (d.line.kind === 'draft') this.draftActions.move(d.line.field, d.price);   // the panel's figures follow the drag
       this.chart.invalidate();
     }
   }
-  pointerUp() {
+  async _saveHosted(d, run) {
+    const reportError = this.actions.hostError;
+    const pending = this.pending = { drag: d, saved: false };
+    this.chart.invalidate();
+    try {
+      await run();
+      pending.saved = true;
+      setTimeout(() => {
+        if (this.pending === pending) { this.pending = null; this.chart.invalidate(); }
+      }, 3000);
+    } catch (error) {
+      if (this.pending === pending) this.pending = null;
+      reportError(error.message);
+      this.chart.invalidate();
+    }
+  }
+  _releaseHosted(d) {
+    const L = d.line, A = this.actions;
+    if (!d.moved) {
+      if (d.b.act === 'x') {
+        if (L.kind === 'pos') A.closePosition(this.cell, L.p.id);
+        else if (L.kind === 'order') A.cancelOrder(this.cell, L.o);
+        else this._saveHosted(d, () => this._editHosted(L, L.field, null));
+      } else if (d.b.act === 'info' || (d.b.act === 'body' && L.kind === 'pos')) A.openAccount?.(L);
+      return;
+    }
+    if (d.kind !== 'move' && d.kind !== 'handle') return;
+    const field = d.kind === 'handle' ? d.field : L.field;
+    if (d.kind === 'move' && d.price === L.price) return;
+    const mark = this._mark(L.side, L.p);
+    const orderEntry = L.o?.price ?? L.o?.trigger ?? L.price;
+    let price = d.price;
+    let issue = price > 0 ? null : 'Enter a price above zero.';
+    if (field === 'sl' || field === 'tp') {
+      issue = protectionIssue(field, L.side, price, L.p ? mark : orderEntry, L.p ? 'current price' : 'order price');
+    } else if (field === 'trigger' && !L.o.triggered) {
+      issue = stopOrderIssue(L.side, price, this.ltp());
+    } else if (field === 'trail' && !issue) {
+      issue = protectionIssue('sl', L.side, price, mark);
+      const direction = L.side === 'BUY' ? 1 : -1;
+      price = snapTradePrice(direction * ((this.ltp() ?? mark) - price), this.tick);
+    }
+    if (issue) return A.hostError(issue);
+    if (!(price > 0)) return A.hostError('Enter a distance above zero.');
+    this._saveHosted(d, () => this._editHosted(L, field, tradeDecimal(price)));
+  }
+  _editHosted(L, field, value) {
+    const name = { sl: 'stopLoss', tp: 'takeProfit', trail: 'trailingDistance', trigger: 'stopPrice', price: 'price' }[field];
+    return L.p ? this.actions.editProtection(L.p.id, { [name]: value }) : this.actions.editHostOrder(L.o.id, { [name]: value });
+  }
+  pointerUp(h) {
+    if (this.hosted && this.drag?.kind !== 'click' && h?.pane?.id === 'main') this.pointerMove(h);
     const d = this.drag; this.drag = null; if (!d) return;
+    if (this.hosted) { this._releaseHosted(d); this.chart.invalidate(); return; }
     const L = d.line, A = this.actions;
     if (L.kind === 'draft') {
       if (!d.moved && d.b.act === 'x') this.draftActions.clear(L.field);

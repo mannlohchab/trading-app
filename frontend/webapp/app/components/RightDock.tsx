@@ -14,6 +14,8 @@ import { ThemeSwitcher } from "./ui/ThemeSwitcher";
 export type TerminalTool = "details" | "calendar" | "news" | "script";
 
 interface RightDockProps {
+  tradeOpen: boolean;
+  onToggleTrade?: () => void;
   aiOpen: boolean;
   onToggleAi: () => void;
   dockTool: DockTool | null;
@@ -122,8 +124,10 @@ function ThemeDockButton() {
   );
 }
 
-/** Only what the page does not already offer elsewhere: the order ticket opens from the chart's Trade button and the blotter from its bar. */
+/** Quick access to the chart tools and order ticket. */
 export function RightDock({
+  tradeOpen,
+  onToggleTrade,
   aiOpen,
   onToggleAi,
   dockTool,
@@ -138,6 +142,13 @@ export function RightDock({
       aria-label="Panels"
       className="relative flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-ex-border bg-ex-panel py-2 [scrollbar-width:none]"
     >
+      {onToggleTrade && (
+        <button id="chart-trade-button" type="button" aria-expanded={tradeOpen} aria-controls={tradeOpen ? "paper-order-ticket" : undefined}
+          onClick={onToggleTrade}
+          className="press my-1 rounded-md border border-ex-accent/40 bg-ex-accent/10 px-1.5 py-1.5 text-label font-semibold text-ex-accent-soft hover:bg-ex-accent/20 focus-visible:outline-ex-accent aria-expanded:bg-ex-accent/20">
+          Trade
+        </button>
+      )}
       <DockButton active={aiOpen} label="AI assistant" shortcut="Shift+A" onClick={onToggleAi}>
         <path d="M12 3.5 13.4 8 18 9.4 13.4 10.8 12 15.5 10.6 10.8 6 9.4 10.6 8 12 3.5z" />
         <path d="M18 14.5 18.7 16.6 20.8 17.3 18.7 18 18 20.1 17.3 18 15.2 17.3 17.3 16.6 18 14.5z" />

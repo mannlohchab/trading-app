@@ -23,6 +23,7 @@ const typing = el => !!el?.closest?.('input,textarea,select,[contenteditable]');
 
 export function setupEmbed(app) {
   document.documentElement.classList.add('embedded');
+  document.getElementById('toasts')?.setAttribute('aria-live', 'polite');
   // Capture phase: runs before the terminal's own keys (where a letter opens symbol search).
   document.addEventListener('keydown', e => {
     if (typing(e.target) || document.querySelector('.modal-back') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;

@@ -132,6 +132,11 @@ export class Chart extends Emitter {
     t.addEventListener('pointerdown', e => this._down(e));
     t.addEventListener('pointermove', e => this._move(e));
     t.addEventListener('pointerup', e => this._up(e));
+    const cancelTrade = e => {
+      if (this._drag?.pointerId === e.pointerId) this.cancelHostedTradeDrag();
+    };
+    t.addEventListener('pointercancel', cancelTrade);
+    t.addEventListener('lostpointercapture', cancelTrade);
     t.addEventListener('pointerleave', () => { if (!this._drag) { this.hover = null; this._drawTop(); this.emit('crosshair', null); this._legend(); } });
     t.addEventListener('wheel', e => this._wheel(e), { passive: false });
     t.addEventListener('dblclick', e => this._dbl(e));
@@ -837,7 +842,17 @@ export class Chart extends Emitter {
     return h;
   }
 
+  cancelHostedTradeDrag() {
+    if (this._drag?.kind !== 'trading' || !this.trading?.cancelHostedDrag()) return false;
+    const { pointerId } = this._drag;
+    this._drag = null;
+    if (this.top.hasPointerCapture(pointerId)) this.top.releasePointerCapture(pointerId);
+    this.top.style.cursor = 'crosshair';
+    return true;
+  }
+
   _down(e) {
+    if (this.trading?.hosted && this._drag?.kind === 'trading' && this._drag.pointerId !== e.pointerId) return;
     this.top.setPointerCapture(e.pointerId);
     const h = this._hit(e);
     this.emit('focus');
@@ -849,7 +864,9 @@ export class Chart extends Emitter {
       }
     }
     if (e.button === 0 && h.area === 'plot' && this.events?.pointerDown(h, e)) return;   // news & events icons (app/events-overlay.js)
-    if (e.button === 0 && h.area === 'plot' && !this.hiddenTrading && this.trading?.pointerDown(h, e)) { this._drag = { kind: 'trading' }; return; }   // paper-trading lines (app/trading-overlay.js)
+    const drawing = this.trading?.hosted && this.drawings &&
+      (!['cursor', 'cross', 'dot'].includes(this.drawings.tool) || this.drawings.hitTest?.(h.x, h.y));
+    if (e.button === 0 && h.area === 'plot' && !drawing && !this.hiddenTrading && this.trading?.pointerDown(h, e)) { this._drag = { kind: 'trading', pointerId: e.pointerId }; return; }   // paper-trading lines (app/trading-overlay.js)
     if (e.button === 0 && h.area === 'plot' && this.drawings?.pointerDown(h, e)) { this._drag = { kind: 'drawing' }; return; }
     if (e.button !== 0) return;
     if (h.sep >= 0) { this._drag = { kind: 'sep', k: h.sep, y: h.y, h0: this.panes[h.sep].h, h1: this.panes[h.sep + 1].h }; return; }
@@ -858,6 +875,7 @@ export class Chart extends Emitter {
     this._drag = { kind: 'pan', x: h.x, y: h.y, end: this.view.end, pane: h.pane, min: h.pane.min, max: h.pane.max, moved: false };
   }
   _move(e) {
+    if (this._drag?.kind === 'trading' && this.trading?.hosted && this._drag.pointerId !== e.pointerId) return;
     const h = this._hit(e);
     this.drawings?._mods(e);   // Ctrl held: the crosshair shows where the point will stick
     const d = this._drag;
@@ -901,6 +919,7 @@ export class Chart extends Emitter {
     this.emit('crosshair', h.area === 'plot' ? { t: this.indexToTime(h.i), price: h.pane?.id === 'main' ? h.price : null, i: h.i } : null);
   }
   _up(e) {
+    if (this._drag?.kind === 'trading' && this.trading?.hosted && this._drag.pointerId !== e.pointerId) return;
     const d = this._drag; this._drag = null;
     try { this.top.releasePointerCapture(e.pointerId); } catch (_) { /* */ }
     this.top.style.cursor = 'crosshair';

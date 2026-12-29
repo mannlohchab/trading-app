@@ -64,6 +64,7 @@ export class QuoteBook implements MarketPrices {
   /** Marks streamed quotes unusable (e.g. the feed is reconnecting) until fresh events arrive. */
   invalidate(exchange: string) {
     for (const key of this.live.keys()) if (key.startsWith(`${exchange}:`)) this.live.delete(key);
+    for (const key of this.history.keys()) if (key.startsWith(`${exchange}:`)) this.history.delete(key);
   }
 
   async quote(s: SymbolRules): Promise<Quote | null> {

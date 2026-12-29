@@ -1,5 +1,6 @@
 // Strict request schemas. User ids never come from requests.
 import { z } from 'zod';
+import { dec } from '../backtesting';
 import { TIMEFRAMES } from '../market/domain/market-options';
 import { PAPER_EXCHANGES } from './instruments/contract-specs';
 import { MARGIN } from './paper-trading.constants';
@@ -14,7 +15,7 @@ export const liveScheduleFields = {
 const decimal = (label: string) =>
   z.union([z.string(), z.number()])
     .transform(v => String(v).trim())
-    .refine(v => /^\d+(\.\d{1,12})?$/.test(v) && Number(v) > 0, `${label} must be a positive decimal number.`);
+    .refine(v => /^\d+(\.\d{1,12})?$/.test(v) && dec.cmp(v, '0') > 0, `${label} must be a positive decimal number.`);
 
 const page = { limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).max(1_000_000).default(0) };
 
@@ -33,26 +34,53 @@ export const updateAccountSchema = z.strictObject({
   ...accountSettings,
 }).refine(v => Object.keys(v).length > 0, 'Provide at least one change.');
 
+const clientOrderId = z.string().min(1).max(100).regex(/^[A-Za-z0-9_.:-]+$/);
+const expiresAt = z.string().datetime({ offset: true });
+const protectionFields = {
+  stopLoss: decimal('stopLoss'), takeProfit: decimal('takeProfit'), trailingDistance: decimal('trailingDistance'),
+};
+
+export const positionProtectionSchema = z.strictObject({
+  stopLoss: protectionFields.stopLoss.nullable(),
+  takeProfit: protectionFields.takeProfit.nullable(),
+  trailingDistance: protectionFields.trailingDistance.nullable(),
+});
+
+export const editOrderSchema = z.strictObject({
+  quantity: decimal('quantity').optional(), price: decimal('price').optional(), stopPrice: decimal('stopPrice').optional(),
+  stopLoss: protectionFields.stopLoss.nullable().optional(), takeProfit: protectionFields.takeProfit.nullable().optional(),
+  trailingDistance: protectionFields.trailingDistance.nullable().optional(), expiresAt: expiresAt.nullable().optional(),
+}).refine(v => Object.keys(v).length > 0, 'Provide at least one change.');
+
+export const closePositionSchema = z.strictObject({
+  quantity: decimal('quantity').optional(), clientOrderId: clientOrderId.optional(),
+});
+
 export const placeOrderSchema = z.strictObject({
   accountId: z.uuid(),
   /** Where the symbol trades; BINANCE (crypto) when left out. */
   exchange: z.enum(PAPER_EXCHANGES).default('BINANCE'),
   symbol: z.string().min(2).max(30),
   side: z.enum(['BUY', 'SELL']),
-  type: z.enum(['MARKET', 'LIMIT', 'STOP_MARKET']),
+  type: z.enum(['MARKET', 'LIMIT', 'STOP_MARKET', 'STOP_LIMIT']),
   quantity: decimal('quantity'),
   price: decimal('price').optional(),
   stopPrice: decimal('stopPrice').optional(),
-  timeInForce: z.enum(['GTC', 'IOC', 'FOK']).default('GTC'),
+  timeInForce: z.enum(['GTC', 'IOC', 'FOK', 'DAY', 'GTD']).default('GTC'),
+  expiresAt: expiresAt.optional(),
+  stopLoss: protectionFields.stopLoss.optional(), takeProfit: protectionFields.takeProfit.optional(), trailingDistance: protectionFields.trailingDistance.optional(),
   reduceOnly: z.boolean().default(false),
   /** Repeat a request with the same key to get the same order back instead of a duplicate. */
-  clientOrderId: z.string().min(1).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional(),
+  clientOrderId: clientOrderId.optional(),
 }).superRefine((o, ctx) => {
-  if (o.type === 'LIMIT' && !o.price) ctx.addIssue({ code: 'custom', path: ['price'], message: 'LIMIT orders need a price.' });
-  if (o.type !== 'LIMIT' && o.price) ctx.addIssue({ code: 'custom', path: ['price'], message: 'Only LIMIT orders take a price.' });
-  if (o.type === 'STOP_MARKET' && !o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'STOP_MARKET orders need a stopPrice.' });
-  if (o.type !== 'STOP_MARKET' && o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'Only STOP_MARKET orders take a stopPrice.' });
-  if (o.type === 'STOP_MARKET' && o.timeInForce !== 'GTC') ctx.addIssue({ code: 'custom', path: ['timeInForce'], message: 'Only MARKET and LIMIT orders take IOC/FOK.' });
+  const limit = o.type === 'LIMIT' || o.type === 'STOP_LIMIT';
+  const stop = o.type === 'STOP_MARKET' || o.type === 'STOP_LIMIT';
+  if (limit && !o.price) ctx.addIssue({ code: 'custom', path: ['price'], message: 'Limit orders need a price.' });
+  if (!limit && o.price) ctx.addIssue({ code: 'custom', path: ['price'], message: 'Only limit orders take a price.' });
+  if (stop && !o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'Stop orders need a stopPrice.' });
+  if (!stop && o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'Only stop orders take a stopPrice.' });
+  if (stop && (o.timeInForce === 'IOC' || o.timeInForce === 'FOK')) ctx.addIssue({ code: 'custom', path: ['timeInForce'], message: 'Only MARKET and LIMIT orders take IOC/FOK.' });
+  if ((o.timeInForce === 'GTD') !== !!o.expiresAt) ctx.addIssue({ code: 'custom', path: ['expiresAt'], message: o.timeInForce === 'GTD' ? 'GTD orders need an expiry time.' : 'Only GTD orders take an expiry time.' });
 });
 export type PlaceOrderRequest = z.infer<typeof placeOrderSchema>;
 

@@ -17,7 +17,8 @@ export function validateAgainstSymbol(order: OrderDraft, rules: SymbolRules, ref
     const v = order[field];
     if (v !== undefined && !dec.isMultipleOf(v, rules.tickSize)) errors[field] = `${field} must be a multiple of the tick size ${rules.tickSize}.`;
   }
-  if (!errors.quantity && rules.minNotional && dec.cmp(dec.mul(order.quantity, referencePrice), rules.minNotional) < 0) {
+  // A position can fall below the entry minimum after it opens. It must still be possible to exit.
+  if (!closingPosition && !errors.quantity && rules.minNotional && dec.cmp(dec.mul(order.quantity, referencePrice), rules.minNotional) < 0) {
     errors.quantity = `Order value is below the minimum notional ${rules.minNotional} ${rules.quoteAsset}.`;
   }
   return errors;
@@ -26,7 +27,7 @@ export function validateAgainstSymbol(order: OrderDraft, rules: SymbolRules, ref
 /** Price used to size the reservation: the limit, the stop, or the current price, plus headroom where the fill price is unknown. */
 export function reservationPrice(order: OrderDraft, marketPrice: Decimal | null): Decimal {
   const buffer = dec.add('1', dec.div(EXECUTION.reservationBufferPercent, '100'));
-  if (order.type === 'LIMIT') return order.price!;
+  if (order.type === 'LIMIT' || order.type === 'STOP_LIMIT') return order.price!;
   const base = order.type === 'STOP_MARKET' ? order.stopPrice! : marketPrice!;
   return dec.mul(base, buffer);
 }

@@ -17,17 +17,18 @@ export type FillProgress = {
 /** Use the original ledger keys for the first fill, including when an unfilled order ends. */
 export const fillKey = (id: string, count: number) => count === 0 ? `order:${id}` : `order:${id}:${count + 1}`;
 
+export const recordedFills = (order: OrderRow) => (order.metadata.fillProgress as FillProgress | undefined)?.count ?? (dec.isZero(order.filledQuantity) ? 0 : 1);
+
 export function fillProgress(order: OrderRow, quoteTime: number, quantity: Decimal, price: Decimal): FillProgress {
   const prior = order.metadata.fillProgress as FillProgress | undefined;
   // Older rows have no fill progress; their stored total and average are sufficient to resume them.
   const notional = prior?.notional ?? dec.mul(order.filledQuantity, order.averageFillPrice ?? '0');
-  return { count: (prior?.count ?? (dec.isZero(order.filledQuantity) ? 0 : 1)) + 1, quoteTime, notional: dec.add(notional, dec.mul(quantity, price)) };
+  return { count: recordedFills(order) + 1, quoteTime, notional: dec.add(notional, dec.mul(quantity, price)) };
 }
 
 function needsTouchLiquidity(order: OrderRow, fill: Extract<FillDecision, { kind: 'fill' }>): boolean {
-  // Strategies submit synchronous market signals and place their bracket for the entire entry.
-  // Position closes and protective exits also execute in one go, with market price impact.
-  if (order.source !== 'USER') return false;
+  // Explicit closes and stop-outs execute in one go. Strategies also submit synchronous signals.
+  if (order.source === 'CLOSE' || order.source === 'LIQUIDATION' || order.source === 'STRATEGY') return false;
   return order.price === null || fill.liquidity === 'taker' || dec.cmp(fill.reference, order.price) === 0;
 }
 

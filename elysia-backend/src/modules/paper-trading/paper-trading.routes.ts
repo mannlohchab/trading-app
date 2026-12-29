@@ -5,7 +5,7 @@ import { parseJson, validationError } from '../../http/validation';
 import type { UserGuard } from '../identity';
 import { PaperError, type PaperErrorCode } from './paper-trading.errors';
 import {
-  createAccountSchema, instrumentQuery, listOrdersQuery, listPositionsQuery, listStrategiesQuery, pageQuery, placeOrderSchema, startStrategySchema, stopStrategySchema, tradeAnalyticsQuery, updateAccountSchema,
+  closePositionSchema, createAccountSchema, editOrderSchema, positionProtectionSchema, instrumentQuery, listOrdersQuery, listPositionsQuery, listStrategiesQuery, pageQuery, placeOrderSchema, startStrategySchema, stopStrategySchema, tradeAnalyticsQuery, updateAccountSchema,
 } from './paper-trading.schemas';
 import type { PaperTradingServices } from './paper-trading.service';
 
@@ -87,6 +87,10 @@ export function paperTradingRoutes(s: PaperTradingServices, requireActiveUser: U
     return 'response' in q ? q.response : await s.orders.list(c.user.id, q.data);
   });
   r.get('/orders/:id', async c => await s.orders.get(c.user.id, id(c.params)));
+  r.patch('/orders/:id', async c => {
+    const b = await parseJson(c.request, editOrderSchema);
+    return 'response' in b ? b.response : await s.orders.edit(c.user.id, id(c.params), b.data);
+  }, { parse: 'none' });
   r.post('/orders/:id/cancel', async c => await s.orders.cancel(c.user.id, id(c.params)), { parse: 'none' });
 
   // ---- Positions
@@ -95,7 +99,14 @@ export function paperTradingRoutes(s: PaperTradingServices, requireActiveUser: U
     return 'response' in q ? q.response : await s.positions.list(c.user.id, q.data);
   });
   r.get('/positions/:id', async c => await s.positions.get(c.user.id, id(c.params)));
-  r.post('/positions/:id/close', async c => await s.positions.close(c.user.id, id(c.params)), { parse: 'none' });
+  r.put('/positions/:id/protection', async c => {
+    const b = await parseJson(c.request, positionProtectionSchema);
+    return 'response' in b ? b.response : await s.positions.protect(c.user.id, id(c.params), b.data);
+  }, { parse: 'none' });
+  r.post('/positions/:id/close', async c => {
+    const b = await parseJson(c.request, closePositionSchema, { emptyObject: true });
+    return 'response' in b ? b.response : await s.positions.close(c.user.id, id(c.params), 'CLOSE', b.data);
+  }, { parse: 'none' });
 
   // ---- Automated strategies. `/strategies/:id/start` takes a saved strategy id; the others an instance id.
   r.post('/strategies/:id/start', async c => {

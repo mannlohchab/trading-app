@@ -6,6 +6,8 @@ import { apiFetch } from "./client";
 export interface PastTrade {
   id: string;
   symbol: string;
+  exchange?: string;
+  swap?: number | null;
   side: "LONG" | "SHORT";
   quantity: number | null;
   entryPrice: number;

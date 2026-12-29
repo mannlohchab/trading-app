@@ -16,6 +16,7 @@ import {
   DEFAULT_SYMBOL,
   marketKey,
   emptyTicker,
+  exchangeOf,
   fetchInstrument,
   fetchMarkets,
   fetchTicker,
@@ -29,6 +30,7 @@ import {
   fetchOrders,
   fillsFromOrders,
   placeOrder as placeOrderRemote,
+  selectPaperAccount,
 } from "./api/paper";
 import { subscribeQuotes } from "./api/socket";
 import { useAuth } from "./auth";
@@ -36,7 +38,7 @@ import { stepDecimals } from "./pricePrecision";
 import { pushRecentSymbol } from "./symbol-prefs";
 import type { Account, Fill, Interval, Order, PlaceOrderInput, Position, Side, Ticker } from "./types";
 
-export type ActionResult = { ok: true; order?: Order } | { ok: false; error: string; code?: string };
+export type ActionResult = { ok: true; order?: Order } | { ok: false; error: string; code?: string; fields?: Record<string, string>; nextOpen?: string };
 
 /** Loading state of something fetched in the background. */
 export type LoadStatus = "loading" | "ready" | "error";
@@ -56,6 +58,8 @@ interface TradingState {
   /** Decimals a quantity of this pair may have (from its lot step). */
   quantityPrecision: number;
   account: Account | null;
+  refreshTrading: () => Promise<void>;
+  switchPaperAccount: (id: string) => void;
   accountError: string | null;
   /** "loading" until the first account fetch lands; "error" if it never has. */
   accountStatus: LoadStatus;
@@ -99,12 +103,22 @@ const INTERVALS: Interval[] = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"]
 const stored = (key: string) => (typeof window === "undefined" ? null : window.localStorage.getItem(key));
 
 function failure(err: unknown): ActionResult {
-  return { ok: false, error: humanizeApiError(err), code: err instanceof ApiError ? err.code : undefined };
+  if (!(err instanceof ApiError)) return { ok: false, error: humanizeApiError(err) };
+  const nextOpen = err.details?.nextOpen;
+  return {
+    ok: false,
+    error: err.code === "INSUFFICIENT_BALANCE" ? "There is not enough free margin for this order." : humanizeApiError(err),
+    code: err.code,
+    fields: err.fields,
+    nextOpen: typeof nextOpen === "string" ? nextOpen : undefined,
+  };
 }
 
 export function TradingStoreProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
+  const currentUser = useRef(userId);
+  currentUser.current = userId;
 
   const [symbol, setSymbolState] = useState(() => stored("terminal.symbol") || DEFAULT_SYMBOL);
   const [interval, setIntervalState] = useState<Interval>(() => {
@@ -159,6 +173,8 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
 
   const reloadMarkets = useCallback(() => setMarketsAttempt((n) => n + 1), []);
 
+  const exchange = exchangeOf(symbol);
+
   // Ticker: REST seed, then the WebSocket; REST again whenever the stream goes quiet.
   useEffect(() => {
     const controller = new AbortController();
@@ -193,7 +209,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       unsubscribe();
       window.clearInterval(watchdog);
     };
-  }, [symbol]);
+  }, [symbol, exchange]);
 
   // Trading rules for the order form.
   useEffect(() => {
@@ -205,12 +221,12 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [symbol]);
+  }, [symbol, exchange]);
 
   // Paper account and orders. There is no push channel for these, so poll while the tab is visible.
   const refreshSeq = useRef(0);
   const refreshTrading = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || currentUser.current !== userId) return;
     const seq = ++refreshSeq.current;
     try {
       const [nextAccount, nextOrders] = await Promise.all([fetchAccount(userId), fetchOrders(userId)]);
@@ -226,6 +242,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   useEffect(() => {
+    refreshSeq.current++;
     setAccount(null);
     setOrders([]);
     setAccountSettled(false);
@@ -244,17 +261,27 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
       offRefresh();
+      refreshSeq.current++;
     };
   }, [refreshTrading, userId]);
+
+  const switchPaperAccount = useCallback((id: string) => {
+    if (!userId || currentUser.current !== userId) return;
+    selectPaperAccount(userId, id);
+    setAccount(null);
+    setOrders([]);
+    setAccountError(null);
+    setAccountSettled(false);
+    void refreshTrading();
+  }, [userId, refreshTrading]);
 
   const placeOrder = useCallback(
     async (input: PlaceOrderInput): Promise<ActionResult> => {
       if (!userId) return { ok: false, error: "Please log in." };
       try {
-        const order = await placeOrderRemote(userId, symbol, input);
-        setOrders((os) => [order, ...os.filter((o) => o.id !== order.id)]);
+        const order = await placeOrderRemote(userId, symbol, input, account?.id);
         void refreshTrading();
-        if (order.status === "rejected") {
+        if (order.status === "rejected" || order.status === "expired") {
           return { ok: false, error: order.rejectReason || "The order was rejected." };
         }
         return { ok: true, order };
@@ -262,7 +289,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
         return failure(err);
       }
     },
-    [refreshTrading, symbol, userId],
+    [account?.id, refreshTrading, symbol, userId],
   );
 
   const cancelOrder = useCallback(
@@ -300,8 +327,8 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
   const derived = useMemo(() => {
     const open = orders.filter((o) => o.status === "open");
     return {
-      openOrders: open.filter((o) => o.type !== "stop"),
-      stopOrders: open.filter((o) => o.type === "stop"),
+      openOrders: open.filter((o) => o.type !== "stop" && o.type !== "stop-limit"),
+      stopOrders: open.filter((o) => o.type === "stop" || o.type === "stop-limit"),
       orderHistory: orders.filter((o) => o.status !== "open"),
       fills: fillsFromOrders(orders),
     };
@@ -323,6 +350,8 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       pricePrecision,
       quantityPrecision,
       account,
+      refreshTrading,
+      switchPaperAccount,
       accountError,
       accountStatus,
       accountStale,
@@ -337,7 +366,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       symbol, setSymbol, markets, marketsStatus, reloadMarkets, interval, setInterval, current,
-      pricePrecision, quantityPrecision, account, accountError, accountStatus, accountStale, orders,
+      pricePrecision, quantityPrecision, account, accountError, accountStatus, accountStale, orders, refreshTrading, switchPaperAccount,
       derived, orderSideFocus, placeOrder, cancelOrder, closePosition,
     ],
   );
