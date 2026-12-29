@@ -1,7 +1,7 @@
 // Drawing tool definitions. Each tool turns its anchor points (in pixels) into geometry primitives; the
 // manager draws and hit-tests those primitives, so every tool gets the same select/drag/resize behaviour.
 // Primitive kinds: line {a,b,ext:[l,r]}, poly {pts, closed, fill}, ellipse {cx,cy,rx,ry,rot,fill,start,end},
-// text {x,y,text,align,baseline,size,bg,color,rot (turned about x,y)}, rect {x,y,w,h,fill}.
+// text {x,y,text,align,baseline,size,bg,color,bold,italic,rot (turned about x,y),cut (lines leave a gap for it)}, rect {x,y,w,h,fill}.
 import { fmtPrice, fmtDateTime, hexA } from '../core/util.js';
 
 export const FIB_LEVELS = [
@@ -15,11 +15,23 @@ const T = (x, y, text, o = {}) => ({ k: 'text', x, y, text, ...o });
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-/** The drawing's own text, centred above the line a-b and turned to its slope (never upside down). Like a rectangle's, it shows only while selected. */
-function lineText(a, b, st) {
-  if (!st.text?.trim()) return [];
-  const [l, r] = a[0] <= b[0] ? [a, b] : [b, a], rot = Math.atan2(r[1] - l[1], r[0] - l[0]), gap = (st.width || 1) / 2 + 3, [x, y] = mid(a, b);
-  return [T(x + gap * Math.sin(rot), y - gap * Math.cos(rot), st.text, { align: 'center', baseline: 'bottom', rot, selOnly: true })];
+/** Look of a line's or box's own text, which shows only while the drawing is selected. Without a colour of its own it takes the line's. */
+const ownText = st => ({ size: st.fontSize || 14, color: st.textColor || st.color, bold: !!st.bold, italic: !!st.italic, selOnly: true });
+/** Where a drawing's own text sits until the user picks a place: above a line, in the middle of a box. */
+export const textPlace = d => ({ v: d.style.alignV || (d.tool === 'rect' ? 'middle' : 'top'), h: d.style.alignH || 'center' });
+
+/** The drawing's own text along the line a-b, turned to its slope (never upside down): above, on or below it. */
+function lineText(a, b, d) {
+  const st = d.style; if (!st.text?.trim()) return [];
+  const [l, r] = a[0] <= b[0] ? [a, b] : [b, a], rot = Math.atan2(r[1] - l[1], r[0] - l[0]), { v, h } = textPlace(d);
+  const [x, y] = h === 'left' ? l : h === 'right' ? r : mid(a, b), up = v === 'middle' ? 0 : ((st.width || 1) / 2 + 3) * (v === 'top' ? 1 : -1);
+  return [T(x + up * Math.sin(rot), y - up * Math.cos(rot), st.text, { ...ownText(st), align: h, baseline: { top: 'bottom', middle: 'middle', bottom: 'top' }[v], rot, cut: v === 'middle' })];
+}
+/** The drawing's own text inside the box between two corners. */
+function boxText(a, b, d) {
+  const st = d.style; if (!st.text?.trim()) return [];
+  const { v, h } = textPlace(d), pad = 6, at = (p, q, side) => side === 0 ? (p + q) / 2 : side < 0 ? Math.min(p, q) + pad : Math.max(p, q) - pad;
+  return [T(at(a[0], b[0], { left: -1, center: 0, right: 1 }[h]), at(a[1], b[1], { top: -1, middle: 0, bottom: 1 }[v]), st.text, { ...ownText(st), align: h, baseline: v })];
 }
 
 function fibLevels(d) { return (d.style.levels || FIB_LEVELS).filter(l => l.on !== false); }
@@ -33,7 +45,7 @@ const ext2 = d => [!!d.style.extendL, !!d.style.extendR];
 
 export const TOOLS = {
   // ---------------------------------------------------------------- lines
-  trend: { name: 'Trend line', group: 'Lines', n: 2, key: 'Alt+T', lineLike: true, lineAlert: true, label: true, geom: (P, d) => [L(P[0], P[1], { ext: [d.style.extendL, d.style.extendR] }), ...lineText(P[0], P[1], d.style)] },
+  trend: { name: 'Trend line', group: 'Lines', n: 2, key: 'Alt+T', lineLike: true, lineAlert: true, label: true, geom: (P, d) => [L(P[0], P[1], { ext: [d.style.extendL, d.style.extendR] }), ...lineText(P[0], P[1], d)] },
   ray: { name: 'Ray', group: 'Lines', n: 2, lineLike: true, lineAlert: true, geom: (P, d) => [L(P[0], P[1], { ext: [false, true] })] },
   extended: { name: 'Extended line', group: 'Lines', n: 2, lineLike: true, lineAlert: true, geom: P => [L(P[0], P[1], { ext: [true, true] })] },
   arrowline: { name: 'Arrow', group: 'Lines', n: 2, lineLike: true, geom: P => [L(P[0], P[1], { arrow: true })] },
@@ -187,8 +199,7 @@ export const TOOLS = {
   rect: {
     name: 'Rectangle', group: 'Shapes', n: 2, key: 'Alt+Shift+R', border: true, label: true, geom: (P, d) => {
       const out = [{ k: 'rect', x: Math.min(P[0][0], P[1][0]), y: Math.min(P[0][1], P[1][1]), w: Math.abs(P[1][0] - P[0][0]), h: Math.abs(P[1][1] - P[0][1]), fill: true, stroke: d.style.border !== false, ext: ext2(d) }];
-      if (d.style.text) out.push(T((P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2, d.style.text, { align: 'center', baseline: 'middle', selOnly: true }));
-      return out;
+      return [...out, ...boxText(P[0], P[1], d)];
     } },
   rotrect: {
     name: 'Rotated rectangle', group: 'Shapes', n: 3, geom: P => {

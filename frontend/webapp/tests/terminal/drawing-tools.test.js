@@ -133,3 +133,21 @@ test('saving a style as default leaves out the text of a line, not of a text too
   expect(defaultStyle({ tool: 'trend', style: { color: '#fff', text: 'Mine' } })).toEqual({ color: '#fff' });
   expect(defaultStyle({ tool: 'text', style: { text: 'Mine' } })).toEqual({ text: 'Mine' });
 });
+
+test('the text of a trend line can sit above, on or below it, at either end or the middle, in its own look', () => {
+  const dm = setup();
+  const text = (style, pts = [{ t: 0, p: 100 }, { t: 600, p: 100 }]) => { dm.sel = 'x'; return dm.geom({ id: 'x', tool: 'trend', pts, style: { color: '#111111', width: 2, text: 'Low', ...style } }).find((g) => g.k === 'text'); };
+  expect(text({})).toMatchObject({ x: 50, y: 96, align: 'center', baseline: 'bottom', color: '#111111', bold: false, cut: false });
+  expect(text({ alignV: 'bottom', alignH: 'left' })).toMatchObject({ x: 0, y: 104, align: 'left', baseline: 'top' });
+  expect(text({ alignV: 'middle', alignH: 'right' })).toMatchObject({ x: 100, y: 100, align: 'right', baseline: 'middle', cut: true });
+  expect(text({ alignH: 'left' }, [{ t: 600, p: 100 }, { t: 0, p: 100 }]).x).toBe(0);   // left on screen, whichever way it was drawn
+  expect(text({ textColor: '#ff0000', bold: true, italic: true, fontSize: 20 })).toMatchObject({ color: '#ff0000', bold: true, italic: true, size: 20 });
+});
+
+test('the text of a rectangle keeps inside it and stays in the middle until moved', () => {
+  const dm = setup(); dm.sel = 'x';
+  const text = (style) => dm.geom({ id: 'x', tool: 'rect', pts: [{ t: 0, p: 200 }, { t: 600, p: 100 }], style: { text: 'OB', ...style } }).find((g) => g.k === 'text');
+  expect(text({})).toMatchObject({ x: 50, y: 50, align: 'center', baseline: 'middle' });
+  expect(text({ alignV: 'top', alignH: 'right' })).toMatchObject({ x: 94, y: 6, align: 'right', baseline: 'top' });
+  expect(text({ alignV: 'bottom', alignH: 'left' })).toMatchObject({ x: 6, y: 94, align: 'left', baseline: 'bottom' });
+});

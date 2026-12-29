@@ -3,7 +3,7 @@ import { modal, form, toast, menu, promptText, confirm, toHex, ICON } from './ui
 import { get, post, put, del, api } from './api.js';
 import { INDICATORS, INDICATOR_GROUPS } from '../indicators/registry.js';
 import { CHART_TYPES } from '../core/series.js';
-import { TOOLS, FIB_LEVELS, defaultStyle } from '../drawings/tools.js';
+import { TOOLS, FIB_LEVELS, defaultStyle, textPlace } from '../drawings/tools.js';
 import { esc, fmtPrice, debounce, setTimezone, getTimezone, fmtDateTime } from '../core/util.js';
 import { TF_LIST, tfLabel, tfSeconds } from './feed.js';
 
@@ -243,7 +243,13 @@ export function makeDialogs(app) {
       ${d.tool === 'regression' ? `<div class="cs-row"><span class="cs-l">Std. deviations</span><input class="input cs-num" type="number" step="0.5" data-k="devs" value="${st.devs || 2}"></div>` : ''}
       ${T.fib ? `${d.tool === 'fibret' ? `<label class="cs-row"><input type="checkbox" data-k="showExt" ${st.showExt !== false ? 'checked' : ''}><span>Show extension levels (&gt;1)</span></label>` : ''}${['fibret', 'fibext', 'fibtrend', 'fibchannel'].includes(d.tool) ? `<label class="cs-row"><input type="checkbox" data-k="reverse" ${st.reverse ? 'checked' : ''}><span>Reverse</span></label>` : ''}${fibRows ? `<div class="fib-rows">${(st.levels || FIB_LEVELS).map(fibRow).join('')}</div><button type="button" class="btn sm" data-fib-add>Add level</button>` : ''}` : ''}
       ${T.position ? `<div class="cs-row"><span class="cs-l">Quantity</span><input class="input cs-num" type="number" data-k="qty" value="${st.qty || 1}"></div><div class="cs-row"><span class="cs-l">Risk amount ₹ (sets qty)</span><input class="input cs-num" type="number" data-k="riskAmount" value="${st.riskAmount || ''}"></div>` : ''}`;
-    const textHtml = `<textarea class="input" data-k="text" rows="5" style="width:100%" placeholder="Add text">${esc(st.text || '')}</textarea><div class="cs-row"><span class="cs-l">Font size</span><select class="select" data-k="fontSize" style="width:90px">${[10, 11, 12, 14, 16, 20, 24, 28, 32, 40].map(f => `<option ${f === (st.fontSize || 14) ? 'selected' : ''}>${f}</option>`).join('')}</select></div>`;
+    const sizes = `<select class="select" data-k="fontSize" title="Font size" style="width:90px">${[10, 11, 12, 14, 16, 20, 24, 28, 32, 40].map(f => `<option ${f === (st.fontSize || 14) ? 'selected' : ''}>${f}</option>`).join('')}</select>`;
+    const words = `<textarea class="input" data-k="text" rows="5" style="width:100%;margin:6px 0" placeholder="Add text">${esc(st.text || '')}</textarea>`;
+    const toggle = (k, title, mark) => `<label class="txt-toggle" title="${title}"><input type="checkbox" data-k="${k}" aria-label="${title}" ${st[k] ? 'checked' : ''}>${mark}</label>`;
+    const place = textPlace(d), pick = (k, title, now, opts) => `<select class="select" data-k="${k}" title="${title}" style="width:100px">${opts.map(o => `<option value="${o.toLowerCase()}" ${o.toLowerCase() === now ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+    const textHtml = T.label
+      ? `<div class="cs-row"><span class="cs-c">${col('textColor', st.textColor || st.color)}${sizes}${toggle('bold', 'Bold', '<b>B</b>')}${toggle('italic', 'Italic', '<i>I</i>')}</span></div>${words}<div class="cs-row"><span class="cs-l">Text alignment</span><span class="cs-c">${pick('alignV', 'Vertical alignment', place.v, ['Top', 'Middle', 'Bottom'])}${pick('alignH', 'Horizontal alignment', place.h, ['Left', 'Center', 'Right'])}</span></div>`
+      : `${words}<div class="cs-row"><span class="cs-l">Font size</span>${sizes}</div>`;
     const coordHtml = d.pts.map((p, k) => p.t != null ? `<div class="cs-row"><span class="cs-l">#${k + 1} (price, bar)</span><span class="cs-c"><input class="input cs-num" style="width:120px" type="number" step="any" data-pp="${k}" value="${(+p.p).toFixed(cell.chart.priceDec)}"><input class="input" style="width:170px" type="datetime-local" data-pt="${k}" value="${new Date((p.t + 19800) * 1000).toISOString().slice(0, 16)}"></span></div>` : '').join('');
     const box = tabbed([['s', 'Style', styleHtml], ...(T.text || T.label || d.style.text ? [['t', 'Text', textHtml]] : []), ['c', 'Coordinates', coordHtml || '<p class="cs-note">Screen-anchored drawing.</p>'], ['v', 'Visibility', visHtml(d.vis)]]);
     const live = ev => {
@@ -251,6 +257,7 @@ export function makeDialogs(app) {
       box.querySelectorAll('[data-k]').forEach(e => { const k = e.dataset.k; x[k] = e.type === 'checkbox' ? e.checked : ['width', 'fontSize', 'qty', 'devs'].includes(k) ? +e.value : ['fillOpacity', 'opacity'].includes(k) ? +e.value : e.value; });
       if (fibRows) x.levels = [...box.querySelectorAll('.fib-row')].map(r => { const q = n => r.querySelector(`[data-lv=${n}]`); return { v: parseFloat(q('v').value), c: q('c').value, on: q('on').checked }; }).filter(l => isFinite(l.v));
       if (x.riskAmount === '') delete x.riskAmount; else if (x.riskAmount != null) x.riskAmount = +x.riskAmount;
+      if (x.textColor != null && !st.textColor && ev?.target?.dataset.k !== 'textColor') { delete x.textColor; box.querySelector('[data-k=textColor]').value = toHex(x.color); }   // not picked: it follows the line
       Object.assign(d.style, x);
       const at = ev?.target?.dataset || {};   // only an edited coordinate moves the drawing (the fields are rounded)
       if (at.pp != null && ev.target.value !== '') d.pts[+at.pp].p = +ev.target.value;

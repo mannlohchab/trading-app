@@ -163,12 +163,15 @@ export class DrawingManager extends Emitter {
     const textAlpha = this.anim.active ? this.anim.labelAlpha(d.id) : 1;
     c.globalAlpha = st.opacity ?? 1;
     const hov = this.hoverId === d.id || this.sel === d.id;
+    const gap = g.find(pr => pr.cut);   // a text sitting on the line: the line stops around it
     for (const pr of g) {
       const col = pr.color || st.color, w = (pr.width || st.width) + (hov && !pr.width ? 0.5 : 0);
       c.strokeStyle = col; c.lineWidth = w; c.setLineDash(pr.dash || DASH[st.dash] || []); c.lineCap = pr.cap || 'butt'; c.lineJoin = 'round';
       if (pr.k === 'line') {
         const [a, b] = extendSeg(pr.a, pr.b, pr.ext || [], X0, X1, Y0, Y1);
+        if (gap) { c.save(); clipOut(c, gap, textBox(gap, st), X0, Y0, X1, Y1); }
         c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+        if (gap) c.restore();
         if (pr.arrow) arrowHead(c, pr.a, pr.b, col);
       } else if (pr.k === 'poly') {
         if (pr.pts.length < 2) continue;
@@ -188,7 +191,7 @@ export class DrawingManager extends Emitter {
         c.globalAlpha = (st.opacity ?? 1) * textAlpha;
         const b = textBox(pr, st), size = pr.size || st.fontSize, lh = size * 1.25;
         if (pr.rot) { c.save(); c.translate(pr.x, pr.y); c.rotate(pr.rot); c.translate(-pr.x, -pr.y); }
-        c.font = `${pr.bold ? '600 ' : ''}${size}px ${FONT}`;
+        c.font = fontOf(pr, size);
         if (pr.bg) { c.fillStyle = typeof pr.bg === 'string' ? pr.bg : hexA(ch.theme.bg, 0.85); c.fillRect(b[0], b[1], b[2], b[3]); }
         c.fillStyle = pr.color || (typeof pr.bg === 'string' ? '#fff' : st.color); c.textBaseline = 'top'; c.textAlign = pr.align || 'left';
         const pad = pr.bg ? 5 : 0, tx = pr.align === 'center' ? b[0] + b[2] / 2 : pr.align === 'right' ? b[0] + b[2] - pad : b[0] + pad;
@@ -498,10 +501,21 @@ function unturn(x, y, pr) {
   const s = Math.sin(pr.rot), k = Math.cos(pr.rot), dx = x - pr.x, dy = y - pr.y;
   return [pr.x + dx * k + dy * s, pr.y - dx * s + dy * k];
 }
+const fontOf = (pr, size) => `${pr.italic ? 'italic ' : ''}${pr.bold ? '600 ' : ''}${size}px ${FONT}`;
+/** Clips to everything but the box of a (turned) text, with a little air at its ends. */
+function clipOut(c, pr, [x, y, w, h], X0, Y0, X1, Y1) {
+  const s = Math.sin(pr.rot || 0), k = Math.cos(pr.rot || 0);
+  c.beginPath(); c.rect(X0, Y0, X1 - X0, Y1 - Y0);
+  [[x - 5, y], [x + w + 5, y], [x + w + 5, y + h], [x - 5, y + h]].forEach(([px, py], i) => {
+    const dx = px - pr.x, dy = py - pr.y, q = [pr.x + dx * k - dy * s, pr.y + dx * s + dy * k];
+    if (i) c.lineTo(...q); else c.moveTo(...q);
+  });
+  c.closePath(); c.clip('evenodd');
+}
 function textBox(pr, st) {
   const size = pr.size || st.fontSize || 14, lh = size * 1.25, lines = String(pr.text).split('\n');
   const c = measureCtx(); let w;
-  if (c) { c.font = `${pr.bold ? '600 ' : ''}${size}px ${FONT}`; w = Math.max(...lines.map(l => c.measureText(l).width)); }
+  if (c) { c.font = fontOf(pr, size); w = Math.max(...lines.map(l => c.measureText(l).width)); }
   else w = Math.max(...lines.map(l => l.length)) * size * 0.55;
   const pad = pr.bg ? 5 : 0, W = w + pad * 2, H = lines.length * lh + (pr.bg ? 6 : 0);
   const x = pr.align === 'center' ? pr.x - W / 2 : pr.align === 'right' ? pr.x - W + pad : pr.x - pad;
