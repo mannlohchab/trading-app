@@ -8,6 +8,7 @@ import { useToast } from "../components/ui/Toast";
 import { humanizeApiError } from "../lib/auth";
 import { useReplayQuery } from "../lib/backtests/useReplayQuery";
 import { listSessions } from "../lib/backtests/api";
+import { formatWhen, useChartTimezone, zoneName } from "../lib/backtests/timezone";
 import { listTrades, queryString, tagTrades, tradesCsvUrl, type TradeListRow } from "../lib/backtests/history";
 import { money, pct, symbolName, type ReplaySession } from "../lib/backtests/stats";
 
@@ -49,6 +50,7 @@ export default function TradesPage() {
   }, []);
   const load = useCallback(() => listTrades(query), [query]);
   const { data, error, retry } = useReplayQuery(load);
+  const tz = useChartTimezone();
   useEffect(() => setSelected([]), [query, data]);
 
   const sort = get("sort") || "taken";
@@ -148,7 +150,7 @@ export default function TradesPage() {
                     <th className="px-3 py-3 text-left font-medium">Session</th>
                     <th className="px-3 py-3 text-left font-medium">Type</th>
                     {header("taken", "Entry date (real)")}
-                    {header("chart", "Entry date (chart)")}
+                    {header("chart", `Entry date (chart, ${zoneName(tz)})`)}
                     <th className="px-3 py-3 text-left font-medium">Asset</th>
                     <th className="px-3 py-3 text-left font-medium">Side</th>
                     <th className="px-3 py-3 text-left font-medium">Entry type</th>
@@ -158,7 +160,7 @@ export default function TradesPage() {
                 </thead>
                 <tbody>
                   {rows.map((r) => (
-                    <Row key={r.id} row={r} checked={selected.includes(r.id)} onCheck={(on) => setSelected(on ? [...selected, r.id] : selected.filter((x) => x !== r.id))} />
+                    <Row key={r.id} row={r} tz={tz} checked={selected.includes(r.id)} onCheck={(on) => setSelected(on ? [...selected, r.id] : selected.filter((x) => x !== r.id))} />
                   ))}
                 </tbody>
               </table>
@@ -173,7 +175,7 @@ export default function TradesPage() {
   );
 }
 
-function Row({ row: r, checked, onCheck }: { row: TradeListRow; checked: boolean; onCheck: (on: boolean) => void }) {
+function Row({ row: r, tz, checked, onCheck }: { row: TradeListRow; tz: string; checked: boolean; onCheck: (on: boolean) => void }) {
   const closed = r.status === "closed";
   return (
     <tr className="border-t border-ex-border hover:bg-fg/[0.04]">
@@ -193,7 +195,7 @@ function Row({ row: r, checked, onCheck }: { row: TradeListRow; checked: boolean
       </td>
       <td className="px-3 py-2.5"><Badge tone={closed ? "accent" : "down"}>{closed ? "Closed" : "Cancelled"}</Badge></td>
       <td className="whitespace-nowrap px-3 py-2.5">{when(r.taken_at)}</td>
-      <td className="whitespace-nowrap px-3 py-2.5">{when(r.chart_time)}</td>
+      <td className="whitespace-nowrap px-3 py-2.5" title={zoneName(tz, r.chart_time)}>{formatWhen(r.chart_time, tz)}</td>
       <td className="px-3 py-2.5">{symbolName(r.symbol_key)}</td>
       <td className="px-3 py-2.5"><Badge tone={r.side === "BUY" ? "up" : "down"}>{r.side === "BUY" ? "Buy" : "Sell"}</Badge></td>
       <td className="px-3 py-2.5">{r.entry_type ? <Badge>{ENTRY[r.entry_type]}</Badge> : <span className="text-ex-muted">—</span>}</td>

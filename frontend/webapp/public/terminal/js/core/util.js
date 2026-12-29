@@ -27,6 +27,17 @@ export function parts(t) {
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function fmtDate(t) { const p = parts(t); return `${String(p.d).padStart(2, '0')} ${MON[p.mo - 1]} ${String(p.y).slice(2)}`; }
 export function fmtTime(t, sec = false) { const p = parts(t); return `${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}${sec ? ':' + String(p.s).padStart(2, '0') : ''}`; }
+/** "YYYY-MM-DD" of a unix time in the chart's time zone (the value of a date input). */
+export function isoDate(t) { const p = parts(t); return `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`; }
+/** Unix seconds of a wall-clock date ("YYYY-MM-DD") and time ("HH:MM") in the chart's time zone, DST included. NaN if unreadable. */
+export function zonedEpoch(date, time = '00:00') {
+  const [y, mo, d] = String(date).split('-').map(Number), [h, mi] = String(time).split(':').map(Number);
+  const want = Date.UTC(y, mo - 1, d, h || 0, mi || 0) / 1000;
+  if (!isFinite(want)) return NaN;
+  let t = want;
+  for (let i = 0; i < 3; i++) { const p = parts(t); t += want - Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) / 1000; }   // converge on the zone's offset at that moment
+  return t;
+}
 export function fmtDateTime(t, intraday = true) { return intraday ? `${fmtDate(t)} ${fmtTime(t)}` : fmtDate(t); }
 export function monthName(m) { return MON[m - 1]; }
 

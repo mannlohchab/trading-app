@@ -611,14 +611,13 @@ export class Replay {
   }
   async pickDate() {
     const el = document.createElement('div');
-    const d0 = new Date((Date.now() / 1000 - 30 * 86400 + 19800) * 1000).toISOString().slice(0, 10);
+    const d0 = util.isoDate(Date.now() / 1000 - 30 * 86400);
     el.innerHTML = `<label class="field"><span>Date</span><input class="input" type="date" name="d" value="${d0}"></label><label class="field"><span>Time (${esc(util.getTimezone())})</span><input class="input" type="time" name="t" value="${isGlobal(this.ins) ? '00:00' : '09:15'}"></label>
       <p class="muted" style="font-size:12px">The replay starts after the bar at this date and time.</p>`;
     const v = await modal({ title: 'Select date', body: el, buttons: [{ label: 'Cancel', value: null }, { label: 'Go to date', primary: true, value: 1 }] });
     if (!v) return;
     const dd = el.querySelector('[name=d]').value, tt = el.querySelector('[name=t]').value || '00:00';
-    const tz = util.getTimezone(), off = tz === 'UTC' || tz === 'Etc/UTC' ? '+00:00' : '+05:30';
-    const t = Date.parse(`${dd}T${tt}:00${off}`) / 1000;
+    const t = util.zonedEpoch(dd, tt);
     if (!isFinite(t)) return toast('Date not understood', 'warn');
     if (!(await this.ensureHistory(t))) return toast('That date is before the first available bar', 'warn');
     const raw = this.cell.chart.raw, i = E.lastLE(raw.time, t);
@@ -706,7 +705,10 @@ export class Replay {
     const t = nextEventTime(this.reviewTimes, this.T);
     if (t == null) return toast(this.reviewTimes.length ? 'No more trades after this point' : 'This session has no trades', 'info');
     if (t >= this.session.range_end / 1000) return toast('No more trades after this point', 'info');
-    return this.fastForward(T => T >= t, `${util.fmtDate(t)} ${util.fmtTime(t, true)}`, t);
+    // A finished session is read-only: nothing fills on the way, so jump straight there like Previous trade
+    // does, instead of stepping every candle in between (a month of one-minute candles takes minutes).
+    await this._reposition(t);
+    this.syncOverlay();
   }
   async gotoPrevTrade() {
     if (!this.started) return;
@@ -912,16 +914,16 @@ export class Replay {
   }
   async gotoDate() {
     const el = document.createElement('div');
-    const d0 = new Date((this.T + 86400 + 19800) * 1000).toISOString().slice(0, 10);
+    const d0 = util.isoDate(this.T + 86400);
     el.innerHTML = `<label class="field"><span>Date</span><input class="input" type="date" name="d" value="${d0}"></label><label class="field"><span>Time (${esc(util.getTimezone())})</span><input class="input" type="time" name="t" value="${isGlobal(this.ins) ? '00:00' : '09:15'}"></label>
       <p class="muted" style="font-size:12px">Later dates fast-forward (orders fill on the way); earlier dates rewind.</p>`;
     const v = await modal({ title: 'Go to date', body: el, buttons: [{ label: 'Cancel', value: null }, { label: 'Go', primary: true, value: 1 }] });
     if (!v) return;
     const dd = el.querySelector('[name=d]').value, tt = el.querySelector('[name=t]').value || '00:00';
-    const tz = util.getTimezone(), off = tz === 'UTC' || tz === 'Etc/UTC' ? '+00:00' : '+05:30';
-    const t = Date.parse(`${dd}T${tt}:00${off}`) / 1000;
+    const t = util.zonedEpoch(dd, tt);
     if (!isFinite(t)) return toast('Date not understood', 'warn');
-    if (t < this.T) return this.review ? this._reposition(t) : this.rewindTo(t);
+    if (this.review) { await this._reposition(Math.min(t, this.session.range_end / 1000)); this.syncOverlay(); return; }   // read-only: jump, do not step through the candles
+    if (t < this.T) return this.rewindTo(t);
     if (t >= this.session.range_end / 1000) toast('That is after the session end: going to the end', 'info');
     return this.fastForward(T => T >= t, `${util.fmtDate(t)} ${util.fmtTime(t, true)}`, t);
   }

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { money } from "../../lib/backtests/stats";
+import { equityRange, money } from "../../lib/backtests/stats";
 
 export interface EquityPoint {
   time: number;
@@ -27,9 +27,8 @@ export function EquityChart({ points, height = 200, currency = "USD", baseline, 
   const t0 = points[0]!.time;
   const t1 = points[points.length - 1]!.time;
   const values = points.map((p) => p.equity).concat(baseline != null ? [baseline] : [], lines.map((l) => l.value));
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const span = hi - lo || 1;
+  const { lo, hi } = equityRange(values);
+  const span = hi - lo;
   // A batch can share a timestamp, including the initial balance and first fill.
   const byOrder = points.some((p, i) => i > 0 && p.time <= points[i - 1]!.time);
   const x = (i: number) => {

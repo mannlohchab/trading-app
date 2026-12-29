@@ -1,5 +1,6 @@
 // Backtest → Replay → Sessions: one session. Its setup and description, how it went (charts, key
 // figures, recent trades), the journal, and the other attempts at the same setup.
+import { formatWhen, useChartTimezone, zoneName } from "../lib/backtests/timezone";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Route } from "./+types/backtest-detail";
@@ -8,7 +9,7 @@ import { confirmDelete, playSession } from "../components/backtests/sessionActio
 import { SessionCharts } from "../components/backtests/SessionCharts";
 import { SessionSettings } from "../components/backtests/SessionSettings";
 import { ShareButton } from "../components/backtests/ShareButton";
-import { card, ErrorNote, FilterPill, glassButton, Glyph, Heading, Pager, PHASE, primary, roundButton, toneOf, when } from "../components/backtests/ui";
+import { card, ErrorNote, FilterPill, glassButton, Glyph, Heading, Pager, PHASE, primary, roundButton, toneOf } from "../components/backtests/ui";
 import { Segmented } from "../components/shell/Page";
 import { ApiError } from "../lib/api/client";
 import { humanizeApiError } from "../lib/auth";
@@ -228,6 +229,7 @@ export default function SessionPage() {
 }
 
 function Overview({ session, analytics, rows, onJournal }: { session: ReplaySession; analytics: Analytics; rows: ReplayTrade[]; onJournal: () => void }) {
+  const tz = useChartTimezone();
   const c = session.currency;
   const s = analytics.summary;
   const [page, setPage] = useState(1);
@@ -290,7 +292,7 @@ function Overview({ session, analytics, rows, onJournal }: { session: ReplaySess
               <table className="w-full min-w-[520px] text-body tabular-nums">
                 <thead>
                   <tr className="border-b border-ex-border text-left text-ex-muted">
-                    <th className="px-2 py-2 font-medium">Entered</th>
+                    <th className="px-2 py-2 font-medium">Entered ({zoneName(tz)})</th>
                     <th className="px-2 py-2 font-medium">Symbol</th>
                     <th className="px-2 py-2 font-medium">Side</th>
                     <th className="px-2 py-2 text-right font-medium">R</th>
@@ -300,7 +302,7 @@ function Overview({ session, analytics, rows, onJournal }: { session: ReplaySess
                 <tbody>
                   {rows.slice((at - 1) * size, at * size).map((t) => (
                     <tr key={t.seq} className="border-b border-ex-border last:border-0">
-                      <td className="px-2 py-2.5">{when(t.entry_time)}</td>
+                      <td className="px-2 py-2.5">{formatWhen(t.entry_time, tz, true)}</td>
                       <td className="px-2 py-2.5">{symbolName(t.symbol_key)}</td>
                       <td className={`px-2 py-2.5 ${t.side === "LONG" ? "text-ex-up" : "text-ex-down"}`}>{t.side === "LONG" ? "Buy" : "Sell"}</td>
                       <td className="px-2 py-2.5 text-right">{rFmt(t.r_multiple)}</td>

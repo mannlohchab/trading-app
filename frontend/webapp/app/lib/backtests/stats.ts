@@ -163,3 +163,16 @@ export const rFmt = (value: number | null) => (value == null ? "—" : `${value 
 export const shortDate = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 /** "NSE:RELIANCE" → "RELIANCE". */
 export const symbolName = (key: string) => key.split(":").pop() ?? key;
+
+/**
+ * The value range an equity chart draws. When every point is equal (a breakeven trade, or no trade
+ * yet) the range has no height, so it is widened around the value and the line sits in the middle
+ * of the chart instead of along its bottom edge.
+ */
+export function equityRange(values: number[]): { lo: number; hi: number } {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  if (hi > lo) return { lo, hi };
+  const pad = Math.max(Math.abs(lo) * 0.005, 1);
+  return { lo: lo - pad, hi: hi + pad };
+}
