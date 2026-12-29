@@ -20,6 +20,8 @@ export interface TerminalLayout {
   blotterTab: BlotterTab;
   /** Show only rows for the pair on the chart. */
   blotterThisPair: boolean;
+  /** Show equity, cash and P&L in the paper trading bar. */
+  accountSummary: boolean;
 }
 
 export const LAYOUT_KEY = "terminal.layout";
@@ -43,6 +45,7 @@ export const DEFAULT_LAYOUT: TerminalLayout = {
   blotterHeight: 224,
   blotterTab: "positions",
   blotterThisPair: false,
+  accountSummary: true,
 };
 
 /** Below this width only one side panel is open at a time; opening one closes the other. */
@@ -65,7 +68,7 @@ export function parseLayout(raw: unknown, legacy: { aiOpen?: string | null; blot
   if (legacy.blotterOpen != null) out.blotterOpen = legacy.blotterOpen === "1";
   if (!raw || typeof raw !== "object") return out;
   const r = raw as Record<string, unknown>;
-  for (const key of ["aiOpen", "orderOpen", "blotterOpen", "blotterThisPair"] as const) {
+  for (const key of ["aiOpen", "orderOpen", "blotterOpen", "blotterThisPair", "accountSummary"] as const) {
     if (typeof r[key] === "boolean") out[key] = r[key];
   }
   for (const key of ["aiWidth", "orderWidth", "dockWidth", "blotterHeight"] as const) {

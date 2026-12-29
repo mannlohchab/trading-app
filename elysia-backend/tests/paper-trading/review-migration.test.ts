@@ -13,7 +13,7 @@ test('0033 keeps existing accounts, positions and orders unleveraged and reconci
   const before = mkdtempSync(join(tmpdir(), 'before-0033-'));
   cpSync(source, before, { recursive: true });
   const journal = JSON.parse(readFileSync(join(before, 'meta/_journal.json'), 'utf8'));
-  journal.entries = journal.entries.filter((e: { idx: number }) => e.idx < 31);
+  journal.entries = journal.entries.filter((e: { idx: number }) => e.idx < 33);
   writeFileSync(join(before, 'meta/_journal.json'), JSON.stringify(journal));
 
   const client = new PGlite({ extensions: { pgcrypto } });

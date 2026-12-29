@@ -45,6 +45,15 @@ export const CloseIcon = ({ size = 14 }: { size?: number }) => (
   </Icon>
 );
 
+/** An eye, struck through when `off` (the thing it controls is hidden). */
+export const EyeIcon = ({ off = false, size = 14 }: { off?: boolean; size?: number }) => (
+  <Icon size={size}>
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+    {off && <path d="M4 4l16 16" />}
+  </Icon>
+);
+
 /** Keyboard key, as shown in tooltips and the shortcut list. */
 export function Kbd({ children }: { children: ReactNode }) {
   return (

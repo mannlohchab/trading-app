@@ -251,6 +251,8 @@ function Terminal() {
           onTabChange={(blotterTab) => setLayout({ blotterTab })}
           thisPair={layout.blotterThisPair}
           onThisPairChange={(blotterThisPair) => setLayout({ blotterThisPair })}
+          summaryShown={layout.accountSummary}
+          onSummaryShownChange={(accountSummary) => setLayout({ accountSummary })}
         />
       </div>
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
