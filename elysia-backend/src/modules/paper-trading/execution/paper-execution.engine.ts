@@ -11,7 +11,7 @@ import type { Logger } from '../../../logger';
 import { dec, type Decimal } from '../../backtesting';
 import type { CurrencyConverter } from '../accounts/currency';
 import { LedgerWriter, lockAccount } from '../accounts/ledger';
-import { accountPnl, leverageFor, marginFor, type MarginService, type Marks } from '../accounts/margin';
+import { accountPnl, leverageFor, marginFor, usableFloating, type MarginService, type Marks } from '../accounts/margin';
 import { isForex, maxQuoteAgeMs } from '../instruments/contract-specs';
 import { OPEN_STATUSES } from '../orders/order.repository';
 import { endOrder } from '../orders/end-order';
@@ -261,7 +261,8 @@ export class PaperExecutionEngine {
     // Unrealized P/L of the leveraged positions this fill leaves open; what it closes is realized instead.
     if (marks.size) {
       const { positions } = await this.deps.margin.state(tx, account, marks);
-      ledger.floating = dec.sum(positions.filter(p => p.leverage > 1 && p.mark && !(closes && p.symbolId === order.symbolId)).map(p => accountPnl(p, p.mark!)));
+      const floating = dec.sum(positions.filter(p => p.leverage > 1 && p.mark && !(closes && p.symbolId === order.symbolId)).map(p => accountPnl(p, p.mark!)));
+      ledger.floating = usableFloating(floating, leverage);
     }
     // New exposure must be covered by what is available once this order's own reservation is freed.
     const freed = iocRemainder ? dec.from(order.reservedAmount) : reserved;
@@ -324,17 +325,18 @@ export class PaperExecutionEngine {
     });
 
     // A gap can cost a leveraged account more than it had; like retail brokers, the rest is written off.
-    if (closesExisting && positionRow.leverage > 1 && effect.after === null) await this.writeOffDebt(tx, ledger, order, k);
+    if (closesExisting && positionRow.leverage > 1 && effect.after === null) await this.settleMarginAccount(tx, ledger, order, k);
 
     await ledger.commit();
     return { outcome: 'filled', orderId: order.id, price, quantity, fee, realizedPnl, positionId: resultingPositionId };
   }
 
-  /** Brings the account back to zero once its last leveraged position is closed and it still owes money. */
-  private async writeOffDebt(tx: Tx, ledger: LedgerWriter, order: OrderRow, key: string) {
+  /** Once the last leveraged position is closed: ends any margin call and brings an account that still owes money back to zero. */
+  private async settleMarginAccount(tx: Tx, ledger: LedgerWriter, order: OrderRow, key: string) {
     const open = await tx.select({ leverage: paperPositions.leverage, collateral: paperPositions.collateral }).from(paperPositions)
       .where(and(eq(paperPositions.paperAccountId, order.paperAccountId), eq(paperPositions.status, 'OPEN')));
     if (open.some(p => p.leverage > 1)) return;
+    if (ledger.account.marginCallAt) await tx.update(paperAccounts).set({ marginCallAt: null }).where(eq(paperAccounts.id, order.paperAccountId));
     const owed = dec.sub(dec.sum(open.map(p => dec.from(p.collateral))), ledger.balances.cash);
     if (dec.cmp(owed, '0') > 0) ledger.writeOff(`${key}:write-off`, owed, order.id);
   }

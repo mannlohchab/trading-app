@@ -83,6 +83,13 @@ export class AccountService {
           throw new PaperError('ACCOUNT_NOT_EMPTY', 'Close positions, cancel orders and stop strategies before closing the account.', activity);
         }
       }
+      if (changes.accountType && changes.accountType !== account.accountType) {
+        // Spread and commission belong to the account type; switching mid-trade would dodge half of either.
+        const activity = await this.deps.accounts.activity(tx, id);
+        if (activity.openOrders || activity.openPositions) {
+          throw new PaperError('ACCOUNT_NOT_EMPTY', 'Close positions and cancel orders before changing the account type.', activity);
+        }
+      }
       const [updated] = await tx.update(paperAccounts).set({
         ...(changes.name && { name: changes.name }),
         ...(changes.accountType && { accountType: changes.accountType }),

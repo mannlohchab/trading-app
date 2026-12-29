@@ -160,7 +160,8 @@ export async function syncProtectionAfterFill(tx: Tx, ledger: LedgerWriter, inpu
   const { order, linked, position, previousClosed, opened, newPosition, now, tick, execution, quote, forex, remainder } = input;
   const working: OrderRow[] = [];
   for (const other of linked) {
-    const siblingFilled = !remainder && order.ocoGroup !== null && other.ocoGroup === order.ocoGroup;
+    // A stop or target for part of the position leaves its sibling protecting the rest.
+    const siblingFilled = !remainder && !position && order.ocoGroup !== null && other.ocoGroup === order.ocoGroup;
     if (siblingFilled || (previousClosed && other.reduceOnly)) {
       await endOrder(tx, ledger, other, 'CANCELLED', siblingFilled ? 'Other order in its OCO group filled' : 'Position closed', now);
     } else if (other.source === 'PROTECTIVE') working.push(other);

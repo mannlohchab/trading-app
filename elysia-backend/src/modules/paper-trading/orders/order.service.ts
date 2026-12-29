@@ -6,7 +6,7 @@ import { dec, type Decimal } from '../../backtesting';
 import { normalizeSymbol } from '../../market/domain/rules';
 import { convertible, type CurrencyConverter } from '../accounts/currency';
 import { LedgerWriter, lockAccount } from '../accounts/ledger';
-import { leverageFor, type MarginService } from '../accounts/margin';
+import { leverageFor, usableFloating, type MarginService } from '../accounts/margin';
 import type { ExecutionSettings } from '../execution/execution.types';
 import { paperMarketOpen, paperNextOpen } from '../execution/market-conditions';
 import type { MarketNews } from '../execution/market-news';
@@ -102,7 +102,7 @@ export class OrderService {
 
     const news = rawQuote ? this.deps.news.active(rules, rawQuote.time) : false;
     const draft = { side: input.side, type: input.type, quantity: input.quantity, price: input.price, stopPrice: input.stopPrice };
-    const expiresAt = orderExpiry(input.timeInForce ?? 'GTC', input.expiresAt, now);
+    const expiresAt = orderExpiry(input.timeInForce ?? 'GTC', input.expiresAt, now, paperNextOpen(rules, now.getTime()));
     const closing = opts.source === 'CLOSE' || opts.source === 'LIQUIDATION';
     const immediate = input.timeInForce === 'IOC' || input.timeInForce === 'FOK';
 
@@ -183,7 +183,7 @@ export class OrderService {
         }, createdAt: now,
       }).returning();
       const ledger = new LedgerWriter(tx, account, now);
-      if (marks.size) ledger.floating = (await this.deps.margin.state(tx, account, marks)).floatingPnl;
+      if (marks.size) ledger.floating = usableFloating((await this.deps.margin.state(tx, account, marks)).floatingPnl, leverage);
       if (!dec.isZero(reserve)) ledger.reserve(`order:${row!.id}:reserve`, reserve, row!.id, `Reserved for ${input.type} ${input.side} ${input.quantity} ${rules.symbol}`);
       await ledger.commit();
       return { row: row!, duplicate: false as const, executeNow };

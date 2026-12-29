@@ -4,8 +4,8 @@ import type { AppDatabase } from '../../../db/types';
 import { dec } from '../../backtesting';
 import type { CurrencyConverter } from '../accounts/currency';
 import { LedgerWriter, lockAccount } from '../accounts/ledger';
-import { leverageFor, markPrice, usableMark, type MarginService } from '../accounts/margin';
-import { maxQuantity, tradableQuote } from '../execution/market-conditions';
+import { leverageFor, markPrice, usableFloating, usableMark, type MarginService } from '../accounts/margin';
+import { maxQuantity, paperMarketOpen, paperNextOpen, tradableQuote } from '../execution/market-conditions';
 import type { MarketNews } from '../execution/market-news';
 import { triggerPrice } from '../execution/order-fill.engine';
 import { lockOpenPosition, positionState, settingsOf, type OrderMetadata, type OrderRow, type PaperExecutionEngine, type PositionRow } from '../execution/paper-execution.engine';
@@ -82,6 +82,15 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
     const [order] = await tx.select().from(paperOrders).where(eq(paperOrders.id, orderId)).for('update');
     const now = deps.clock.now();
     if (!order || !isLive(order) || isExpired(order, now)) throw cannotEdit(order && isLive(order) ? 'EXPIRED' : order?.status ?? 'CANCELLED');
+    const reprices = input.quantity !== undefined || input.price !== undefined || input.stopPrice !== undefined;
+    if (account.status !== 'ACTIVE' && order.source === 'USER' && !order.reduceOnly && reprices) {
+      throw new PaperError('ACCOUNT_NOT_ACTIVE', `The account is ${account.status.toLowerCase()}; this order can only be cancelled.`);
+    }
+    // What is left of an order already due at the market price is a new market order: none are taken while it is closed.
+    const dueAtMarket = order.orderType === 'MARKET' || order.orderType === 'STOP_MARKET' && order.triggeredAt !== null;
+    if (dueAtMarket && input.quantity !== undefined && dec.cmp(input.quantity, order.quantity) > 0 && !paperMarketOpen(rules, now.getTime())) {
+      throw new PaperError('MARKET_CLOSED', `${rules.symbol} is closed.`, { nextOpen: paperNextOpen(rules, now.getTime()) });
+    }
     const quote = freshQuote(rawQuote, now, rules, account.accountType, news);
     const mark = quote ?? (rawQuote && usableMark(rules, rawQuote, now.getTime()) ? tradableQuote(rawQuote, rules, account.accountType, news) : null);
     const quantity = input.quantity ?? order.quantity;
@@ -148,7 +157,7 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
     const key = `order:${order.id}:edit:${crypto.randomUUID()}`;
     if (dec.isNegative(delta)) ledger.release(`${key}:release`, dec.abs(delta), order.id, 'Reservation reduced on edit');
     else if (!dec.isZero(delta)) {
-      if (marks.size) ledger.floating = (await deps.margin.state(tx, account, marks)).floatingPnl;
+      if (marks.size) ledger.floating = usableFloating((await deps.margin.state(tx, account, marks)).floatingPnl, leverage);
       ledger.reserve(`${key}:reserve`, delta, order.id, 'Reservation increased on edit');
     }
 

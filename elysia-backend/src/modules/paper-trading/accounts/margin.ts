@@ -7,6 +7,8 @@
 //    used margin  = Σ margin of leveraged positions
 //    margin level = equity ÷ used margin, in percent
 //    free margin  = cash − everything reserved + unrealized P/L of leveraged positions
+//  Unrealized profit supports leveraged positions only: a fully paid purchase needs real cash,
+//  or it would keep money that a later loss takes back. Unrealized losses count against both.
 //  At MARGIN.callLevel the account is warned; at MARGIN.stopOutLevel the engine closes the position
 //  losing the most, and repeats until the level is back above it.
 import { and, eq, gt } from 'drizzle-orm';
@@ -47,6 +49,9 @@ export function accountPnl(p: Pick<MarginPosition, 'side' | 'quantity' | 'averag
 
 export type MarginState = { equity: Decimal; usedMargin: Decimal; freeMargin: Decimal; floatingPnl: Decimal; marginLevel: Decimal | null };
 
+/** The unrealized P/L that may support new exposure at this leverage. */
+export const usableFloating = (floating: Decimal, leverage: number) => (leverage > 1 ? floating : dec.min(['0', floating]));
+
 /** `positions` are all open positions; one without a mark counts with no unrealized P/L. */
 export function marginState(cash: Decimal, reserved: Decimal, positions: (MarginPosition & { mark: Mark | null })[]): MarginState {
   const leveraged = positions.filter(p => p.leverage > 1);
@@ -61,15 +66,17 @@ export function marginState(cash: Decimal, reserved: Decimal, positions: (Margin
   };
 }
 
-/** Marks per symbol id and side, for the account's leveraged positions. */
+/** Marks per symbol id, for the account's leveraged positions. `open`: the position can be closed now, at this price. */
 export type Marks = Map<string, Quote & { rate: Decimal; rules: SymbolRules; news: boolean; open: boolean }>;
 
 export class MarginService {
+  /** The last usable quote per symbol: still the best estimate of a position's value while its feed is silent. */
+  private readonly known = new Map<string, Quote>();
   constructor(private readonly deps: { db: AppDatabase; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter; news: MarketNews; clock: { now(): Date } }) {}
 
   /** Current prices for the account's leveraged positions. Reads market data, so never call it inside a transaction. */
   async marks(accountId: string): Promise<Marks> {
-    const rows = await this.deps.db.select({ symbolId: paperPositions.symbolId }).from(paperPositions)
+    const rows = await this.deps.db.select({ symbolId: paperPositions.symbolId, lastMarkPrice: paperPositions.lastMarkPrice, lastMarkAt: paperPositions.lastMarkAt }).from(paperPositions)
       .where(and(eq(paperPositions.paperAccountId, accountId), eq(paperPositions.status, 'OPEN'), gt(paperPositions.leverage, 1)));
     const marks: Marks = new Map();
     const now = this.deps.clock.now().getTime();
@@ -78,8 +85,18 @@ export class MarginService {
       const rules = await this.deps.repo.symbolRulesById(r.symbolId);
       if (!rules) return;
       const [quote, rate] = await Promise.all([this.deps.prices.quote(rules), this.deps.rates.rate(rules.quoteAsset)]);
-      if (quote && rate && usableMark(rules, quote, now)) marks.set(r.symbolId, {
-        ...quote, rate, rules, news: this.deps.news.active(rules, quote.time), open: !isForex(rules.exchange) || marketOpen(rules.symbol, now),
+      if (!rate) return;
+      const usable = quote !== null && usableMark(rules, quote, now);
+      const real = quote !== null && (!isForex(rules.exchange) || marketOpen(rules.symbol, quote.time));
+      const seen = this.known.get(r.symbolId);
+      if (real && !(seen && seen.time <= now && seen.time > quote.time)) this.known.set(r.symbolId, quote);
+      // Without a fresh price a position keeps its last known value. Counting it as zero would free
+      // margin that is lost, or stop out another position that this one supports.
+      const last = this.known.get(r.symbolId)
+        ?? (r.lastMarkPrice && r.lastMarkAt ? { last: dec.from(r.lastMarkPrice), bid: null, ask: null, time: r.lastMarkAt.getTime(), source: 'rest' as const } : null);
+      const mark = usable ? quote : last;
+      if (mark) marks.set(r.symbolId, {
+        ...mark, rate, rules, news: this.deps.news.active(rules, mark.time), open: usable && (!isForex(rules.exchange) || marketOpen(rules.symbol, now)),
       });
     }));
     return marks;

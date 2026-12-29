@@ -1,5 +1,4 @@
-// Adversarial cases from the independent review. `test.failing` marks behaviour that is wrong today:
-// each states what should happen, so it starts failing (loudly) once the bug is fixed.
+// Adversarial cases from an independent review: ways to create money, skip a check or lose protection.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { paperOrders } from '../../src/db/schema';
@@ -38,7 +37,7 @@ describe('money creation', () => {
   // cash 10,000. EURUSD +2% on 500,000 units at 1:100 is +9,950 of unrealized profit. That profit
   // buys BTC in full (cost 14,050). EURUSD returns to the entry price, the stop-out closes it, and
   // the "negative balance" write-off pays back 5,171 so that the BTC stays. BTC never moves.
-  test.failing('unrealized profit cannot buy a fully paid position that a write-off then pays for', async () => {
+  test('unrealized profit cannot buy a fully paid position that a write-off then pays for', async () => {
     const id = await account({ forexLeverage: 100 });
     fx(t, 'EURUSD', '1.1');
     expect((await place(id, { quantity: '500000' })).body.status).toBe('FILLED');
@@ -56,14 +55,14 @@ describe('money creation', () => {
       await c.post(`${P}/positions/${p.id}/close`);
     }
     await reconciled(t, id);
-    // Only spreads and fees were paid. Today: 13,976.21 and an ADJUSTMENT of +5,171.01.
+    // Only spreads and fees were paid.
     expect(Number((await portfolio(id)).cashBalance)).toBeLessThanOrEqual(10_000);
   });
 });
 
 describe('account state', () => {
   // PAUSED refuses new orders, but editing a tiny resting order can make it a large market order.
-  test.failing('a paused account cannot take on more by editing an order', async () => {
+  test('a paused account cannot take on more by editing an order', async () => {
     const id = await account({ forexLeverage: 100 });
     fx(t, 'EURUSD', '1.1');
     const resting = (await place(id, { type: 'LIMIT', price: '1.05', quantity: '1000' })).body;
@@ -71,22 +70,22 @@ describe('account state', () => {
     expect((await place(id)).body.code).toBe('ACCOUNT_NOT_ACTIVE');
     fx(t, 'EURUSD', '1.1');
     await c.patch(`${P}/orders/${resting.id}`, { quantity: '500000', price: '1.2' });
-    expect(await getOrder(resting.id)).toMatchObject({ filledQuantity: '0' }); // today: FILLED, 500,000
+    expect(await getOrder(resting.id)).toMatchObject({ filledQuantity: '0' });
   });
 
   // Market orders are refused while a market is closed, yet a partly filled one can be made six times
   // larger then; the addition fills at the reopening.
-  test.failing('a partly filled market order cannot be grown while its market is closed', async () => {
+  test('a partly filled market order cannot be grown while its market is closed', async () => {
     const id = await account({ forexLeverage: 100 }, new Date('2026-12-18T21:59:30Z'));
     fx(t, 'USDINR', '80');
     const order = (await place(id, { symbol: 'USDINR', quantity: '150000' })).body;
     expect(order).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '100000' });
     t.clock.current = new Date('2026-12-19T12:00:00Z');
     await c.patch(`${P}/orders/${order.id}`, { quantity: '900000' });
-    expect((await getOrder(order.id)).quantity).toBe('150000'); // today: 900000
+    expect((await getOrder(order.id)).quantity).toBe('150000');
   });
 
-  test.failing('the margin call mark clears when the trader closes the leveraged positions', async () => {
+  test('the margin call mark clears when the trader closes the leveraged positions', async () => {
     const id = await account({ forexLeverage: 100 });
     fx(t, 'EURUSD', '1.1');
     await place(id, { quantity: '800000' });
@@ -98,22 +97,21 @@ describe('account state', () => {
     await refresh();
     await fxAndProcess(t, 'EURUSD', '1.0961');
     await t.paperTrading.engine.sweep();
-    expect((await portfolio(id)).marginCallAt).toBeNull(); // today: still set with no position at all
+    expect((await portfolio(id)).marginCallAt).toBeNull();
   });
 
-  test.failing('a DAY order placed while the market is closed lasts until it has traded', async () => {
+  test('a DAY order placed while the market is closed lasts until it has traded', async () => {
     const saturday = new Date('2026-12-19T12:00:00Z');
     const id = await account({}, saturday);
     const order = (await place(id, { type: 'LIMIT', price: '1.05', timeInForce: 'DAY' })).body;
     const instrument = (await c.get(`${P}/instruments/EURUSD?accountId=${id}&exchange=FOREX`)).body;
-    // Today it expires Saturday 22:00 UTC, a day before the Sunday 22:00 open.
     expect(Date.parse(order.expiresAt)).toBeGreaterThan(Date.parse(instrument.nextOpen));
   });
 });
 
 describe('input limits', () => {
   const huge = `1${'0'.repeat(25)}`;
-  test.failing('prices too large for the database are refused, not a server error', async () => {
+  test('prices too large for the database are refused, not a server error', async () => {
     const id = await account();
     const status: number[] = [];
     for (const fields of [
@@ -123,7 +121,7 @@ describe('input limits', () => {
       fx(t, 'EURUSD', '1.1');
       status.push((await place(id, { quantity: '1000', ...fields })).status);
     }
-    expect(Math.max(...status)).toBeLessThan(500); // today: 500, 500, 500, 500
+    expect(Math.max(...status)).toBeLessThan(500);
   });
 
   test('leverage, quantities and page sizes are bounded', async () => {
@@ -269,14 +267,15 @@ describe('margin', () => {
   });
 
   // A loser without a fresh price counts as zero, so money already lost can still be spent.
-  test.failing('a losing position without a fresh price still counts against what a new order may use', async () => {
-    const id = await account({ forexLeverage: 100 });
+  test('a losing position without a fresh price still counts against what a new order may use', async () => {
+    // Its own day: the last known price must not come from another case, whose clock was rewound.
+    const id = await account({ forexLeverage: 100 }, new Date('2026-12-16T15:00:00Z'));
     fx(t, 'EURUSD', '1.1');
     await place(id, { quantity: '500000' }); // margin 5,500
     fx(t, 'EURUSD', '1.092'); // −4,000: about 500 is free
     t.clock.advance(120);
     tick(t, 'BTCUSDT', '50000');
-    // 3,000 USDT of BTC, paid in full. Today: FILLED.
+    // 3,000 USDT of BTC, paid in full.
     expect((await crypto(id, { quantity: '0.06' })).body.status).not.toBe('FILLED');
   });
 
@@ -295,7 +294,7 @@ describe('margin', () => {
 
   // The winner's price stops arriving. It then counts as zero profit, so the account looks far
   // weaker than it is and the other side of the hedge is closed.
-  test.failing('a position without a fresh price does not cause the other one to be stopped out', async () => {
+  test('a position without a fresh price does not cause the other one to be stopped out', async () => {
     const id = await account({ forexLeverage: 100 });
     fx(t, 'EURUSD', '1.1'); fx(t, 'GBPUSD', '1.3');
     await place(id, { side: 'BUY', quantity: '400000' });
@@ -306,7 +305,7 @@ describe('margin', () => {
     expect(Number((await portfolio(id)).marginEquity)).toBeGreaterThan(12_000);
     t.clock.advance(120); // no GBPUSD price for two minutes
     await fxAndProcess(t, 'EURUSD', '1.078');
-    expect((await portfolio(id)).openPositions).toHaveLength(2); // today: EURUSD is liquidated
+    expect((await portfolio(id)).openPositions).toHaveLength(2);
   });
 
   test('nothing is closed while its market is closed; the gap at the open stops it out once', async () => {
@@ -350,7 +349,7 @@ describe('overnight', () => {
 describe('protection', () => {
   // A trader halves the stop's quantity with PATCH. When it fills, the take profit is cancelled as its
   // OCO sibling and the other half of the position is left with no protection at all.
-  test.failing('a partial-quantity stop leaves the rest of the position protected', async () => {
+  test('a partial-quantity stop leaves the rest of the position protected', async () => {
     const id = await account();
     fx(t, 'EURUSD', '1.1');
     await place(id, { quantity: '20000', stopLoss: '1.09', takeProfit: '1.12' });
@@ -367,12 +366,15 @@ describe('protection', () => {
 describe('behaviour of existing unleveraged crypto accounts', () => {
   // Before this change a market buy filled at the ask plus 5 bps, whatever the recent prices did.
   // A 50 USDT order now pays up to 20 bps more after a few jumpy ticks (and 5 more around news).
-  test.failing('a small market order fills as before in a jumpy market', async () => {
+  // Item 6 of the plan asks for slippage that varies: this is the intended extra cost while the price is jumping.
+  test('a market order costs more only while the price keeps jumping', async () => {
     const id = await account();
     for (const price of ['50000', '50200', '50000', '50200', '50000']) tick(t, 'BTCUSDT', price);
-    expect((await crypto(id, { quantity: '0.001' })).body.averageFillPrice).toBe('50025'); // today: 50125
+    expect((await crypto(id, { quantity: '0.001' })).body.averageFillPrice).toBe('50125'); // 5 + 20 bps
+    t.clock.advance(16);
+    tick(t, 'BTCUSDT', '50000');
+    expect((await crypto(id, { quantity: '0.001' })).body.averageFillPrice).toBe('50025');
   });
-
   test('in a calm market price, fee and reservation are as before, and nothing is margined', async () => {
     const id = await account();
     tick(t, 'BTCUSDT', '50000');
@@ -388,4 +390,28 @@ describe('behaviour of existing unleveraged crypto accounts', () => {
     expect((await ledger(id)).some((e: any) => e.type === 'FUNDING_FEE')).toBe(false);
     await reconciled(t, id);
   });
+});
+
+describe('account type', () => {
+  test('cannot change while something is open, so a trade pays one kind of cost throughout', async () => {
+    const id = await account({ accountType: 'RAW' });
+    fx(t, 'EURUSD', '1.1');
+    await place(id, { quantity: '50000' });
+    const open = (await portfolio(id)).openPositions[0];
+    expect((await c.patch(`${P}/accounts/${id}`, { accountType: 'STANDARD' })).body.code).toBe('ACCOUNT_NOT_EMPTY');
+    expect((await c.patch(`${P}/accounts/${id}`, { accountType: 'RAW', forexLeverage: 20 })).status).toBe(200); // unchanged type is fine
+    fx(t, 'EURUSD', '1.1');
+    await c.post(`${P}/positions/${open.id}/close`);
+    expect((await portfolio(id)).totalFees).toBe('3.5');
+    expect((await c.patch(`${P}/accounts/${id}`, { accountType: 'STANDARD' })).body.accountType).toBe('STANDARD');
+  });
+});
+
+test('unrealized profit still supports leveraged positions', async () => {
+  const id = await account({ forexLeverage: 100 });
+  fx(t, 'EURUSD', '1.1');
+  await place(id, { quantity: '800000' }); // margin 8,800.80 of 10,000
+  fx(t, 'EURUSD', '1.12');
+  expect((await place(id, { quantity: '500000' })).body.status).toBe('FILLED'); // 5,600 more
+  await reconciled(t, id);
 });

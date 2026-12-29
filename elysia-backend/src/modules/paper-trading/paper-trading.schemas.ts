@@ -15,7 +15,11 @@ export const liveScheduleFields = {
 const decimal = (label: string) =>
   z.union([z.string(), z.number()])
     .transform(v => String(v).trim())
-    .refine(v => /^\d+(\.\d{1,12})?$/.test(v) && dec.cmp(v, '0') > 0, `${label} must be a positive decimal number.`);
+    .refine(v => /^\d+(\.\d{1,12})?$/.test(v) && dec.cmp(v, '0') > 0, `${label} must be a positive decimal number.`)
+    .refine(v => v.length <= 28, `${label} is too large.`);
+
+/** Prices stay below what amounts can hold in the database once multiplied by the largest quantity. */
+const price = (label: string) => decimal(label).refine(v => dec.cmp(v, '1000000000') <= 0, `${label} is too large.`);
 
 const page = { limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).max(1_000_000).default(0) };
 
@@ -37,7 +41,7 @@ export const updateAccountSchema = z.strictObject({
 const clientOrderId = z.string().min(1).max(100).regex(/^[A-Za-z0-9_.:-]+$/);
 const expiresAt = z.string().datetime({ offset: true });
 const protectionFields = {
-  stopLoss: decimal('stopLoss'), takeProfit: decimal('takeProfit'), trailingDistance: decimal('trailingDistance'),
+  stopLoss: price('stopLoss'), takeProfit: price('takeProfit'), trailingDistance: price('trailingDistance'),
 };
 
 export const positionProtectionSchema = z.strictObject({
@@ -47,7 +51,7 @@ export const positionProtectionSchema = z.strictObject({
 });
 
 export const editOrderSchema = z.strictObject({
-  quantity: decimal('quantity').optional(), price: decimal('price').optional(), stopPrice: decimal('stopPrice').optional(),
+  quantity: decimal('quantity').optional(), price: price('price').optional(), stopPrice: price('stopPrice').optional(),
   stopLoss: protectionFields.stopLoss.nullable().optional(), takeProfit: protectionFields.takeProfit.nullable().optional(),
   trailingDistance: protectionFields.trailingDistance.nullable().optional(), expiresAt: expiresAt.nullable().optional(),
 }).refine(v => Object.keys(v).length > 0, 'Provide at least one change.');
@@ -64,8 +68,8 @@ export const placeOrderSchema = z.strictObject({
   side: z.enum(['BUY', 'SELL']),
   type: z.enum(['MARKET', 'LIMIT', 'STOP_MARKET', 'STOP_LIMIT']),
   quantity: decimal('quantity'),
-  price: decimal('price').optional(),
-  stopPrice: decimal('stopPrice').optional(),
+  price: price('price').optional(),
+  stopPrice: price('stopPrice').optional(),
   timeInForce: z.enum(['GTC', 'IOC', 'FOK', 'DAY', 'GTD']).default('GTC'),
   expiresAt: expiresAt.optional(),
   stopLoss: protectionFields.stopLoss.optional(), takeProfit: protectionFields.takeProfit.optional(), trailingDistance: protectionFields.trailingDistance.optional(),

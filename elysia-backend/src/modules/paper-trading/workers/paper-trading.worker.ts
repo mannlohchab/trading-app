@@ -238,9 +238,11 @@ export class PaperTradingEngine {
   private marginAtRisk(accountId: string) {
     const a = this.marginAccounts.get(accountId);
     if (!a) return false;
+    // A position whose feed is silent keeps its last streamed value; with none at all, take the full look.
+    if (a.positions.some(p => p.leverage > 1 && !this.deps.quotes.latest(p.exchange, p.symbol))) return true;
     const state = marginState(a.cash, '0', a.positions.map(p => {
       const quote = this.deps.quotes.latest(p.exchange, p.symbol), rate = this.deps.rates.lastRate(p.quoteAsset);
-      const mark = quote && rate && usableMark(p, quote, this.deps.clock.now().getTime())
+      const mark = quote && rate
         ? { price: markPrice(p.side, tradableQuote(quote, p, p.accountType, this.deps.news.active(p, quote.time))), rate } : null;
       return { ...p, mark };
     }));
