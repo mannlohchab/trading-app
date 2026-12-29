@@ -6,9 +6,20 @@ import { formatUsd } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
 import { useDismiss } from "./ui/dismiss";
 import { Caret } from "./ui/Icon";
-import { Menu, MenuItem } from "./ui/Menu";
+import { Menu, MenuItem, MenuSeparator } from "./ui/Menu";
 
-export function AccountSelect({ disabled, align = "bottom-start", className = "w-full" }: { disabled?: boolean; align?: "bottom-start" | "bottom-end"; className?: string }) {
+export function AccountSelect({
+  disabled,
+  align = "bottom-start",
+  className = "w-full",
+  onAddAccount,
+}: {
+  disabled?: boolean;
+  align?: "bottom-start" | "bottom-end";
+  className?: string;
+  /** Adds an "Add new account" row under the accounts. */
+  onAddAccount?: () => void;
+}) {
   const { accounts, accountId, switchPaperAccount, reloadAccounts, accountStatus } = useTradingStore();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -49,6 +60,21 @@ export function AccountSelect({ disabled, align = "bottom-start", className = "w
               }}
             />
           ))}
+          {onAddAccount && (
+            <>
+              <MenuSeparator />
+              <MenuItem
+                label="Add new account"
+                icon={<span aria-hidden className="w-3 shrink-0 text-ex-accent">+</span>}
+                onSelect={() => {
+                  setOpen(false);
+                  // The dialog hands focus back here when it closes.
+                  ref.current?.querySelector("button")?.focus();
+                  onAddAccount();
+                }}
+              />
+            </>
+          )}
         </Menu>
       )}
     </div>

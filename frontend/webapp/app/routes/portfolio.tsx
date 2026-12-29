@@ -7,7 +7,7 @@ import { AccountSelect } from "../components/AccountSelect";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
 import { ViewOnChartButton, useViewOnChart } from "../components/portfolio/ViewOnChart";
 import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
-import { PaperAccountSettings } from "../components/portfolio/PaperAccountSettings";
+import type { AccountsDialogMode } from "../components/portfolio/PaperAccountSettings";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
 import { TradeNotes } from "../components/portfolio/TradeNotes";
 import { EmptyNote, Page, Panel, Segmented, Stat } from "../components/shell/Page";
@@ -30,6 +30,7 @@ const toneOf = (n: number | null | undefined): "up" | "down" | undefined => (n =
 export default function PortfolioPage() {
   const { accounts, account, accountStatus, accountError, accountStale, positions, openOrders, stopOrders, orderHistory, fills } = useTradingStore();
   const [tab, setTab] = useState<"open" | "history" | "journal">("open");
+  const [accountsDialog, setAccountsDialog] = useState<AccountsDialogMode | null>(null);
   const navigate = useNavigate();
   const { send } = useAiActions();
 
@@ -41,7 +42,7 @@ export default function PortfolioPage() {
       subtitle={accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with virtual funds."}
       actions={
         <>
-          {accounts.length > 1 && <AccountSelect align="bottom-end" className="w-56" />}
+          {accounts.length > 0 && <AccountSelect align="bottom-end" className="w-56" onAddAccount={() => setAccountsDialog("create")} />}
           <button
             type="button"
             onClick={() => {
@@ -52,7 +53,7 @@ export default function PortfolioPage() {
           >
             Review with AI
           </button>
-          <PortfolioTabs value="overview" />
+          <PortfolioTabs value="overview" dialog={accountsDialog} onDialog={setAccountsDialog} />
         </>
       }
     >
@@ -106,7 +107,6 @@ export default function PortfolioPage() {
         {tab === "history" && <OrdersTable orders={orderHistory} empty="No past orders yet." />}
         {tab === "journal" && <TradeNotes fills={fills} />}
       </Panel>
-      {account && <div className="mt-6"><PaperAccountSettings account={account} /></div>}
     </Page>
     </div>
   );

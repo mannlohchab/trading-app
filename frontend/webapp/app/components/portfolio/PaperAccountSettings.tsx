@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { humanizeApiError } from "../../lib/api/client";
-import { BALANCE_LIMITS, closePaperAccount, createPaperAccount, LEVERAGE_LIMITS, STARTING_BALANCE, startingAccount, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
+import { BALANCE_LIMITS, closePaperAccount, createPaperAccount, LEVERAGE_LIMITS, moneyUnit, STARTING_BALANCE, startingAccount, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
 import { useTradingStore } from "../../lib/trading-store";
+import { formatUsd } from "../../lib/format";
 import type { Account, PaperAccountSettings as Settings } from "../../lib/types";
-import { Panel } from "../shell/Page";
 import { Button } from "../ui/Button";
+import { CloseIcon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
+import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 
 const INPUT = "h-9 w-full rounded-lg border border-ex-field bg-ex-well px-2 text-body text-ex-text focus:border-ex-accent";
@@ -14,14 +16,74 @@ const DEFAULTS: Settings = { accountType: "STANDARD", forexLeverage: 10, cryptoL
 const BALANCES = [500, 1_000, 5_000, 10_000, 50_000, 100_000];
 const whole = (value: number) => value.toLocaleString("en-US");
 
-export function PaperAccountSettings({ account }: { account: Account }) {
-  return <AccountSettingsForm key={account.id} account={account} />;
+export type AccountsDialogMode = "settings" | "create";
+
+/** Every paper account in one dialog: pick one, change its settings, delete it or add another. */
+export function PaperAccountsDialog({ mode, onClose }: { mode: AccountsDialogMode; onClose: () => void }) {
+  const { accounts, account, accountId, accountStatus, accountError, switchPaperAccount } = useTradingStore();
+  const [creating, setCreating] = useState(mode === "create");
+
+  return (
+    <Modal open onClose={onClose} label="Paper accounts" className="max-w-2xl" position="center">
+      <div className="max-h-[85vh] space-y-4 overflow-y-auto p-5">
+        <div className="flex items-center gap-3">
+          <h2 className="text-control font-semibold text-ex-text">Paper accounts</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="press ml-auto rounded-full p-1.5 text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text">
+            <CloseIcon />
+          </button>
+        </div>
+        <ul aria-label="All paper accounts" className="max-h-52 space-y-1 overflow-y-auto">
+          {accounts.map((item) => {
+            const inUse = !creating && item.id === accountId;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-current={inUse ? "true" : undefined}
+                  onClick={() => {
+                    setCreating(false);
+                    if (item.id !== accountId) switchPaperAccount(item.id);
+                  }}
+                  className="press flex w-full items-center gap-3 rounded-lg border border-ex-border px-3 py-2 text-left hover:bg-ex-panel-2 aria-current:border-ex-accent aria-current:bg-ex-panel-2"
+                >
+                  <span className="min-w-0 flex-1 truncate text-body font-medium text-ex-text">{item.name}</span>
+                  {inUse && <span className="shrink-0 text-micro font-semibold uppercase tracking-wide text-ex-accent">In use</span>}
+                  <span className="shrink-0 font-mono text-label text-ex-muted">
+                    {item.status === "ACTIVE" ? `${formatUsd(Number(item.cashBalance ?? 0), 2)} ${moneyUnit(item.currency)}` : "Paused"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {!creating && (
+          <button type="button" className={BUTTON} onClick={() => setCreating(true)}>+ Add new account</button>
+        )}
+        <div className="border-t border-ex-border pt-4">
+          {creating || account ? (
+            <AccountSettingsForm
+              key={creating ? "new" : account!.id}
+              account={creating ? null : account}
+              onCancel={() => setCreating(false)}
+              onCreated={onClose}
+            />
+          ) : accountStatus === "error" ? (
+            <p role="alert" className="text-body text-ex-down">This account couldn't be loaded{accountError ? `: ${accountError}` : "."} Retrying automatically…</p>
+          ) : (
+            <Skeleton className="h-40 rounded-lg" />
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
-function AccountSettingsForm({ account }: { account: Account }) {
+/** Settings of `account`, or the new-account form when it is null. */
+function AccountSettingsForm({ account, onCancel, onCreated }: { account: Account | null; onCancel: () => void; onCreated: () => void }) {
   const { accounts, refreshTrading, switchPaperAccount } = useTradingStore();
+  const { toast } = useToast();
+  const creating = !account;
   const [deleting, setDeleting] = useState<PaperAccount | null>(null);
-  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [balance, setBalance] = useState(STARTING_BALANCE);
   const [edits, setEdits] = useState<Partial<{ accountType: Settings["accountType"]; forexLeverage: string; cryptoLeverage: string }>>({});
@@ -29,8 +91,8 @@ function AccountSettingsForm({ account }: { account: Account }) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
-  const inUse = accounts.find((a) => a.id === account.id);
-  const current = creating ? DEFAULTS : account;
+  const inUse = accounts.find((a) => a.id === account?.id);
+  const current = account ?? DEFAULTS;
   const accountType = edits.accountType ?? current.accountType ?? DEFAULTS.accountType;
   const forexLeverage = edits.forexLeverage ?? String(current.forexLeverage ?? DEFAULTS.forexLeverage);
   const cryptoLeverage = edits.cryptoLeverage ?? String(current.cryptoLeverage ?? DEFAULTS.cryptoLeverage);
@@ -54,9 +116,11 @@ function AccountSettingsForm({ account }: { account: Account }) {
     setError("");
     setStatus("");
     try {
-      if (creating) {
+      if (!account) {
         const created = await createPaperAccount(name.trim(), String(Number(balance)), settings);
         switchPaperAccount(created.id);
+        toast({ tone: "success", title: `${created.name} created` });
+        onCreated();
       } else {
         const changes: Partial<Settings> = {};
         if (edits.accountType !== undefined) changes.accountType = settings.accountType;
@@ -75,16 +139,9 @@ function AccountSettingsForm({ account }: { account: Account }) {
   }
 
   return (
-    <Panel className="mb-6" title={creating ? "Create a paper account" : "Paper account settings"}>
+    <>
       <form onSubmit={onSubmit} onChange={() => { setError(""); setStatus(""); }} className="space-y-3">
-        {!creating && accounts.length > 0 && (
-          <label className="block max-w-xs space-y-1 text-body text-ex-muted">
-            <span>Active paper account</span>
-            <select className={INPUT} value={account.id} onChange={(e) => switchPaperAccount(e.target.value)} disabled={pending || accounts.length < 2}>
-              {accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>
-        )}
+        <h3 className="break-words text-body font-semibold text-ex-text">{account ? `Settings for ${inUse?.name ?? "this account"}` : "New paper account"}</h3>
         {creating && <label className="block max-w-xs space-y-1 text-body text-ex-muted">
           <span>Account name</span>
           <input className={INPUT} value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
@@ -130,14 +187,7 @@ function AccountSettingsForm({ account }: { account: Account }) {
         </p>
         <div className="flex flex-wrap gap-2">
           <button className={BUTTON} type="submit" disabled={pending || (!creating && !changed)}>{pending ? "Saving…" : creating ? "Create account" : "Save settings"}</button>
-          <button className={BUTTON} type="button" disabled={pending} onClick={() => {
-            setCreating(!creating);
-            setName("");
-            setBalance(STARTING_BALANCE);
-            setEdits({});
-            setError("");
-            setStatus("");
-          }}>{creating ? "Cancel" : "New paper account"}</button>
+          {creating && <button className={BUTTON} type="button" disabled={pending} onClick={onCancel}>Cancel</button>}
           {!creating && inUse && accounts.length > 1 && (
             <button className="press rounded-full px-4 py-1.5 text-body font-medium text-ex-down hover:bg-ex-panel-2 disabled:opacity-50" type="button" disabled={pending} onClick={() => setDeleting(inUse)}>
               Delete account
@@ -148,7 +198,7 @@ function AccountSettingsForm({ account }: { account: Account }) {
         {status && <p role="status" className="text-body text-ex-up">{status}</p>}
       </form>
       {deleting && <DeleteDialog account={deleting} onClose={() => setDeleting(null)} />}
-    </Panel>
+    </>
   );
 }
 
