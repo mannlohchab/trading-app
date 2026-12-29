@@ -1,6 +1,9 @@
 import { dec } from '../../backtesting';
 import type { CurrencyConverter } from '../accounts/currency';
 import { accountPnl, markPrice, usableMark } from '../accounts/margin';
+import { tradableQuote } from '../execution/market-conditions';
+import type { MarketNews } from '../execution/market-news';
+import type { AccountType } from '../execution/trading-costs';
 import type { OrderService } from '../orders/order.service';
 import { PaperError } from '../paper-trading.errors';
 import type { PaperTradingRepository } from '../paper-trading.repository';
@@ -10,16 +13,19 @@ import { positionState, type PositionRow } from '../execution/paper-execution.en
 import type { PositionRepository } from './position.repository';
 
 export class PositionService {
-  constructor(private readonly deps: { positions: PositionRepository; orders: OrderService; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter; clock: { now(): Date } }) {}
+  constructor(private readonly deps: { positions: PositionRepository; orders: OrderService; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter; news: MarketNews; clock: { now(): Date } }) {}
 
   /** A position with its current mark. Money is in the account's currency; unrealized P/L is null when no fresh price is available. */
-  async view(p: PositionRow & { symbol: string; exchange: string; quoteAsset: string }) {
+  async view(p: PositionRow & { symbol: string; exchange: string; quoteAsset: string; accountType: AccountType }) {
     let mark: string | null = null, markTime: number | null = null, rate: string | null = null;
     if (p.status === 'OPEN') {
       const rules = await this.deps.repo.symbolRulesById(p.symbolId);
-      const [q, r] = await Promise.all([rules && this.deps.prices.quote(rules), this.deps.rates.rate(p.quoteAsset)]);
+      const [q, r] = await Promise.all([rules && this.deps.prices.quote(rules), this.deps.rates.rate(p.quoteAsset), this.deps.news.refresh()]);
       rate = r;
-      if (rules && q && r && usableMark(rules, q, this.deps.clock.now().getTime())) { mark = markPrice(p.side, q); markTime = q.time; }
+      if (rules && q && r && usableMark(rules, q, this.deps.clock.now().getTime())) {
+        mark = markPrice(p.side, tradableQuote(q, rules, p.accountType, this.deps.news.active(rules, q.time)));
+        markTime = q.time;
+      }
     }
     const state = positionState(p);
     return {

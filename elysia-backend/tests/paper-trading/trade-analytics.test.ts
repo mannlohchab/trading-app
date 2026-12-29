@@ -37,6 +37,7 @@ describe('past trades of a paper account', () => {
     price('BTCUSDT', '1300');
     await market('SELL', '1.5');
     // Losing short, held under an hour.
+    t.clock.advance(16);
     price('BTCUSDT', '1000');
     await market('SELL', '1');
     price('BTCUSDT', '1050');

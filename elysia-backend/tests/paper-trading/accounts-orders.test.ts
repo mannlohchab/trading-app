@@ -158,11 +158,13 @@ describe('limit and stop orders', () => {
 
   test('STOP_MARKET BUY triggers on a rise; SELL on a fall; both fill like market orders through gaps', async () => {
     const id = await freshAccount();
+    t.clock.advance(16);
     tick(t, 'BTCUSDT', '70000', { bid: '70000', ask: '70000' });
     expect((await c.post('/api/v1/paper/orders', order(id, { side: 'BUY', type: 'STOP_MARKET', quantity: '0.01', stopPrice: '69000' }))).body.code).toBe('INVALID_ORDER'); // would trigger now
     const buyStop = (await c.post('/api/v1/paper/orders', order(id, { side: 'BUY', type: 'STOP_MARKET', quantity: '0.01', stopPrice: '71000' }))).body;
     await tickAndProcess(t, 'BTCUSDT', '70999.99', { bid: '70999.99', ask: '70999.99' });
     expect((await c.get(`/api/v1/paper/orders/${buyStop.id}`)).body.status).toBe('OPEN');
+    t.clock.advance(16);
     await tickAndProcess(t, 'BTCUSDT', '72000', { bid: '72000', ask: '72000' }); // gapped through 71000
     const filled = (await c.get(`/api/v1/paper/orders/${buyStop.id}`)).body;
     expect(filled).toMatchObject({ status: 'FILLED', averageFillPrice: '72036' }); // 72000 × 1.0005

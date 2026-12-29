@@ -51,6 +51,8 @@ export const dec = {
   sub: (a: Decimal, b: Decimal) => fromUnits(toUnits(a) - toUnits(b)),
   mul: (a: Decimal, b: Decimal) => fromUnits(divRound(toUnits(a) * toUnits(b), FACTOR)),
   div: (a: Decimal, b: Decimal) => fromUnits(divRound(toUnits(a) * FACTOR, toUnits(b))),
+  /** a × b ÷ c, rounded once after computing the ratio. */
+  mulDiv: (a: Decimal, b: Decimal, c: Decimal) => fromUnits(divRound(toUnits(a) * toUnits(b), toUnits(c))),
   /** a / b × 100 */
   percent: (a: Decimal, b: Decimal) => fromUnits(divRound(toUnits(a) * FACTOR * 100n, toUnits(b))),
   /** a ÷ integer count */

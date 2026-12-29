@@ -1,16 +1,18 @@
 // Order checks against symbol rules and the reservation an order needs (pure).
 import { dec, type Decimal } from '../../backtesting';
 import { marginFor } from '../accounts/margin';
+import { maxQuantity } from '../execution/market-conditions';
 import { EXECUTION } from '../paper-trading.constants';
 import type { OrderSide, OrderType, SymbolRules } from '../paper-trading.types';
 
 export type OrderDraft = { side: OrderSide; type: OrderType; quantity: Decimal; price?: Decimal; stopPrice?: Decimal };
 
 /** Field errors for an order against the symbol's tick, lot, minimum quantity and minimum notional. */
-export function validateAgainstSymbol(order: OrderDraft, rules: SymbolRules, referencePrice: Decimal): Record<string, string> {
+export function validateAgainstSymbol(order: OrderDraft, rules: SymbolRules, referencePrice: Decimal, closingPosition = false): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!dec.isMultipleOf(order.quantity, rules.lotSize)) errors.quantity = `Quantity must be a multiple of the lot size ${rules.lotSize}.`;
   else if (rules.minQuantity && dec.cmp(order.quantity, rules.minQuantity) < 0) errors.quantity = `Quantity is below the minimum ${rules.minQuantity}.`;
+  else if (!closingPosition && dec.cmp(order.quantity, maxQuantity(rules)) > 0) errors.quantity = `Quantity is above the maximum ${maxQuantity(rules)}.`;
   for (const field of ['price', 'stopPrice'] as const) {
     const v = order[field];
     if (v !== undefined && !dec.isMultipleOf(v, rules.tickSize)) errors[field] = `${field} must be a multiple of the tick size ${rules.tickSize}.`;

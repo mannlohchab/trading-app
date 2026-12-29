@@ -10,10 +10,12 @@
 //  At MARGIN.callLevel the account is warned; at MARGIN.stopOutLevel the engine closes the position
 //  losing the most, and repeats until the level is back above it.
 import { and, eq, gt } from 'drizzle-orm';
-import { exchanges, paperPositions, tradingSymbols } from '../../../db/schema';
+import { paperPositions } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import { dec, type Decimal } from '../../backtesting';
 import { marketOpen } from '../../market/domain/trading-hours';
+import { tradableQuote } from '../execution/market-conditions';
+import type { MarketNews } from '../execution/market-news';
 import { isForex, maxQuoteAgeMs } from '../instruments/contract-specs';
 import type { Db, PaperTradingRepository } from '../paper-trading.repository';
 import type { MarketPrices, PositionSide, Quote, SymbolRules } from '../paper-trading.types';
@@ -25,7 +27,8 @@ export const markPrice = (side: PositionSide, q: Quote): Decimal => (side === 'L
 
 /** Whether a quote can value a position: a fresh one, or the last one of a market that is closed. */
 export const usableMark = (rules: Pick<SymbolRules, 'exchange' | 'symbol'>, q: Quote, now: number) =>
-  now - q.time <= maxQuoteAgeMs(rules.exchange) || (isForex(rules.exchange) && !marketOpen(rules.symbol, now));
+  !isForex(rules.exchange) ? now - q.time <= maxQuoteAgeMs(rules.exchange)
+    : marketOpen(rules.symbol, q.time) && (now - q.time <= maxQuoteAgeMs(rules.exchange) || !marketOpen(rules.symbol, now));
 
 export const leverageFor = (account: Pick<AccountRow, 'forexLeverage' | 'cryptoLeverage'>, exchange: string) =>
   (isForex(exchange) ? account.forexLeverage : account.cryptoLeverage);
@@ -59,22 +62,25 @@ export function marginState(cash: Decimal, reserved: Decimal, positions: (Margin
 }
 
 /** Marks per symbol id and side, for the account's leveraged positions. */
-export type Marks = Map<string, Quote & { rate: Decimal }>;
+export type Marks = Map<string, Quote & { rate: Decimal; rules: SymbolRules; news: boolean; open: boolean }>;
 
 export class MarginService {
-  constructor(private readonly deps: { db: AppDatabase; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter; clock: { now(): Date } }) {}
+  constructor(private readonly deps: { db: AppDatabase; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter; news: MarketNews; clock: { now(): Date } }) {}
 
   /** Current prices for the account's leveraged positions. Reads market data, so never call it inside a transaction. */
   async marks(accountId: string): Promise<Marks> {
-    const rows = await this.deps.db.select({ symbolId: paperPositions.symbolId, exchange: exchanges.code, quoteAsset: tradingSymbols.quoteAsset }).from(paperPositions)
-      .innerJoin(tradingSymbols, eq(tradingSymbols.id, paperPositions.symbolId)).innerJoin(exchanges, eq(exchanges.id, tradingSymbols.exchangeId))
+    const rows = await this.deps.db.select({ symbolId: paperPositions.symbolId }).from(paperPositions)
       .where(and(eq(paperPositions.paperAccountId, accountId), eq(paperPositions.status, 'OPEN'), gt(paperPositions.leverage, 1)));
     const marks: Marks = new Map();
     const now = this.deps.clock.now().getTime();
+    if (rows.length) await this.deps.news.refresh();
     await Promise.all(rows.map(async r => {
       const rules = await this.deps.repo.symbolRulesById(r.symbolId);
-      const [quote, rate] = await Promise.all([rules && this.deps.prices.quote(rules), this.deps.rates.rate(r.quoteAsset)]);
-      if (rules && quote && rate && usableMark(rules, quote, now)) marks.set(r.symbolId, { ...quote, rate });
+      if (!rules) return;
+      const [quote, rate] = await Promise.all([this.deps.prices.quote(rules), this.deps.rates.rate(rules.quoteAsset)]);
+      if (quote && rate && usableMark(rules, quote, now)) marks.set(r.symbolId, {
+        ...quote, rate, rules, news: this.deps.news.active(rules, quote.time), open: !isForex(rules.exchange) || marketOpen(rules.symbol, now),
+      });
     }));
     return marks;
   }
@@ -86,7 +92,9 @@ export class MarginService {
       const m = marks.get(p.symbolId);
       return {
         id: p.id, symbolId: p.symbolId, side: p.side, quantity: dec.from(p.quantity), averageEntryPrice: dec.from(p.averageEntryPrice),
-        collateral: dec.from(p.collateral), leverage: p.leverage, mark: m ? { price: markPrice(p.side, m), rate: m.rate } : null,
+        collateral: dec.from(p.collateral), leverage: p.leverage,
+        mark: m ? { price: markPrice(p.side, tradableQuote(m, m.rules, account.accountType, m.news)), rate: m.rate } : null,
+        marketOpen: m?.open ?? false,
       };
     });
     return { ...marginState(dec.from(account.currentBalance), dec.from(account.reservedBalance), positions), positions };

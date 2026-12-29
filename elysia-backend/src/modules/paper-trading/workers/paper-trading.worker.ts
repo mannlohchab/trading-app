@@ -21,14 +21,18 @@ import { dec } from '../../backtesting';
 import type { LiveMarketHub, ServerMessage } from '../../market/application/live-market.hub';
 import { LIMITS as MARKET_LIMITS } from '../../market/domain/rules';
 import type { Ticker } from '../../market/domain/types';
-import type { PaperExecutionEngine } from '../execution/paper-execution.engine';
+import type { OrderMetadata, PaperExecutionEngine } from '../execution/paper-execution.engine';
+import { paperMarketOpen, tradableQuote } from '../execution/market-conditions';
+import type { MarketNews } from '../execution/market-news';
+import type { AccountType } from '../execution/trading-costs';
 import type { QuoteBook } from '../execution/quote-book';
 import type { OrderRepository } from '../orders/order.repository';
 import type { OrderService } from '../orders/order.service';
 import { CONVERSION_PAIRS, type CurrencyConverter } from '../accounts/currency';
-import { accountPnl, marginState, markPrice, type MarginPosition, type MarginService } from '../accounts/margin';
+import { accountPnl, marginState, markPrice, usableMark, type MarginPosition, type MarginService } from '../accounts/margin';
 import { ENGINE, EXECUTION, MARGIN } from '../paper-trading.constants';
 import type { PaperTradingRepository } from '../paper-trading.repository';
+import type { SymbolRules } from '../paper-trading.types';
 import { lossRatio } from '../portfolio/pnl.service';
 import { PAPER_EXCHANGES } from '../instruments/contract-specs';
 import type { PositionRepository } from '../positions/position.repository';
@@ -37,7 +41,9 @@ import type { StrategyEvaluator } from '../strategies/strategy-evaluator';
 import type { SignalProcessor } from '../strategies/signal-processor';
 import type { StrategyRunnerService } from '../strategies/strategy-runner.service';
 
-type EnginePosition = MarginPosition & { id: string; userId: string; accountId: string; key: string; quoteAsset: string; costBasis: string };
+type EnginePosition = MarginPosition & Pick<SymbolRules, 'exchange' | 'symbol' | 'baseAsset' | 'quoteAsset' | 'tickSize'> & {
+  id: string; userId: string; accountId: string; accountType: AccountType; costBasis: string;
+};
 type HubClient = { id: number; topics: Set<string> };
 
 export class PaperTradingEngine {
@@ -58,7 +64,7 @@ export class PaperTradingEngine {
   constructor(private readonly deps: {
     db: AppDatabase; hub: LiveMarketHub; quotes: QuoteBook; execution: PaperExecutionEngine; orders: OrderRepository; orderService: OrderService;
     positions: PositionRepository; positionService: PositionService; strategies: StrategyRunnerService; evaluator: StrategyEvaluator; signals: SignalProcessor;
-    repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; clock: { now(): Date }; log: Logger;
+    repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; news: MarketNews; clock: { now(): Date }; log: Logger;
   }) {}
 
   async start() {
@@ -99,10 +105,12 @@ export class PaperTradingEngine {
     this.ordersBySymbol = bySymbol;
     const pos = new Map<string, EnginePosition[]>();
     const accounts: PaperTradingEngine['marginAccounts'] = new Map();
-    for (const { p, symbol, exchange, quoteAsset, userId, cash, marginCallAt } of positions) {
+    for (const { p, symbol, exchange, baseAsset, quoteAsset, tickSize, userId, accountType, cash, marginCallAt } of positions) {
+      if (!tickSize) continue;
       const key = `${exchange}:${symbol}`;
       const position: EnginePosition = {
-        id: p.id, userId, accountId: p.paperAccountId, key, quoteAsset, side: p.side, quantity: dec.from(p.quantity), averageEntryPrice: dec.from(p.averageEntryPrice),
+        id: p.id, userId, accountId: p.paperAccountId, accountType, exchange, symbol, baseAsset, quoteAsset, tickSize,
+        side: p.side, quantity: dec.from(p.quantity), averageEntryPrice: dec.from(p.averageEntryPrice),
         costBasis: dec.from(p.costBasis), collateral: dec.from(p.collateral), leverage: p.leverage,
       };
       pos.set(key, [...(pos.get(key) ?? []), position]);
@@ -166,6 +174,7 @@ export class PaperTradingEngine {
 
   private onTicker(t: Ticker) {
     this.counters.tickers++;
+    if (!paperMarketOpen(t, t.time)) return;
     if (!this.deps.quotes.observe(t.exchange, t)) { this.counters.outOfOrderTickers++; return; } // duplicate or out of order
     const key = `${t.exchange}:${t.symbol}`;
     this.lastTick.set(key, t.time);
@@ -196,7 +205,8 @@ export class PaperTradingEngine {
   async processSymbol(key: string) {
     const [exchange, symbol] = key.split(':') as [string, string];
     const quote = this.deps.quotes.latest(exchange, symbol);
-    if (!quote) return;
+    if (!quote || !paperMarketOpen({ exchange, symbol }, this.deps.clock.now().getTime())) return;
+    await this.deps.news.refresh();
     let changed = false;
     for (const orderId of this.ordersBySymbol.get(key) ?? []) {
       const r = await this.deps.execution.fill(orderId, quote).catch(e => { this.error('fill', e); return null; });
@@ -204,9 +214,11 @@ export class PaperTradingEngine {
     }
     for (const p of this.positionsBySymbol.get(key) ?? []) {
       if (p.side !== 'SHORT' || p.leverage > 1) continue;
-      if (dec.cmp(lossRatio(p, markPrice(p.side, quote)), EXECUTION.liquidationLossRatio) >= 0) {
+      if (!usableMark(p, quote, this.deps.clock.now().getTime())) continue;
+      const mark = markPrice(p.side, tradableQuote(quote, p, p.accountType, this.deps.news.active(p, quote.time)));
+      if (dec.cmp(lossRatio(p, mark), EXECUTION.liquidationLossRatio) >= 0) {
         this.counters.liquidations++;
-        this.deps.log('warn', 'Liquidating short position at its collateral limit', { positionId: p.id, mark: quote.last });
+        this.deps.log('warn', 'Liquidating short position at its collateral limit', { positionId: p.id, mark });
         await this.deps.positionService.close(p.userId, p.id, 'LIQUIDATION').catch(e => this.error('liquidation', e));
         changed = true;
       }
@@ -225,9 +237,10 @@ export class PaperTradingEngine {
     const a = this.marginAccounts.get(accountId);
     if (!a) return false;
     const state = marginState(a.cash, '0', a.positions.map(p => {
-      const [exchange, symbol] = p.key.split(':') as [string, string];
-      const quote = this.deps.quotes.latest(exchange, symbol), rate = this.deps.rates.lastRate(p.quoteAsset);
-      return { ...p, mark: quote && rate ? { price: markPrice(p.side, quote), rate } : null };
+      const quote = this.deps.quotes.latest(p.exchange, p.symbol), rate = this.deps.rates.lastRate(p.quoteAsset);
+      const mark = quote && rate && usableMark(p, quote, this.deps.clock.now().getTime())
+        ? { price: markPrice(p.side, tradableQuote(quote, p, p.accountType, this.deps.news.active(p, quote.time))), rate } : null;
+      return { ...p, mark };
     }));
     return a.called || (state.marginLevel !== null && dec.cmp(state.marginLevel, MARGIN.callLevel) <= 0);
   }
@@ -261,7 +274,7 @@ export class PaperTradingEngine {
       }
       if (level === null || dec.cmp(level, MARGIN.stopOutLevel) > 0) return closed;
       // A position without a price cannot be closed now, and one that failed is not tried twice in a pass.
-      const [worst] = state.positions.filter(p => p.leverage > 1 && p.mark && !tried.has(p.id)).sort((a, b) => dec.cmp(accountPnl(a, a.mark!), accountPnl(b, b.mark!)));
+      const [worst] = state.positions.filter(p => p.leverage > 1 && p.mark && p.marketOpen && !tried.has(p.id)).sort((a, b) => dec.cmp(accountPnl(a, a.mark!), accountPnl(b, b.mark!)));
       if (!worst) return closed;
       tried.add(worst.id);
       log('warn', 'Margin stop-out: closing the position losing the most', { accountId, positionId: worst.id, marginLevel: level });
@@ -286,14 +299,16 @@ export class PaperTradingEngine {
     for (const id of await this.deps.strategies.dueInstances()) await this.deps.strategies.schedule(id);
 
     const cutoff = new Date(this.deps.clock.now().getTime() - EXECUTION.marketOrderTimeoutMs);
-    const stuck = await this.deps.db.select({ id: paperOrders.id, symbolId: paperOrders.symbolId }).from(paperOrders)
-      .where(and(eq(paperOrders.orderType, 'MARKET'), eq(paperOrders.status, 'PENDING'), lt(paperOrders.createdAt, cutoff)));
+    const stuck = await this.deps.db.select({ id: paperOrders.id, symbolId: paperOrders.symbolId, filledQuantity: paperOrders.filledQuantity, metadata: paperOrders.metadata }).from(paperOrders)
+      .where(and(eq(paperOrders.orderType, 'MARKET'), inArray(paperOrders.status, ['PENDING', 'PARTIALLY_FILLED']), lt(paperOrders.createdAt, cutoff)));
     for (const o of stuck) {
       const rules = await this.deps.repo.symbolRulesById(o.symbolId);
+      if (rules && !paperMarketOpen(rules, this.deps.clock.now().getTime())) continue;
       const quote = rules && (await this.deps.quotes.quote(rules));
       const filled = quote ? await this.deps.execution.fill(o.id, quote) : null;
-      if (!filled || filled.outcome === 'stale' || filled.outcome === 'waiting') {
-        if (await this.deps.orderService.endIfOpen(o.id, 'EXPIRED', 'No fresh price within the market-order timeout')) this.counters.expiredMarketOrders++;
+      const lastFill = (o.metadata as OrderMetadata).fillProgress?.quoteTime;
+      if ((!filled || filled.outcome === 'stale' || filled.outcome === 'waiting') && (lastFill === undefined || lastFill < cutoff.getTime())) {
+        if (await this.deps.orderService.endIfOpen(o.id, 'EXPIRED', 'No fill within the market-order timeout', o.filledQuantity)) this.counters.expiredMarketOrders++;
       }
     }
   }

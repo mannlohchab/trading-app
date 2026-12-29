@@ -20,7 +20,13 @@ export type SymbolRules = {
 };
 
 /** A price observation. `bid`/`ask` when the source has them. Times are Unix ms. */
-export type Quote = { last: Decimal; bid: Decimal | null; ask: Decimal | null; time: number; source: 'stream' | 'rest' };
+export type Quote = {
+  last: Decimal; bid: Decimal | null; ask: Decimal | null; time: number; source: 'stream' | 'rest';
+  quoteVolume?: Decimal;
+  volatilityBps?: Decimal;
+  /** First observed tradable quote after a scheduled close. */
+  reopening?: boolean;
+};
 
 export interface MarketPrices {
   /** Latest quote, or null when none is available. Freshness is the caller's decision. */
