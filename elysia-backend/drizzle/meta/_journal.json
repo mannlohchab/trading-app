@@ -239,6 +239,13 @@
       "when": 1798532503173,
       "tag": "0033_paper_trading_realism",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798535720838,
+      "tag": "0034_forex_leverage_1000",
+      "breakpoints": true
     }
   ]
 }

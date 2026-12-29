@@ -23,8 +23,8 @@ const price = (label: string) => decimal(label).refine(v => dec.cmp(v, '10000000
 
 const page = { limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).max(1_000_000).default(0) };
 
-const leverage = z.number().int().min(1).max(MARGIN.maxLeverage);
-const accountSettings = { accountType: z.enum(['STANDARD', 'RAW']).optional(), forexLeverage: leverage.optional(), cryptoLeverage: leverage.optional() };
+const leverage = (max: number) => z.number().int().min(1).max(max).optional();
+const accountSettings = { accountType: z.enum(['STANDARD', 'RAW']).optional(), forexLeverage: leverage(MARGIN.maxForexLeverage), cryptoLeverage: leverage(MARGIN.maxCryptoLeverage) };
 
 export const createAccountSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),

@@ -32,6 +32,16 @@ describe('forex and gold', () => {
     await reconciled(t, id);
   });
 
+  test('one lot at 1:1000 on a small account needs a tenth of the margin of 1:100, and is stopped out by a small move', async () => {
+    const id = await account({ forexLeverage: 1000, initialBalance: '500' });
+    fx(t, 'EURUSD', '1.10000', '1.10010');
+    expect((await order(id, { side: 'BUY', quantity: '100000' })).body.status).toBe('FILLED');
+    expect(await portfolio(id)).toMatchObject({ initialBalance: '500', usedMargin: '110.01', totalEquity: '490', openPositions: [{ leverage: 1000 }] });
+    await fxAndProcess(t, 'EURUSD', '1.0955'); // −45 pips: about $50 of equity left, under half the margin.
+    expect((await portfolio(id)).openPositions).toEqual([]);
+    await reconciled(t, id);
+  });
+
   test('a short on a yen pair converts its profit into dollars at the closing rate', async () => {
     const id = await account({ forexLeverage: 20 });
     fx(t, 'USDJPY', '160');
@@ -119,7 +129,8 @@ describe('margin call and stop-out', () => {
     expect(await portfolio(id)).toMatchObject({ usedMargin: '2000.2', openPositions: [{ leverage: 10 }] });
     await order(id, { side: 'SELL', quantity: '30000' }); // reverses into a new short at 1:100
     expect(await portfolio(id)).toMatchObject({ usedMargin: '100', openPositions: [{ side: 'SHORT', leverage: 100 }] });
-    expect((await c.patch(`/api/v1/paper/accounts/${id}`, { forexLeverage: 101 })).status).toBe(400);
+    expect((await c.patch(`/api/v1/paper/accounts/${id}`, { forexLeverage: 1001 })).status).toBe(400);
+    expect((await c.patch(`/api/v1/paper/accounts/${id}`, { cryptoLeverage: 101 })).status).toBe(400);
     await reconciled(t, id);
   });
 });

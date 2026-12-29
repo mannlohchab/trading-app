@@ -16,7 +16,7 @@ Existing request and response fields never change meaning or disappear: the mobi
 ## API
 
 Built:
-- `POST /accounts`, `PATCH /accounts/:id`: `accountType` `STANDARD|RAW`, `forexLeverage`, `cryptoLeverage` (1–100).
+- `POST /accounts`, `PATCH /accounts/:id`: `accountType` `STANDARD|RAW`, `forexLeverage` (1–1000), `cryptoLeverage` (1–100). `initialBalance` on create: 500–100,000.
 - Account view: those plus `totalSwap`, `marginCallAt`. Portfolio: also `usedMargin`, `marginEquity`, `marginLevel` (percent or null), `marginCallLevel`, `stopOutLevel`; `availableBalance` is the free margin.
 - `POST /orders`: `exchange` `BINANCE` (default) or `FOREX`. Order view: `exchange` is the real one.
 - Position view: `costBasis`, `leverage`, `quoteAsset`, `conversionRate`, `swap`; `unrealizedPnl` and `exposure` in the account currency; marked at the bid (long) or ask (short).

@@ -126,7 +126,7 @@ describe('input limits', () => {
 
   test('leverage, quantities and page sizes are bounded', async () => {
     const id = await account();
-    for (const bad of [0, 101, 1.5, -1, '10']) expect((await c.patch(`${P}/accounts/${id}`, { forexLeverage: bad })).status).toBe(400);
+    for (const bad of [0, 1001, 1.5, -1, '10']) expect((await c.patch(`${P}/accounts/${id}`, { forexLeverage: bad })).status).toBe(400);
     for (const bad of ['0', '-1', '1e5', 'NaN', '0.0000000000001']) expect((await place(id, { quantity: bad })).status).toBe(400);
     fx(t, 'EURUSD', '1.1');
     expect((await place(id, { quantity: '10001000' })).body.fields.quantity).toContain('maximum');

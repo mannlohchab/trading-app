@@ -3,7 +3,7 @@ import { paperAccounts } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type { Logger } from '../../../logger';
 import { dec } from '../../backtesting';
-import { ACCOUNT_LIMITS, PAPER_CURRENCY } from '../paper-trading.constants';
+import { ACCOUNT_LIMITS } from '../paper-trading.constants';
 import { PaperError } from '../paper-trading.errors';
 import { LedgerWriter, ledgerPage, lockAccount, reconcileAccount, type AccountRow } from './ledger';
 import type { AccountRepository } from './account.repository';
@@ -39,7 +39,7 @@ export class AccountService {
     const { name, initialBalance, ...settings } = input;
     const amount = dec.from(initialBalance ?? ACCOUNT_LIMITS.defaultInitialBalance);
     if (dec.cmp(amount, ACCOUNT_LIMITS.minInitialBalance) < 0 || dec.cmp(amount, ACCOUNT_LIMITS.maxInitialBalance) > 0) {
-      throw new PaperError('VALIDATION_ERROR', `Initial balance must be between ${ACCOUNT_LIMITS.minInitialBalance} and ${ACCOUNT_LIMITS.maxInitialBalance} ${PAPER_CURRENCY}.`, { fields: { initialBalance: 'Out of range.' } });
+      throw new PaperError('VALIDATION_ERROR', `Initial balance must be between ${ACCOUNT_LIMITS.minInitialBalance} and ${ACCOUNT_LIMITS.maxInitialBalance} USD.`, { fields: { initialBalance: 'Out of range.' } });
     }
     if ((await this.deps.accounts.countForUser(userId)) >= ACCOUNT_LIMITS.maxAccountsPerUser) {
       throw new PaperError('TOO_MANY_ACCOUNTS', `At most ${ACCOUNT_LIMITS.maxAccountsPerUser} open paper accounts.`);

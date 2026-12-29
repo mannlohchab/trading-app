@@ -98,7 +98,7 @@ export class OrderService {
       this.deps.rates.rate(rules.quoteAsset), this.deps.margin.marks(input.accountId), isOpen ? this.deps.prices.quote(rules) : null,
       isOpen && this.deps.news.refresh(),
     ]);
-    if (!rate) throw new PaperError('STALE_PRICE', `No price to convert ${rules.quoteAsset} into ${PAPER_CURRENCY} yet. Try again shortly.`);
+    if (!rate) throw new PaperError('STALE_PRICE', `No price to convert ${rules.quoteAsset} into USD yet. Try again shortly.`);
 
     const news = rawQuote ? this.deps.news.active(rules, rawQuote.time) : false;
     const draft = { side: input.side, type: input.type, quantity: input.quantity, price: input.price, stopPrice: input.stopPrice };

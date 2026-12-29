@@ -5,8 +5,8 @@ export const PAPER_CURRENCY = 'USDT';
 export const PAPER_EXCHANGE = 'BINANCE';
 
 export const ACCOUNT_LIMITS = {
-  minInitialBalance: '100',
-  maxInitialBalance: '10000000',
+  minInitialBalance: '500',
+  maxInitialBalance: '100000',
   defaultInitialBalance: '10000',
   maxAccountsPerUser: 10,
 } as const;
@@ -46,7 +46,8 @@ export const EXECUTION = {
 
 /** Margin of leveraged positions, as a margin level in percent (equity ÷ used margin). */
 export const MARGIN = {
-  maxLeverage: 100,
+  maxForexLeverage: 1000,
+  maxCryptoLeverage: 100,
   callLevel: '100',
   stopOutLevel: '50',
 } as const;

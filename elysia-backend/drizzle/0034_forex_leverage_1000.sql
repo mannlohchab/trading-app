@@ -1,0 +1,2 @@
+ALTER TABLE "paper_accounts" DROP CONSTRAINT "paper_accounts_leverage_chk";--> statement-breakpoint
+ALTER TABLE "paper_accounts" ADD CONSTRAINT "paper_accounts_leverage_chk" CHECK ("paper_accounts"."forex_leverage" BETWEEN 1 AND 1000 AND "paper_accounts"."crypto_leverage" BETWEEN 1 AND 100);

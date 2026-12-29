@@ -38,7 +38,7 @@ export const paperAccounts = pgTable(
   t => [
     check('paper_accounts_initial_balance_chk', sql`${t.initialBalance} >= 0`),
     check('paper_accounts_status_chk', sql`${t.status} IN ('ACTIVE', 'PAUSED', 'CLOSED', 'ARCHIVED')`),
-    check('paper_accounts_leverage_chk', sql`${t.forexLeverage} BETWEEN 1 AND 100 AND ${t.cryptoLeverage} BETWEEN 1 AND 100`),
+    check('paper_accounts_leverage_chk', sql`${t.forexLeverage} BETWEEN 1 AND 1000 AND ${t.cryptoLeverage} BETWEEN 1 AND 100`),
     check('paper_accounts_type_chk', sql`${t.accountType} IN ('STANDARD', 'RAW')`),
     check('paper_accounts_reserved_chk', sql`${t.reservedBalance} >= 0 AND ${t.totalFees} >= 0`),
     index('paper_accounts_user_created_idx').on(t.userId, t.createdAt.desc().nullsFirst()),

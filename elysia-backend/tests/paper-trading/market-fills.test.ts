@@ -147,7 +147,7 @@ describe('large forex orders', () => {
   afterAll(() => t.close());
 
   test('size costs a major pair fractions of a pip, and earlier fills on the same price count towards it', async () => {
-    const id = await newAccount(c, { forexLeverage: 100, initialBalance: '1000000' });
+    const id = await newAccount(c, { forexLeverage: 1000 });
     t.clock.advance(16);
     fx(t, 'EURUSD', '1.1');
     // Seven times ordinary depth adds 6 × 0.2 bps: 1.1001 × 1.00012 = 1.100232, rounded up.

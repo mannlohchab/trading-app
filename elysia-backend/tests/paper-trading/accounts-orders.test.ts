@@ -24,8 +24,10 @@ describe('accounts', () => {
   });
 
   test('initial balance limits, multiple accounts and the per-user cap', async () => {
-    expect((await c.post('/api/v1/paper/accounts', { name: 'x', initialBalance: '50' })).status).toBe(400);
-    expect((await c.post('/api/v1/paper/accounts', { name: 'x', initialBalance: '20000000' })).status).toBe(400);
+    expect((await c.post('/api/v1/paper/accounts', { name: 'x', initialBalance: '499' })).status).toBe(400);
+    expect((await c.post('/api/v1/paper/accounts', { name: 'x', initialBalance: '100001' })).status).toBe(400);
+    const limits = await activeUser(t);
+    for (const initialBalance of ['500', '100000']) expect((await limits.c.post('/api/v1/paper/accounts', { name: 'x', initialBalance })).body.initialBalance).toBe(initialBalance);
     expect((await c.post('/api/v1/paper/accounts', { name: 'x', initialBalance: '1000', userId: crypto.randomUUID() })).status).toBe(400); // strict
     const u = await activeUser(t);
     for (let i = 0; i < 10; i++) expect((await u.c.post('/api/v1/paper/accounts', { name: `n${i}` })).status).toBe(201);
