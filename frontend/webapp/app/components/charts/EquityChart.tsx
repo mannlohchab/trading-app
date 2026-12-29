@@ -30,12 +30,16 @@ export function EquityChart({ points, height = 200, currency = "USD", baseline, 
   const lo = Math.min(...values);
   const hi = Math.max(...values);
   const span = hi - lo || 1;
-  const x = (t: number) => PAD.l + ((t - t0) / (t1 - t0 || 1)) * (W - PAD.l - PAD.r);
+  // A batch can share a timestamp, including the initial balance and first fill.
+  const byOrder = points.some((p, i) => i > 0 && p.time <= points[i - 1]!.time);
+  const x = (i: number) => {
+    const fraction = byOrder ? i / (points.length - 1) : (points[i]!.time - t0) / (t1 - t0);
+    return PAD.l + fraction * (W - PAD.l - PAD.r);
+  };
   const y = (v: number) => PAD.t + (1 - (v - lo) / span) * (height - PAD.t - PAD.b);
-  // Equal spacing in time can pile trades up; draw as a step line so each trade's jump is visible.
-  const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.time).toFixed(1)},${y(p.equity).toFixed(1)}`).join(" ");
+  const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.equity).toFixed(1)}`).join(" ");
   const base = y(baseline ?? points[0]!.equity);
-  const area = `${line} L${x(t1).toFixed(1)},${base.toFixed(1)} L${x(t0).toFixed(1)},${base.toFixed(1)} Z`;
+  const area = `${line} L${x(points.length - 1).toFixed(1)},${base.toFixed(1)} L${x(0).toFixed(1)},${base.toFixed(1)} Z`;
   const last = points[points.length - 1]!.equity;
   const up = last >= (baseline ?? points[0]!.equity);
   const color = up ? "var(--color-ex-up)" : "var(--color-ex-down)";
@@ -45,9 +49,9 @@ export function EquityChart({ points, height = 200, currency = "USD", baseline, 
     <div ref={box} className="relative">
       <svg viewBox={`0 0 ${W} ${height}`} width={W} height={height} role="img" aria-label={`Equity curve from ${money(points[0]!.equity, currency)} to ${money(last, currency)}`} className="block max-w-full" onMouseLeave={() => setHover(null)} onMouseMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
-        const t = t0 + ((e.clientX - r.left) / r.width * W - PAD.l) / (W - PAD.l - PAD.r) * (t1 - t0);
+        const cursor = (e.clientX - r.left) / r.width * W;
         let best = 0;
-        points.forEach((p, i) => { if (Math.abs(p.time - t) < Math.abs(points[best]!.time - t)) best = i; });
+        points.forEach((_, i) => { if (Math.abs(x(i) - cursor) < Math.abs(x(best) - cursor)) best = i; });
         setHover(best);
       }}>
         <defs>
@@ -67,12 +71,12 @@ export function EquityChart({ points, height = 200, currency = "USD", baseline, 
         <path d={line} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" />
         {h && (
           <>
-            <line x1={x(h.time)} x2={x(h.time)} y1={PAD.t} y2={height - PAD.b} stroke="var(--color-ex-crosshair)" strokeDasharray="3 3" />
-            <circle cx={x(h.time)} cy={y(h.equity)} r="3.5" fill={color} />
+            <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={height - PAD.b} stroke="var(--color-ex-crosshair)" strokeDasharray="3 3" />
+            <circle cx={x(hover!)} cy={y(h.equity)} r="3.5" fill={color} />
           </>
         )}
-        <text x={PAD.l} y={height - 4} className="fill-ex-muted" fontSize="10">{new Date(t0).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</text>
-        <text x={W - PAD.r} y={height - 4} textAnchor="end" className="fill-ex-muted" fontSize="10">{new Date(t1).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</text>
+        <text x={PAD.l} y={height - 4} className="fill-ex-muted" fontSize="12">{byOrder ? "Start" : new Date(t0).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</text>
+        <text x={W - PAD.r} y={height - 4} textAnchor="end" className="fill-ex-muted" fontSize="12">{byOrder ? `Trade ${points.length - 1}` : new Date(t1).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</text>
       </svg>
       {h && (
         <div className="pointer-events-none absolute right-2 top-1 rounded-md border border-ex-border bg-ex-panel-2 px-2 py-1 text-micro text-ex-text">

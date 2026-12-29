@@ -81,7 +81,9 @@ export class ReplayAnalyticsService {
       range_start: session.rangeStart,
       range_end: session.rangeEnd,
       symbols: session.symbols,
-      analytics: computeAnalytics(rows, Number(session.startingBalance)),
+      analytics: computeAnalytics(rows.map(row => ({
+        ...row, tags: [], playbook_id: null,
+      })), Number(session.startingBalance)),
     };
   }
 }

@@ -174,7 +174,8 @@ export function computeAnalytics(
     equity.push({ t: at(t), balance: round(balance, 4) });
     peak = Math.max(peak, balance);
     const dd = peak - balance;
-    if (dd > maxDd) { maxDd = dd; maxDdPct = peak > 0 ? dd / peak : 0; }
+    maxDd = Math.max(maxDd, dd);
+    if (peak > 0) maxDdPct = Math.max(maxDdPct, dd / peak);
   }
 
   let winStreak = 0, lossStreak = 0, maxWin = 0, maxLoss = 0;

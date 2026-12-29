@@ -181,21 +181,28 @@ export class EodhdRestProvider implements MarketDataProvider {
     const bars = source.interval === 'd'
       ? await this.dailyBars(symbol, needed, end, now)
       : await this.intradayBars(symbol, source.interval, needed, end);
+    const validBar = (b: EodhdBar) => b.time <= end && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close);
+    const valid = bars.filter(validBar);
     let stored: EodhdBar[] = [];
-    if (fromMinutes && this.minuteHistory && bars.length) {
+    if (fromMinutes && this.minuteHistory) {
+      // Anchor the bounded read to the replay clock. An empty or short REST page
+      // can leave only a few live minutes, well after the first requested bar.
+      const anchor = lastTraded(symbol, end);
+      const first = valid.length >= needed
+        ? valid[0]!.time
+        : anchor - Math.ceil(needed * INTERVAL_MS['1m'] * SPREAD) - LAG_MS;
+      const from = Math.max(0, first, anchor - RECORDED_MS);
       try {
-        stored = await this.minuteHistory(symbol, Math.max(bars[0]!.time, now - RECORDED_MS), end);
-        // Keep the supplement within the live feed's three-day recording window. REST wins
-        // wherever it has a minute; the store supplies only timestamps the provider omitted.
-        this.volumeScale.learn(symbol, bars, stored);
-        const present = new Set(bars.map(b => b.time));
-        bars.push(...stored.filter(b => b.time >= now - LAG_MS && !present.has(b.time) && marketOpen(symbol, b.time)));
+        const recorded = await this.minuteHistory(symbol, from, end);
+        stored = recorded.filter(b => b.time >= from && validBar(b) && marketOpen(symbol, b.time));
+        this.volumeScale.learn(symbol, valid, stored);
+        const present = new Set(valid.map(b => b.time));
+        for (const bar of stored) if (!present.has(bar.time)) valid.push(bar);
       } catch (error) {
         this.options.log?.(`Recorded minutes for ${symbol} could not be read`, error);
       }
     }
     const p = listing.precision;
-    const valid = bars.filter(b => b.time <= end && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
     const unique = fromMinutes ? withoutSpikes(dedupe(valid), stored) : dedupe(valid);
     // A minute group with too few minutes is a gap, not a finished candle. The current forming
     // bucket is allowed to be partial; the recorded minute wins over a stale REST copy.

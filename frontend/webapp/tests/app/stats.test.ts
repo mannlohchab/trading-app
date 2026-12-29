@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { computeAnalytics } from "../../../../elysia-backend/src/modules/replay/domain/analytics";
 import { computeStats, equityCurve, type ReplayTrade } from "../../app/lib/backtests/stats";
 
 const t = (seq: number, net: number, exit: number, r: number | null = null, voided: number | null = null): ReplayTrade => ({
@@ -34,4 +35,18 @@ test("stats over wins and losses, ignoring voided trades", () => {
 test("equity curve starts at the balance and orders by exit time", () => {
   const curve = equityCurve([t(1, -50, 30), t(0, 100, 20)], 1000, 5);
   expect(curve).toEqual([{ time: 5, equity: 1000 }, { time: 20, equity: 1100 }, { time: 30, equity: 1050 }]);
+});
+
+test("local replay stats agree with the API when cash and percentage drawdowns peak separately", () => {
+  const trades = [t(0, -50, 10), t(1, 950, 20), t(2, -100, 30)];
+  const local = computeStats(trades, 100);
+  const { summary } = computeAnalytics(trades.map(row => ({ ...row, tags: [], playbook_id: null })), 100);
+  expect(local.maxDrawdown).toBe(100);
+  expect(local.maxDrawdownPct).toBe(50);
+  expect(local.maxDrawdown).toBe(summary.max_drawdown);
+  expect(local.maxDrawdownPct).toBe(summary.max_drawdown_pct * 100);
+  expect(local.net).toBe(summary.net);
+  expect(local.winRate).toBeCloseTo(summary.win_rate * 100, 2);
+  expect(local.profitFactor).toBeCloseTo(summary.profit_factor!, 4);
+  expect(local.expectancy).toBeCloseTo(summary.expectancy, 4);
 });

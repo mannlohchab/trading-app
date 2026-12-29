@@ -23,7 +23,7 @@ export default function BacktestsLayout() {
       </div>
       <div className="relative z-10 mx-auto max-w-[1320px] px-8 pb-28 pt-8 max-md:px-4">
         <header className="flex flex-wrap items-center gap-4">
-          <h1 className="reveal text-shine mr-auto font-display text-title font-semibold tracking-[-0.018em]">Backtest</h1>
+          <h1 className="reveal text-shine mr-auto font-display text-title font-semibold tracking-[-0.018em]">Backtest Replay</h1>
           <Segmented
             label="Backtest mode"
             value="replay"
@@ -34,7 +34,7 @@ export default function BacktestsLayout() {
             onChange={(next) => next === "lab" && navigate("/backtest", { viewTransition: true })}
           />
         </header>
-        <nav aria-label="Replay sections" className="lg lg--strong lg-rim sticky top-2 z-30 mt-4 flex w-fit max-w-full gap-1 overflow-x-auto rounded-full p-1 max-sm:gap-0">
+        <nav aria-label="Replay sections" className="lg lg--strong lg-rim relative mt-4 flex w-fit max-w-full gap-1 overflow-x-auto rounded-full p-1 max-sm:gap-0">
           {TABS.map((t) => (
             <Link key={t.to} to={t.to} aria-current={active === t.to ? "page" : undefined} className={`press flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-body max-sm:px-2 max-sm:text-label ${active === t.to ? "bg-fg/[0.12] font-medium text-ex-text" : "text-ex-muted hover:text-ex-text"}`}>
               <svg className="max-sm:hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

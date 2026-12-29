@@ -6,8 +6,9 @@ import type { Route } from "./+types/backtests-trades";
 import { Badge, card, Checks, Empty, ErrorNote, field, FilterPill, glassButton, Glyph, Pager, primary, roundButton, when } from "../components/backtests/ui";
 import { useToast } from "../components/ui/Toast";
 import { humanizeApiError } from "../lib/auth";
+import { useReplayQuery } from "../lib/backtests/useReplayQuery";
 import { listSessions } from "../lib/backtests/api";
-import { listTrades, queryString, tagTrades, tradesCsvUrl, type TradeListRow, type TradePage } from "../lib/backtests/history";
+import { listTrades, queryString, tagTrades, tradesCsvUrl, type TradeListRow } from "../lib/backtests/history";
 import { money, pct, symbolName, type ReplaySession } from "../lib/backtests/stats";
 
 export function meta({}: Route.MetaArgs) {
@@ -20,11 +21,8 @@ const ENTRY = { market: "market", limit: "limit", stop: "stop", stop_limit: "sto
 export default function TradesPage() {
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
-  const [data, setData] = useState<TradePage | null>(null);
   const [sessions, setSessions] = useState<ReplaySession[]>([]);
-  const [error, setError] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [round, setRound] = useState(0);
 
   const get = (k: string) => params.get(k) ?? "";
   const many = (k: string) => get(k).split(",").filter(Boolean);
@@ -49,17 +47,9 @@ export default function TradesPage() {
   useEffect(() => {
     listSessions().then(setSessions).catch(() => {});
   }, []);
-  useEffect(() => {
-    let alive = true;
-    setError("");
-    setSelected([]);
-    listTrades(query)
-      .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(humanizeApiError(e)));
-    return () => {
-      alive = false;
-    };
-  }, [query, round]);
+  const load = useCallback(() => listTrades(query), [query]);
+  const { data, error, retry } = useReplayQuery(load);
+  useEffect(() => setSelected([]), [query, data]);
 
   const sort = get("sort") || "taken";
   const dir = get("dir") || "desc";
@@ -73,7 +63,8 @@ export default function TradesPage() {
     try {
       const { updated } = await tagTrades(selected, add, remove);
       toast({ tone: "success", title: `Updated ${updated} trade${updated === 1 ? "" : "s"}` });
-      setRound((n) => n + 1);
+      setSelected([]);
+      retry();
     } catch (e) {
       toast({ tone: "error", title: "Couldn't update tags", description: humanizeApiError(e) });
     }
@@ -97,7 +88,7 @@ export default function TradesPage() {
         <a href={tradesCsvUrl(exportQuery)} download className={glassButton}>
           <Glyph name="download" /> Export
         </a>
-        <button type="button" aria-label="Refresh" title="Refresh" onClick={() => setRound((n) => n + 1)} className={roundButton}>
+        <button type="button" aria-label="Refresh" title="Refresh" onClick={retry} className={roundButton}>
           <Glyph name="refresh" />
         </button>
         <FilterPill label={<><Glyph name="edit" /> Tag selected</>} count={selected.length} align="right" width="w-64">
@@ -137,7 +128,7 @@ export default function TradesPage() {
       </div>
 
       <div className="mt-4">
-        {error && <ErrorNote message={error} onRetry={() => setRound((n) => n + 1)} />}
+        {error && <ErrorNote message={error} onRetry={retry} />}
         {!error && !data && <p className="text-body text-ex-muted">Loading…</p>}
         {data && !data.total && (
           <Empty title={filtered ? "No trade matches" : "No trades yet"}>
@@ -147,7 +138,7 @@ export default function TradesPage() {
         {data && data.total > 0 && (
           <div className={`${card} overflow-hidden`}>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1080px] text-body tabular-nums">
+              <table className="replay-trades w-full min-w-[1080px] text-body tabular-nums">
                 <thead>
                   <tr className="border-b border-ex-border text-ex-muted">
                     <th className="w-10 px-3 py-3">

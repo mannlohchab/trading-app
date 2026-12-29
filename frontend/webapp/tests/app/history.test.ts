@@ -1,12 +1,23 @@
 // Pure helpers of the replay history pages.
 import { describe, expect, test } from "bun:test";
 import { ticks } from "../../app/components/backtests/BarChart";
-import { durationParts, fillMonths, periodAverages, progressOf, queryString } from "../../app/lib/backtests/history";
+import { durationParts, fillMonths, overviewFrom, periodAverages, progressOf, queryString } from "../../app/lib/backtests/history";
 
 const DAY = 86_400_000;
 
 describe("history helpers", () => {
+  test("dashboard windows include today and start at midnight UTC across year boundaries", () => {
+    const now = Date.UTC(2026, 0, 2, 19, 30);
+    expect(overviewFrom(0, now)).toBeUndefined();
+    expect(overviewFrom(7, now)).toBe(Date.UTC(2025, 11, 27));
+    for (const days of [7, 30, 90, 365]) {
+      expect(overviewFrom(days, now)).toBe(Date.UTC(2026, 0, 3) - days * DAY);
+    }
+  });
+
   test("durations show the largest three units", () => {
+    expect(durationParts(50_000)).toEqual([[50, "sec"]]);
+    expect(durationParts(60_000)).toEqual([[1, "min"]]);
     expect(durationParts(0)).toEqual([[0, "min"]]);
     expect(durationParts(90 * 60_000)).toEqual([[1, "hr"], [30, "min"]]);
     expect(durationParts(56 * DAY + 4 * 3_600_000 + 60_000)).toEqual([[1, "mo"], [26, "d"], [4, "hr"]]);

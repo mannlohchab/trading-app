@@ -1,15 +1,15 @@
 // Backtest → Replay → Analytics: the figures across sessions. Filters are chosen, then applied; the
 // applied ones live in the URL, so a view can be bookmarked and reloaded.
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Route } from "./+types/backtests-analytics";
 import { AnalyticsView } from "../components/backtests/AnalyticsView";
 import { ShareButton } from "../components/backtests/ShareButton";
 import { Checks, Empty, ErrorNote, field, FilterPill, glassButton, Glyph, primary } from "../components/backtests/ui";
 import { Segmented } from "../components/shell/Page";
-import { humanizeApiError } from "../lib/auth";
+import { useReplayQuery } from "../lib/backtests/useReplayQuery";
 import { listSessions } from "../lib/backtests/api";
-import { analyticsCsvUrl, getCrossAnalytics, queryString, type CrossAnalytics } from "../lib/backtests/history";
+import { analyticsCsvUrl, getCrossAnalytics, queryString } from "../lib/backtests/history";
 import { listPlaybooks, type Playbook } from "../lib/backtests/insights";
 import { money, symbolName, type ReplaySession } from "../lib/backtests/stats";
 
@@ -31,8 +31,6 @@ export default function AnalyticsPage() {
   const [draft, setDraft] = useState<Filters>(applied);
   useEffect(() => setDraft(applied), [applied]);
 
-  const [data, setData] = useState<CrossAnalytics | null>(null);
-  const [error, setError] = useState("");
   const [sessions, setSessions] = useState<ReplaySession[]>([]);
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   useEffect(() => {
@@ -41,16 +39,8 @@ export default function AnalyticsPage() {
   }, []);
 
   const query = queryString({ mode, currency, ...applied });
-  useEffect(() => {
-    let alive = true;
-    setError("");
-    getCrossAnalytics(query)
-      .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(humanizeApiError(e)));
-    return () => {
-      alive = false;
-    };
-  }, [query]);
+  const load = useCallback(() => getCrossAnalytics(query), [query]);
+  const { data, error, retry } = useReplayQuery(load);
 
   const many = (k: string) => (draft[k] ?? "").split(",").filter(Boolean);
   const set = (patch: Filters) => setDraft((d) => ({ ...d, ...patch }));
@@ -174,7 +164,7 @@ export default function AnalyticsPage() {
         </div>
       )}
 
-      {error && <div className="mt-4"><ErrorNote message={error} /></div>}
+      {error && <div className="mt-4"><ErrorNote message={error} onRetry={retry} /></div>}
       {!error && !data && <p className="mt-4 text-body text-ex-muted">Loading…</p>}
       {data && !data.currencies.length ? (
         <div className="mt-4">

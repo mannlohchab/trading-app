@@ -81,10 +81,8 @@ export function computeStats(all: ReplayTrade[], startingBalance: number): Sessi
     equity += t.net;
     peak = Math.max(peak, equity);
     const dd = peak - equity;
-    if (dd > maxDrawdown) {
-      maxDrawdown = dd;
-      maxDrawdownPct = peak > 0 ? (dd / peak) * 100 : 0;
-    }
+    maxDrawdown = Math.max(maxDrawdown, dd);
+    if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, (dd / peak) * 100);
   }
 
   const byNet = [...trades].sort((a, b) => a.net - b.net);

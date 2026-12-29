@@ -64,6 +64,12 @@ export function queryString(params: Record<string, string | number | null | unde
   return s ? `?${s}` : "";
 }
 
+// Activity is stored by UTC calendar day. Include today and the preceding days.
+export function overviewFrom(days: number, now = Date.now()) {
+  const day = 86_400_000;
+  return days ? (Math.floor(now / day) - days + 1) * day : undefined;
+}
+
 export const getOverview = (p: { mode?: string; from?: number }) => apiFetch<Overview>(`${BASE}/overview${queryString(p)}`);
 export const listTrades = (query: string) => apiFetch<TradePage>(`${BASE}/trades${query}`);
 export const tradesCsvUrl = (query: string) => `${BASE}/trades/export.csv${query}`;
@@ -81,6 +87,7 @@ const DAY = 24 * HOUR;
 
 /** The largest three units of a duration, e.g. [[1,"mo"],[26,"d"],[4,"hr"]]; months are 30 days, years 365. */
 export function durationParts(ms: number): [number, string][] {
+  if (ms > 0 && ms < MINUTE) return [[Math.max(1, Math.floor(ms / 1000)), "sec"]];
   const units: [number, string][] = [[365 * DAY, "yr"], [30 * DAY, "mo"], [DAY, "d"], [HOUR, "hr"], [MINUTE, "min"]];
   let rest = Math.max(0, ms);
   const all = units.map(([size, name]) => {

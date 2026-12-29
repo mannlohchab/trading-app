@@ -1,16 +1,16 @@
 // Backtest → Replay → Dashboard: start something new, how you have been doing across sessions, and
 // the sessions themselves.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/backtests";
 import { BarChart } from "../components/backtests/BarChart";
 import { SessionList } from "../components/backtests/SessionList";
 import { card, ErrorNote, Glyph, Heading } from "../components/backtests/ui";
 import { Skeleton } from "../components/ui/Skeleton";
-import { humanizeApiError } from "../lib/auth";
+import { useReplayQuery } from "../lib/backtests/useReplayQuery";
 import { listSessions } from "../lib/backtests/api";
-import { durationParts, fillMonths, getOverview, monthLabel, type Overview } from "../lib/backtests/history";
-import { pct, symbolName, type ReplaySession } from "../lib/backtests/stats";
+import { durationParts, fillMonths, getOverview, overviewFrom, monthLabel, type Overview } from "../lib/backtests/history";
+import { pct, symbolName } from "../lib/backtests/stats";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Backtest dashboard — TradingGurukul" }];
@@ -21,34 +21,20 @@ const PERIODS = [
   { id: "7", label: "Last 7 days", days: 7 },
   { id: "30", label: "Last 30 days", days: 30 },
   { id: "90", label: "Last 90 days", days: 90 },
-  { id: "365", label: "Last 12 months", days: 365 },
+  { id: "365", label: "Last 365 days", days: 365 },
 ];
 const select = "h-9 rounded-full border border-ex-border bg-ex-panel px-3 text-body text-ex-text";
 
 export default function DashboardPage() {
-  const [sessions, setSessions] = useState<ReplaySession[] | null>(null);
-  const [overview, setOverview] = useState<Overview | null>(null);
-  const [error, setError] = useState("");
+  const { data: sessions, error, retry: reloadSessions } = useReplayQuery(listSessions);
   const [mode, setMode] = useState("");
   const [period, setPeriod] = useState("all");
 
-  const load = useCallback(() => {
-    setError("");
-    listSessions().then(setSessions).catch((e) => setError(humanizeApiError(e)));
-  }, []);
-  useEffect(load, [load]);
-
-  // Reloaded when sessions change (a delete takes its trades with it).
-  useEffect(() => {
-    let alive = true;
+  const loadOverview = useCallback(() => {
     const days = PERIODS.find((p) => p.id === period)!.days;
-    getOverview({ mode, from: days ? Date.now() - days * 86_400_000 : undefined })
-      .then((o) => alive && setOverview(o))
-      .catch((e) => alive && setError(humanizeApiError(e)));
-    return () => {
-      alive = false;
-    };
-  }, [mode, period, sessions]);
+    return getOverview({ mode, from: overviewFrom(days) });
+  }, [mode, period]);
+  const { data: overview, error: overviewError, retry } = useReplayQuery(loadOverview);
 
   return (
     <>
@@ -65,16 +51,17 @@ export default function DashboardPage() {
           <option value="practice">Backtesting</option>
           <option value="prop">Prop firm</option>
         </select>
-        <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value)} className={select}>
+        <select aria-label="Period (UTC)" title="Calendar days in UTC, including today" value={period} onChange={(e) => setPeriod(e.target.value)} className={select}>
           {PERIODS.map((p) => (
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>
       </div>
-      {error && <div className="mt-3"><ErrorNote message={error} onRetry={load} /></div>}
-      {overview ? <Performance o={overview} /> : !error && <Skeleton className="mt-3 h-[360px] w-full rounded-2xl" />}
+      {error && <div className="mt-3"><ErrorNote message={error} onRetry={reloadSessions} /></div>}
+      {overviewError && <div className="mt-3"><ErrorNote message={overviewError} onRetry={retry} /></div>}
+      {overview ? <Performance o={overview} /> : !overviewError && <Skeleton className="mt-3 h-[360px] w-full rounded-2xl" />}
 
-      {sessions ? <SessionList sessions={sessions} onChanged={load} /> : !error && <Skeleton className="mt-8 h-40 w-full rounded-2xl" />}
+      {sessions ? <SessionList sessions={sessions} onChanged={() => { reloadSessions(); retry(); }} /> : !error && <Skeleton className="mt-8 h-40 w-full rounded-2xl" />}
     </>
   );
 }
@@ -120,10 +107,10 @@ function Performance({ o }: { o: Overview }) {
   return (
     <div className="mt-3 grid gap-4 lg:grid-cols-4">
       <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
-        <Figure title="Time invested" note={o.tracked_since ? `Recorded since ${new Date(`${o.tracked_since}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Recorded from your next replay"}>
+        <Figure title="Time invested" note={o.tracked_since ? `Recorded since ${new Date(`${o.tracked_since}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : "Recorded from your next replay"}>
           <Duration ms={o.time_invested_ms} />
         </Figure>
-        <Figure title="Historical time replayed">
+        <Figure title="Historical time replayed" note="For sessions started in this period">
           <Duration ms={o.historical_ms} />
         </Figure>
         <Figure

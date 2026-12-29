@@ -83,6 +83,23 @@ export default function SessionPage() {
   };
   const c = session.currency;
   const { daysLeft } = progressOf(session);
+  const removeSession = () => run(async () => (await confirmDelete(session)) && navigate("/backtests"));
+  const sessionActions = (
+    <>
+        <Link to="/backtests/new" className={primary}>
+          <Glyph name="plus" /> New session
+        </Link>
+        <Link to={`/backtests/analytics?sessions=${id}${session.mode === "prop" ? "&mode=prop" : ""}`} className={glassButton}>
+          Analytics
+        </Link>
+        <button type="button" onClick={() => setEditing(true)} className={glassButton}>
+          Session settings
+        </button>
+        <button type="button" disabled={busy} onClick={removeSession} className={`${glassButton} !text-ex-down`}>
+          Delete session
+        </button>
+    </>
+  );
   const balance = session.starting_balance + analytics.summary.net;
 
   return (
@@ -90,7 +107,7 @@ export default function SessionPage() {
       <div className="relative z-20 flex flex-wrap items-end gap-2">
         <div className="mr-auto">
           <p className="mb-1 text-label text-ex-muted">Select session</p>
-          <FilterPill label={<span className="max-w-64 truncate font-medium">{session.name}</span>} width="w-80">
+          <FilterPill label={<span className="max-w-[32vw] sm:max-w-64 truncate font-medium">{session.name}</span>} width="w-80">
             {(close) =>
               all.map((s) => (
                 <Link key={s.id} to={`/backtests/${s.id}`} onClick={close} aria-current={s.id === id ? "page" : undefined} className={`block rounded-lg px-2.5 py-2 hover:bg-ex-hover ${s.id === id ? "bg-ex-hover" : ""}`}>
@@ -103,23 +120,23 @@ export default function SessionPage() {
             }
           </FilterPill>
         </div>
-        <Link to="/backtests/new" className={primary}>
-          <Glyph name="plus" /> New session
-        </Link>
-        <Link to={`/backtests/analytics?sessions=${id}${session.mode === "prop" ? "&mode=prop" : ""}`} className={glassButton}>
-          Analytics
-        </Link>
-        <button type="button" onClick={() => setEditing(true)} className={glassButton}>
-          Session settings
-        </button>
-        <button type="button" disabled={busy} onClick={() => run(async () => (await confirmDelete(session)) && navigate("/backtests"))} className={`${glassButton} !text-ex-down`}>
-          Delete session
-        </button>
+        <div className="sm:hidden">
+          <FilterPill label="Actions" align="right">
+            {(close) => (
+              <div className="grid gap-2" onClick={close}>
+                {sessionActions}
+              </div>
+            )}
+          </FilterPill>
+        </div>
+        <div className="hidden flex-wrap gap-2 sm:flex">
+          {sessionActions}
+        </div>
       </div>
       {actionError && <p role="alert" className="mt-2 text-label text-ex-down">{actionError}</p>}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <section className={`${card} z-10 p-5`}>
+        <section className={`${card} z-10 p-5 max-sm:p-3`}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <h2 className="truncate text-title font-semibold text-ex-text">{session.name}</h2>
@@ -131,7 +148,7 @@ export default function SessionPage() {
             </div>
             <div className="sm:text-right">
               <p className="text-label text-ex-muted">Account balance</p>
-              <p className="mt-1 text-[30px] font-semibold leading-tight tabular-nums text-ex-text">{money(balance, c)}</p>
+              <p className="mt-1 text-[30px] max-sm:text-xl font-semibold leading-tight tabular-nums text-ex-text">{money(balance, c)}</p>
             </div>
           </div>
           <p className="mt-3 flex flex-wrap items-center gap-2 text-body font-medium text-ex-text">
@@ -160,7 +177,7 @@ export default function SessionPage() {
             )}
           </div>
         </section>
-        <section className={`${card} p-5`}>
+        <section className={`${card} p-5 max-sm:p-3 ${session.description ? "" : "max-sm:hidden"}`}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-[20px] font-semibold text-ex-text">Description</h2>
             <button type="button" aria-label="Edit description" onClick={() => setEditing(true)} className={roundButton}>

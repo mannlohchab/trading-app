@@ -110,7 +110,16 @@
  * or "dark" (from the user's Light / Dark / System choice); light swaps the palette below. Use the
  * `light:` and `dark:` variants for the rare class that needs a per-theme value.
  * ---------------------------------------------------------------------------------------------- */
+[data-theme="light"] .backtests {
+  --color-ex-muted: #52525b;
+}
+
 .backtests {
+  --color-ex-muted: #bcbcc5;
+  --text-micro: 12px;
+  --text-micro--line-height: 16px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
   --color-ex-accent-soft: var(--color-ex-glow);
   --color-ex-accent: #c2410c;
   --color-ex-accent-hover: #9a3412;
@@ -1540,4 +1549,47 @@ html[data-nav="ai"]::view-transition-new(root) {
 /* Cards sit on the canvas with a faint lift. */
 @utility shadow-card {
   box-shadow: 0 1px 2px rgb(20 30 25 / 0.05), 0 8px 24px -16px rgb(20 30 25 / 0.14);
+}
+
+/* Keep trade selection, sorting and journal links available on narrow screens. */
+@media (max-width: 1023px) {
+  .replay-trades {
+    display: block;
+    min-width: 0;
+  }
+  .replay-trades :is(thead, tbody) { display: block; }
+  .replay-trades tr {
+    display: grid;
+    padding: 12px;
+    align-items: center;
+    gap: 8px;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+  .replay-trades :is(th, td) { padding: 0; width: auto; overflow-wrap: anywhere; }
+  .replay-trades th:not(:first-child, [aria-sort], :has(button)) { display: none; }
+  .replay-trades thead tr { display: flex; flex-wrap: wrap; gap: 12px; }
+  .replay-trades tbody tr {
+    grid-template-areas:
+      "check asset amount"
+      "journal side percent"
+      "session session status"
+      "entry entry entry"
+      "taken taken taken"
+      "chart chart chart";
+  }
+  .replay-trades td:nth-child(1) { grid-area: check; }
+  .replay-trades td:nth-child(2) { grid-area: journal; }
+  .replay-trades td:nth-child(3) { grid-area: session; }
+  .replay-trades td:nth-child(4) { grid-area: status; justify-self: end; }
+  .replay-trades td:nth-child(5) { grid-area: taken; }
+  .replay-trades td:nth-child(6) { grid-area: chart; }
+  .replay-trades td:nth-child(7) { grid-area: asset; font-weight: 600; }
+  .replay-trades td:nth-child(8) { grid-area: side; }
+  .replay-trades td:nth-child(9) { grid-area: entry; }
+  .replay-trades td:nth-child(10) { grid-area: amount; justify-self: end; }
+  .replay-trades td:nth-child(11) { grid-area: percent; justify-self: end; }
+  .replay-trades td:nth-child(5)::before { content: "Taken  "; }
+  .replay-trades td:nth-child(6)::before { content: "Chart  "; }
+  .replay-trades td:nth-child(9)::before { content: "Entry  "; }
+  .replay-trades td::before { color: var(--color-ex-muted); }
 }

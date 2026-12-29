@@ -180,6 +180,37 @@ describe('REST provider', () => {
     expect(candles.map(c => c.openTime)).toEqual([start + 5 * MIN]);
   });
 
+  test('replays recorded EURUSD minutes and hours when REST ends eleven hours early', async () => {
+    const { http } = fakeHttp({ lagMs: 11 * HOUR });
+    const provider = new EodhdRestProvider({ http, now: () => NOW + 28 * DAY });
+    const start = utc(9, 0);
+    const recorded = Array.from({ length: 61 }, (_, i) => ({
+      time: start + i * MIN, open: 1.06, high: 1.065, low: 1.059, close: 1.061, volume: 4,
+    }));
+    provider.minuteHistory = async (_symbol, from, to) => recorded.filter(b => b.time >= from && b.time <= to);
+    const endTime = start + HOUR - 1;
+    const minutes = await provider.fetchCandles('EURUSD', '1m', { limit: 60, endTime });
+    expect(minutes.map(c => c.openTime)).toEqual(recorded.slice(0, 60).map(b => b.time));
+    const hours = await provider.fetchCandles('EURUSD', '1h', { limit: 1, endTime });
+    expect(hours[0]).toMatchObject({ openTime: start, open: '1.06', close: '1.061', volume: '240' });
+  });
+
+  test('an empty REST page still uses stored minutes before the live tail on an older replay', async () => {
+    const { http } = fakeHttp();
+    http.intraday = async () => [];
+    const provider = new EodhdRestProvider({ http, now: () => NOW + 28 * DAY });
+    const start = utc(10, 0);
+    const recorded = Array.from({ length: 6 }, (_, i) => ({
+      time: start + i * MIN, open: 1.07, high: 1.08, low: 1.06, close: 1.075,
+    }));
+    provider.minuteHistory = async (_symbol, from, to) => recorded.filter(b => b.time >= from && b.time <= to);
+    const endTime = start + 5 * MIN - 1;
+    expect((await provider.fetchCandles('EURUSD', '5m', { limit: 1, endTime })).map(c => c.openTime)).toEqual([start]);
+    provider.live = { prices: () => new Map(), minuteBars: () => [recorded[4]!] };
+    expect((await provider.fetchCandles('EURUSD', '1m', { limit: 5, endTime })).map(c => c.openTime))
+      .toEqual(recorded.slice(0, 5).map(b => b.time));
+  });
+
   test('fills only missing REST minutes from the recorded EODHD minute store', async () => {
     const start = NOW - 10 * MIN;
     const http = {

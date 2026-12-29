@@ -38,6 +38,11 @@ describe('computeAnalytics', () => {
     expect(a.equity.map(p => p.balance)).toEqual([1000, 1100, 1050, 1000, 1200]);
   });
 
+  test('the largest cash loss and percentage loss can occur at different peaks', () => {
+    const result = computeAnalytics([trade(-50, 1), trade(950, 2), trade(-100, 3)], 100);
+    expect(result.summary).toMatchObject({ max_drawdown: 100, max_drawdown_pct: 0.5 });
+  });
+
   test('daily P&L and breakdowns', () => {
     expect(a.daily).toEqual([
       { date: '2024-01-01', net: 0, trades: 3 },
@@ -148,7 +153,15 @@ describe('journal, analytics, export and share routes', () => {
 
   test('share link: public read shows analytics only, and revoking closes it', async () => {
     const { c, sid, trades } = await setup();
-    await c.patch(`${M}/sessions/${sid}/trades/${trades[0]!.id}`, { notes: 'private note' });
+    const pb = await c.post(`${M}/playbooks`, { name: 'Private strategy', checklist: [] });
+    expect(pb.status).toBe(201);
+    const patch = await c.patch(`${M}/sessions/${sid}/trades/${trades[0]!.id}`, {
+      notes: 'private note', tags: ['private-tag'], playbook_id: pb.body.id,
+    });
+    expect(patch.status).toBe(200);
+    const owner = await c.get(`${M}/sessions/${sid}/analytics`);
+    expect(owner.body.breakdowns.tag[0].key).toBe('private-tag');
+    expect(owner.body.breakdowns.playbook[0].key).toBe(pb.body.id);
     const shared = await c.post(`${M}/sessions/${sid}/share`);
     const token = shared.body.share_token as string;
     expect(token.length).toBeGreaterThanOrEqual(16);
@@ -159,6 +172,9 @@ describe('journal, analytics, export and share routes', () => {
     expect(pub.status).toBe(200);
     expect(pub.body).toMatchObject({ name: 'S', starting_balance: 1000, analytics: { summary: { trades: 2, net: 50 } } });
     expect(JSON.stringify(pub.body)).not.toContain('private note');
+    expect(pub.body.analytics.breakdowns).toMatchObject({ tag: [], playbook: [] });
+    expect(JSON.stringify(pub.body)).not.toContain('private-tag');
+    expect(JSON.stringify(pub.body)).not.toContain(pb.body.id);
     expect(Object.keys(pub.body)).not.toContain('user_id');
 
     expect((await anon.get(`${M}/shared/not-a-real-token-123456`)).status).toBe(404);

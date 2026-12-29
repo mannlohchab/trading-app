@@ -95,7 +95,7 @@ export default function NewBacktestPage() {
   const err = (k: string) => errors[k] && <p className="mt-1 text-label text-ex-down">{errors[k]}</p>;
 
   return (
-    <Frame width="max-w-3xl">
+    <Frame width="max-w-3xl backtests">
       <div className="text-label text-ex-muted">
         <Link to="/backtests" className="hover:text-ex-text">
           Backtest
