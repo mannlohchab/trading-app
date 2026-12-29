@@ -7,6 +7,7 @@ import { PortfolioWaves } from "../components/bg/PortfolioWaves";
 import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
 import { PaperAccountSettings } from "../components/portfolio/PaperAccountSettings";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
+import { TradeNotes } from "../components/portfolio/TradeNotes";
 import { EmptyNote, Page, Panel, Segmented, Stat } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
@@ -14,9 +15,8 @@ import { useAiActions } from "../lib/ai-chat";
 import { formatDateTime, formatUsd } from "../lib/format";
 import { registerExchange } from "../lib/api/market";
 import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
-import { setJournalNote, useJournalNotes } from "../lib/journal";
 import { useTradingStore } from "../lib/trading-store";
-import type { Fill, Order } from "../lib/types";
+import type { Order } from "../lib/types";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Portfolio — TradingGurukul" }, { name: "description", content: "Paper positions, orders and trade journal" }];
@@ -101,7 +101,7 @@ export default function PortfolioPage() {
       >
         {tab === "open" && <OrdersTable orders={[...openOrders, ...stopOrders]} cancellable empty="No open orders." />}
         {tab === "history" && <OrdersTable orders={orderHistory} empty="No past orders yet." />}
-        {tab === "journal" && <Journal fills={fills} />}
+        {tab === "journal" && <TradeNotes fills={fills} />}
       </Panel>
       {account && <div className="mt-6"><PaperAccountSettings account={account} /></div>}
     </Page>
@@ -241,35 +241,5 @@ function OrdersTable({ orders, cancellable, empty }: { orders: Order[]; cancella
         </tbody>
       </table>
     </div>
-  );
-}
-
-function Journal({ fills }: { fills: Fill[] }) {
-  const notes = useJournalNotes();
-  if (!fills.length) return <EmptyNote>Every fill appears here, so you can note why you took the trade and what you learned.</EmptyNote>;
-  return (
-    <ul className="divide-y divide-fg/[0.05]">
-      {fills.slice(0, 100).map((f) => (
-        <li key={f.id} className="grid grid-cols-[220px_minmax(0,1fr)] gap-4 px-5 py-3.5 max-md:grid-cols-1">
-          <div>
-            <div className="text-body font-semibold text-ex-text">
-              <span className={f.side === "buy" ? "text-ex-up" : "text-ex-down"}>{f.side === "buy" ? "Bought" : "Sold"}</span> {formatPaperSize(f.size, f.symbol, f.exchange)} {f.symbol}
-            </div>
-            <div className="font-mono text-label text-ex-muted">
-              at {formatPaperPrice(f.price, f.symbol, f.exchange)} · {formatDateTime(f.time)}
-            </div>
-          </div>
-          <textarea
-            defaultValue={notes[f.id] ?? ""}
-            onBlur={(e) => setJournalNote(f.id, e.target.value)}
-            rows={2}
-            maxLength={1000}
-            placeholder="Why did you take this trade? What did you learn?"
-            aria-label={`Journal note for ${f.symbol} fill`}
-            className="w-full resize-y rounded-xl border border-fg/[0.07] bg-ex-well px-3 py-2 text-body text-ex-text outline-none transition-colors placeholder:text-ex-faint focus:border-ex-accent-soft"
-          />
-        </li>
-      ))}
-    </ul>
   );
 }
