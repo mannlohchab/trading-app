@@ -230,6 +230,7 @@ export class PaperExecutionEngine {
       : meta.closePositionId && meta.closePositionId !== positionRow?.id ? '0' : reducibleQuantity(position, side, remaining);
     if (dec.isZero(eligible)) return finish('CANCELLED', 'No position left to reduce');
     if (account.status === 'CLOSED') return finish('REJECTED', 'Account is closed');
+    if (account.challenge && account.challenge.status !== 'ACTIVE' && !order.reduceOnly) return finish('CANCELLED', 'The challenge has ended');
 
     const { quantity, price, usesTouchDepth } = await allocateFill(tx, order, rules, quote, news, settings, eligible, decision);
     const complete = dec.cmp(quantity, eligible) === 0;

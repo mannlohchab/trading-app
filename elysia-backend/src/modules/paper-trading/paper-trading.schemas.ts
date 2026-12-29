@@ -26,9 +26,15 @@ const page = { limit: z.coerce.number().int().min(1).max(200).default(50), offse
 const leverage = (max: number) => z.number().int().min(1).max(max).optional();
 const accountSettings = { accountType: z.enum(['STANDARD', 'RAW']).optional(), forexLeverage: leverage(MARGIN.maxForexLeverage), cryptoLeverage: leverage(MARGIN.maxCryptoLeverage) };
 
+const percent = (min: number, max: number) => z.number().min(min).max(max);
+const challengeRules = z.strictObject({ profitTargetPct: percent(1, 100), maxDailyLossPct: percent(0.5, 50), maxTotalLossPct: percent(1, 50) })
+  .refine(c => c.maxDailyLossPct <= c.maxTotalLossPct, { message: 'The daily loss limit cannot exceed the maximum loss.', path: ['maxDailyLossPct'] });
+
 export const createAccountSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
   initialBalance: decimal('initialBalance').optional(),
+  /** Makes it a prop firm challenge; a demo account without. Fixed once created. */
+  challenge: challengeRules.optional(),
   ...accountSettings,
 });
 

@@ -5,6 +5,7 @@ import type { Logger } from '../../../logger';
 import { dec } from '../../backtesting';
 import { ACCOUNT_LIMITS } from '../paper-trading.constants';
 import { PaperError } from '../paper-trading.errors';
+import { challengeLevels, startChallenge, type ChallengeRules } from './challenge';
 import { LedgerWriter, ledgerPage, lockAccount, reconcileAccount, type AccountRow } from './ledger';
 import type { AccountRepository } from './account.repository';
 
@@ -24,6 +25,7 @@ export const accountView = (a: AccountRow) => ({
   forexLeverage: a.forexLeverage,
   cryptoLeverage: a.cryptoLeverage,
   marginCallAt: a.marginCallAt,
+  challenge: a.challenge && { ...a.challenge, ...challengeLevels(a.challenge, dec.from(a.initialBalance)) },
   createdAt: a.createdAt,
   updatedAt: a.updatedAt,
   closedAt: a.closedAt,
@@ -35,8 +37,8 @@ export class AccountService {
   constructor(private readonly deps: { db: AppDatabase; accounts: AccountRepository; clock: { now(): Date }; log: Logger }) {}
 
   /** Creates an account and funds it through the ledger (the only way virtual money enters). */
-  async create(userId: string, input: { name: string; initialBalance?: string } & AccountSettings) {
-    const { name, initialBalance, ...settings } = input;
+  async create(userId: string, input: { name: string; initialBalance?: string; challenge?: ChallengeRules } & AccountSettings) {
+    const { name, initialBalance, challenge, ...settings } = input;
     const amount = dec.from(initialBalance ?? ACCOUNT_LIMITS.defaultInitialBalance);
     if (dec.cmp(amount, ACCOUNT_LIMITS.minInitialBalance) < 0 || dec.cmp(amount, ACCOUNT_LIMITS.maxInitialBalance) > 0) {
       throw new PaperError('VALIDATION_ERROR', `Initial balance must be between ${ACCOUNT_LIMITS.minInitialBalance} and ${ACCOUNT_LIMITS.maxInitialBalance} USD.`, { fields: { initialBalance: 'Out of range.' } });
@@ -45,7 +47,9 @@ export class AccountService {
       throw new PaperError('TOO_MANY_ACCOUNTS', `At most ${ACCOUNT_LIMITS.maxAccountsPerUser} open paper accounts.`);
     }
     const account = await this.deps.db.transaction(async tx => {
-      const row = await this.deps.accounts.insert(tx, { userId, name, initialBalance: amount, ...settings });
+      const row = await this.deps.accounts.insert(tx, { userId, name, initialBalance: amount, ...settings,
+        ...(challenge && { challenge: startChallenge(challenge, amount, this.deps.clock.now().getTime()) }),
+      });
       const locked = (await lockAccount(tx, row.id))!;
       const ledger = new LedgerWriter(tx, locked, this.deps.clock.now());
       ledger.deposit('deposit:initial', amount, 'Initial virtual funding');

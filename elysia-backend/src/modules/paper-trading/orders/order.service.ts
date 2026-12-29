@@ -112,6 +112,9 @@ export class OrderService {
       if (account.status !== 'ACTIVE' && opts.source !== 'CLOSE' && opts.source !== 'LIQUIDATION') {
         throw new PaperError('ACCOUNT_NOT_ACTIVE', `The account is ${account.status.toLowerCase()}; it cannot take new orders.`);
       }
+      if (account.challenge && account.challenge.status !== 'ACTIVE' && opts.source !== 'CLOSE' && opts.source !== 'LIQUIDATION' && !input.reduceOnly) {
+        throw new PaperError('CHALLENGE_ENDED', `This challenge was ${account.challenge.status.toLowerCase()}; start a new account to keep trading.`);
+      }
       if (input.idempotencyKey) {
         const existing = await this.deps.orders.byIdempotencyKey(tx, account.id, input.idempotencyKey);
         if (existing) {

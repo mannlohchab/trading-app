@@ -6,7 +6,7 @@ import type { Db, Tx } from '../paper-trading.repository';
 export class AccountRepository {
   constructor(private readonly db: AppDatabase) {}
 
-  insert(tx: Tx, values: { userId: string; name: string; initialBalance: string } & Partial<Pick<typeof paperAccounts.$inferInsert, 'accountType' | 'forexLeverage' | 'cryptoLeverage'>>) {
+  insert(tx: Tx, values: { userId: string; name: string; initialBalance: string } & Partial<Pick<typeof paperAccounts.$inferInsert, 'accountType' | 'forexLeverage' | 'cryptoLeverage' | 'challenge'>>) {
     return tx.insert(paperAccounts).values({ ...values, currentBalance: '0', currency: 'USDT' }).returning().then(r => r[0]!);
   }
   async countForUser(userId: string, db: Db = this.db) {

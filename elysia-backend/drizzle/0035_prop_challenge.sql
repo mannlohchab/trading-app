@@ -1,0 +1,1 @@
+ALTER TABLE "paper_accounts" ADD COLUMN "challenge" jsonb;

@@ -1,7 +1,20 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, uuid, varchar } from 'drizzle-orm/pg-core';
+import { check, index, integer, jsonb, pgTable, uuid, varchar } from 'drizzle-orm/pg-core';
 import { amount, createdAt, id, timestamptz, updatedAt } from '../columns';
 import { users } from '../identity/users';
+
+/** A prop firm challenge: the rules the account must keep, and where it stands. */
+export type PaperChallenge = {
+  profitTargetPct: number;
+  maxDailyLossPct: number;
+  maxTotalLossPct: number;
+  status: 'ACTIVE' | 'PASSED' | 'FAILED';
+  /** The trading day (its 17:00 New York close, unix ms) and the equity it started with. */
+  dayEnd: number;
+  dayStartEquity: string;
+  endedAt?: string;
+  reason?: 'PROFIT_TARGET' | 'DAILY_LOSS' | 'MAX_LOSS';
+};
 
 export const paperAccounts = pgTable(
   'paper_accounts',
@@ -25,6 +38,8 @@ export const paperAccounts = pgTable(
     cryptoLeverage: integer().notNull().default(1),
     /** Forex pricing: STANDARD pays in the spread, RAW gets a tighter spread and pays a commission per lot. */
     accountType: varchar({ length: 10, enum: ['STANDARD', 'RAW'] }).notNull().default('STANDARD'),
+    /** Null for a demo account. */
+    challenge: jsonb().$type<PaperChallenge>(),
     /** When the margin level last fell to the margin-call level; cleared once it recovers. */
     marginCallAt: timestamptz(),
     /** Sequence number of the latest ledger entry (entries are numbered 1, 2, 3, … per account). */

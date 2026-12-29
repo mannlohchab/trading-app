@@ -59,6 +59,7 @@ export class PortfolioService {
         maxOrdersPerMinute: ORDER_LIMITS.maxOrdersPerMinute,
       },
       openPositions: positions,
+      challenge: a.challenge,
       unpricedSymbols: unpriced,
       valuedAt: new Date().toISOString(),
     };

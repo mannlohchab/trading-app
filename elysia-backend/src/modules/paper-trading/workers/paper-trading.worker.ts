@@ -31,6 +31,7 @@ import { dueOrders } from '../orders/order-expiry';
 import { OPEN_STATUSES, type OrderRepository } from '../orders/order.repository';
 import type { OrderService } from '../orders/order.service';
 import { CONVERSION_PAIRS, type CurrencyConverter } from '../accounts/currency';
+import type { ChallengeService } from '../accounts/challenge.service';
 import { accountPnl, marginState, markPrice, usableMark, type MarginPosition, type MarginService } from '../accounts/margin';
 import { ENGINE, EXECUTION, MARGIN } from '../paper-trading.constants';
 import type { PaperTradingRepository } from '../paper-trading.repository';
@@ -57,6 +58,7 @@ export class PaperTradingEngine {
   /** Accounts holding leveraged positions, with their cash (as of the last refresh) and every open position. */
   private marginAccounts = new Map<string, { userId: string; cash: string; called: boolean; positions: EnginePosition[] }>();
   private marginChecks = new Map<string, Promise<void>>();
+  private challengeSweep: Promise<void> | null = null;
   private instancesByCandleTopic = new Map<string, string[]>();
   private symbolWork = new Map<string, { running: boolean; dirty: boolean; done: Promise<void> }>();
   private feedStatus = new Map<string, string>();
@@ -66,7 +68,7 @@ export class PaperTradingEngine {
   constructor(private readonly deps: {
     db: AppDatabase; hub: LiveMarketHub; quotes: QuoteBook; execution: PaperExecutionEngine; orders: OrderRepository; orderService: OrderService;
     positions: PositionRepository; positionService: PositionService; strategies: StrategyRunnerService; evaluator: StrategyEvaluator; signals: SignalProcessor;
-    repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; news: MarketNews; overnight: OvernightService; clock: { now(): Date }; log: Logger;
+    repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; news: MarketNews; overnight: OvernightService; challenges: ChallengeService; clock: { now(): Date }; log: Logger;
   }) {}
 
   async start() {
@@ -76,6 +78,7 @@ export class PaperTradingEngine {
     await this.sweep();
     this.timers.push(
       setInterval(() => void this.refresh().catch(e => this.error('refresh', e)), ENGINE.refreshIntervalMs),
+      setInterval(() => void this.checkChallenges(), ENGINE.refreshIntervalMs),
       setInterval(() => void this.sweep().catch(e => this.error('sweep', e)), ENGINE.sweepIntervalMs),
       setInterval(() => void this.metrics().then(m => this.deps.log('info', 'Paper engine metrics', m)).catch(e => this.error('metrics', e)), ENGINE.metricsIntervalMs),
     );
@@ -230,6 +233,11 @@ export class PaperTradingEngine {
     let closed = false;
     for (const id of accounts) if (this.marginAtRisk(id) && (await this.checkMargin(id))) closed = true;
     if (closed) await this.refresh();
+  }
+
+  /** One pass at a time: a slow one is not overtaken by the next. */
+  checkChallenges() {
+    return (this.challengeSweep ??= this.deps.challenges.sweep().catch(e => this.error('challenges', e)).finally(() => { this.challengeSweep = null; }));
   }
 
   // ---- Margin ----------------------------------------------------------------------------------
