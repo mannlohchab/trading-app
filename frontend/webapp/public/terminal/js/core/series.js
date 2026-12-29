@@ -89,11 +89,20 @@ export function seriesRange(d, a, b, type) {
   return [lo, hi];
 }
 
+// Resolve at paint time so volume follows theme changes and script overrides.
+export function candleColors(ch, th = ch.theme) {
+  const d = ch.disp;
+  const up = ch.settings.colorByPrev ? (i => d.close[i] >= (i > 0 ? d.close[i - 1] : d.open[i])) : (i => d.close[i] >= d.open[i]);
+  let barCol = null;   // script barcolor() overrides (last visible indicator wins)
+  if (!ch.hiddenIndicators) for (const inst of ch.indicators.values()) if (inst.visible && inst.result?.barcolor) barCol = inst.result.barcolor;
+  const color = (i, isUp = up(i)) => barCol?.[i] || (isUp ? th.up : th.down);
+  return { up, barCol, color };
+}
+
 export function renderSeries(ch, c, p, a, b) {
   const d = ch.disp, th = ch.theme, sp = ch.view.spacing, type = ch.settings.type;
   const bw = Math.max(1, sp * ch.settings.candleWidth);
   const X = i => ch.xOf(i), Y = v => ch.yOf(p, v);
-  const up = ch.settings.colorByPrev ? (i => d.close[i] >= (i > 0 ? d.close[i - 1] : d.open[i])) : (i => d.close[i] >= d.open[i]);
   if (type === 'kagi' && d.kagi) {
     let prevTo = null;
     for (let i = a; i <= b; i++) {
@@ -165,12 +174,11 @@ export function renderSeries(ch, c, p, a, b) {
   let vmax = 0;
   if (type === 'volcandles') for (let i = a; i <= b; i++) vmax = Math.max(vmax, d.volume[i]);
   const thin = bw < 3;
-  let barCol = null;   // script barcolor() overrides (last visible indicator wins)
-  if (!ch.hiddenIndicators) for (const inst of ch.indicators.values()) if (inst.visible && inst.result?.barcolor) barCol = inst.result.barcolor;
+  const { up, barCol, color } = candleColors(ch, th);
   for (let i = a; i <= b; i++) {
     const x = Math.round(X(i)), o = d.open[i], h = d.high[i], l = d.low[i], cl = d.close[i], isUp = up(i);
     const yo = Y(o), yh = Y(h), yl = Y(l), yc = Y(cl);
-    const col = barCol?.[i] || (isUp ? th.up : th.down);
+    const col = color(i, isUp);
     if (type === 'bars' || type === 'hlc' || type === 'highlow') {
       c.strokeStyle = type === 'highlow' ? th.line : col; c.lineWidth = Math.max(1, Math.min(2, bw / 4));
       const half = Math.max(2, bw / 2);

@@ -2,7 +2,7 @@
 // replay cut-off. Original implementation. Drawing tools live in ../drawings/manager.js and plug in via
 // chart.drawings (pointer events are offered to it first).
 import { visibleOnTf, Emitter, clamp, fmtPrice, fmtVol, fmtDate, fmtTime, parts, decimalsFor, hexA, niceStep, lowerBound, monthName, uid } from './util.js';
-import { renderSeries, seriesRange, buildDisplay, joinOpens, CHART_TYPES } from './series.js';
+import { candleColors, renderSeries, seriesRange, buildDisplay, joinOpens, CHART_TYPES } from './series.js';
 
 /** [r, g, b] of a #rgb, #rrggbb(aa) or rgb()/rgba() colour; null for anything else. */
 function rgbOf(color) {
@@ -612,7 +612,7 @@ export class Chart extends Emitter {
   }
 
   _renderVolume(c, p, a, b) {
-    const th = this.theme, d = this.disp, sp = this.view.spacing;
+    const { color } = candleColors(this), d = this.disp, sp = this.view.spacing;
     let mx = 0; for (let i = a; i <= b; i++) if (d.volume[i] > mx) mx = d.volume[i];
     if (!mx) return;
     const hh = p.height * this.settings.volumeHeight, base = p.top + p.height;
@@ -620,7 +620,7 @@ export class Chart extends Emitter {
     for (let i = a; i <= b; i++) {
       const v = d.volume[i]; if (!v) continue;
       const h = v / mx * hh, x = this.xOf(i);
-      c.fillStyle = hexA(d.close[i] >= d.open[i] ? th.up : th.down, 0.5);
+      c.fillStyle = color(i);
       c.fillRect(Math.round(x - bw / 2), base - h, Math.max(1, Math.round(bw)), h);
     }
   }
@@ -662,8 +662,9 @@ export class Chart extends Emitter {
       const type = st.type || pl.type || 'line';
       c.lineWidth = lw; c.strokeStyle = col; c.fillStyle = col;
       if (type === 'histogram' || type === 'columns') {
+        const barColor = pl.colorByBar ? candleColors(this).color : null;
         const y0 = this.yOf(p, 0), bw = Math.max(1, sp * (type === 'columns' ? 0.7 : 0.5));
-        for (let i = a; i <= b; i++) { const v = arr[i - off]; if (!isFinite(v)) continue; c.fillStyle = colors?.[i - off] || col; const y = this.yOf(p, v); c.fillRect(Math.round(this.xOf(i) - bw / 2), Math.min(y, y0), Math.max(1, Math.round(bw)), Math.max(1, Math.abs(y0 - y))); }
+        for (let i = a; i <= b; i++) { const v = arr[i - off]; if (!isFinite(v)) continue; c.fillStyle = barColor?.(i) || colors?.[i - off] || col; const y = this.yOf(p, v); c.fillRect(Math.round(this.xOf(i) - bw / 2), Math.min(y, y0), Math.max(1, Math.round(bw)), Math.max(1, Math.abs(y0 - y))); }
       } else if (type === 'dots' || type === 'cross') {
         const r = Math.max(1.5, Math.min(3, sp / 4));
         for (let i = a; i <= b; i++) { const v = arr[i - off]; if (!isFinite(v)) continue; c.fillStyle = colors?.[i - off] || col; const x = this.xOf(i), y = this.yOf(p, v); if (type === 'dots') { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } else { c.strokeStyle = colors?.[i - off] || col; c.beginPath(); c.moveTo(x - r, y); c.lineTo(x + r, y); c.moveTo(x, y - r); c.lineTo(x, y + r); c.stroke(); } }

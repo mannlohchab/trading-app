@@ -506,12 +506,10 @@ export const INDICATORS = {
   vol: {
     id: 'vol', name: 'Volume', group: 'Volume', overlay: false,
     inputs: [intIn('maLength', 'MA length (0 = off)', 20, 0, 1000)],
-    plots: [{ key: 'volume', title: 'Volume', type: 'columns', color: C.up }, line('ma', 'Volume MA', C.main, { lineWidth: 1 })],
+    plots: [{ key: 'volume', title: 'Volume', type: 'columns', color: C.up, colorByBar: true }, line('ma', 'Volume MA', C.main, { lineWidth: 1 })],
     calc(bars, p) {
       const n = n_(bars), v = Float64Array.from(bars.volume);
-      const colors = new Array(n);
-      for (let i = 0; i < n; i++) colors[i] = bars.close[i] >= bars.open[i] ? C.upLight : C.downLight;
-      return { plots: { volume: v, ma: p.maLength > 0 ? sma(v, p.maLength) : nanArray(n) }, colors: { volume: colors } };
+      return { plots: { volume: v, ma: p.maLength > 0 ? sma(v, p.maLength) : nanArray(n) } };
     },
   },
   obv: {
