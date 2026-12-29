@@ -4,7 +4,7 @@ import { formatCompact, formatDateTime, formatPct, formatPrice, formatQty, forma
 import type { BlotterTab } from "../lib/layout";
 import { useTradingStore } from "../lib/trading-store";
 import type { Order, Side } from "../lib/types";
-import { Caret } from "./ui/Icon";
+import { Caret, EyeIcon } from "./ui/Icon";
 import { EmptyState, Skeleton } from "./ui/Skeleton";
 import { Tabs } from "./ui/Tabs";
 import { useToast } from "./ui/Toast";
@@ -47,9 +47,22 @@ interface BottomPanelProps {
   onTabChange: (tab: BlotterTab) => void;
   thisPair: boolean;
   onThisPairChange: (on: boolean) => void;
+  /** Whether the equity, cash and P&L figures show in the bar. */
+  summaryShown: boolean;
+  onSummaryShownChange: (shown: boolean) => void;
 }
 
-export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair, onThisPairChange }: BottomPanelProps) {
+export function BottomPanel({
+  open,
+  onToggle,
+  height,
+  tab,
+  onTabChange,
+  thisPair,
+  onThisPairChange,
+  summaryShown,
+  onSummaryShownChange,
+}: BottomPanelProps) {
   const {
     symbol,
     setSymbol,
@@ -153,7 +166,7 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
             </label>
           </>
         )}
-        <AccountSummary roomy={!open} />
+        <AccountSummary roomy={!open} shown={summaryShown} onShownChange={onSummaryShownChange} />
         {accountStale && <StaleMark message={accountError} />}
       </div>
 
@@ -348,13 +361,15 @@ function Screener() {
   );
 }
 
-/** Equity, cash and P&L on the right of the blotter header (wide screens). */
-function AccountSummary({ roomy }: { roomy: boolean }) {
+/** Equity, cash and P&L on the right of the blotter header (wide screens), with an eye button that hides them. */
+function AccountSummary({ roomy, shown, onShownChange }: { roomy: boolean; shown: boolean; onShownChange: (shown: boolean) => void }) {
   // With the tabs showing, the summary needs a wide screen; a collapsed blotter has room for it.
   const show = roomy ? "md:flex" : "xl:flex";
   const { account, accountStatus } = useTradingStore();
+  const label = shown ? "Hide account figures" : "Show account figures";
+  const tip = useTooltip(label, undefined, "top");
   if (!account) {
-    return accountStatus === "loading" ? (
+    return shown && accountStatus === "loading" ? (
       <div className={`my-auto ml-auto hidden items-center gap-4 ${show}`}>
         <Skeleton className="h-3 w-24" />
         <Skeleton className="h-3 w-24" />
@@ -363,23 +378,37 @@ function AccountSummary({ roomy }: { roomy: boolean }) {
     ) : null;
   }
   return (
-    <dl className={`my-auto ml-auto hidden shrink-0 items-center gap-4 pl-3 font-mono text-label text-ex-muted ${show}`}>
-      <Stat label="Equity">
-        <span className="text-ex-text">{account.equity !== null ? formatUsd(account.equity, 2) : "—"}</span>
-      </Stat>
-      <Stat label="Available">
-        <span className="text-ex-text">{formatUsd(account.available, 2)}</span>
-      </Stat>
-      <Stat label="uPnL">
-        <Pnl value={account.unrealizedPnl} />
-      </Stat>
-      <Stat label="Realized" className="hidden lg:flex">
-        <Pnl value={account.realizedPnl} />
-      </Stat>
-      <Stat label="Return">
-        <span className={(account.totalPnlPct ?? 0) >= 0 ? "text-ex-up" : "text-ex-down"}>{formatPct(account.totalPnlPct)}</span>
-      </Stat>
-    </dl>
+    <div className={`my-auto ml-auto hidden shrink-0 items-center gap-2 pl-3 ${show}`}>
+      {shown && (
+        <dl className="flex items-center gap-4 font-mono text-label text-ex-muted">
+          <Stat label="Equity">
+            <span className="text-ex-text">{account.equity !== null ? formatUsd(account.equity, 2) : "—"}</span>
+          </Stat>
+          <Stat label="Available">
+            <span className="text-ex-text">{formatUsd(account.available, 2)}</span>
+          </Stat>
+          <Stat label="uPnL">
+            <Pnl value={account.unrealizedPnl} />
+          </Stat>
+          <Stat label="Realized" className="hidden lg:flex">
+            <Pnl value={account.realizedPnl} />
+          </Stat>
+          <Stat label="Return">
+            <span className={(account.totalPnlPct ?? 0) >= 0 ? "text-ex-up" : "text-ex-down"}>{formatPct(account.totalPnlPct)}</span>
+          </Stat>
+        </dl>
+      )}
+      <button
+        {...tip.triggerProps}
+        type="button"
+        aria-label={label}
+        onClick={() => onShownChange(!shown)}
+        className="flex size-6 items-center justify-center rounded text-ex-muted hover:bg-ex-panel-2 hover:text-ex-text"
+      >
+        <EyeIcon off={!shown} />
+      </button>
+      {tip.tooltip}
+    </div>
   );
 }
 
