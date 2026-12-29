@@ -13,6 +13,7 @@ import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type EodhdListing } from './eodhd-catalog';
 import { forexBarTraded, lastTraded, marketOpen } from '../../domain/trading-hours';
 import { INTERVAL_MS, MAX_RANGE_MS, type EodhdBar, type EodhdHttp, type EodhdInterval, type EodhdQuote } from './eodhd-http';
+import { withoutSpikes } from './eodhd-spikes';
 import { EodhdVolumeScale } from './eodhd-volume';
 
 const DAY = 86_400_000;
@@ -21,6 +22,8 @@ const MAX_REQUESTS = 4;
 const STATS_TTL_MS = 15 * 60_000;
 /** How far behind EODHD's REST bars can be, plus a weekend, so a window still reaches real bars. */
 const LAG_MS = 3 * DAY;
+/** How far back recorded minutes are read to check EODHD's history for false prices. */
+const RECORDED_MS = 14 * DAY;
 /** Forex trades about five days in seven: windows are widened by this much to hold enough bars. */
 const SPREAD = 1.6;
 const HOUR = 3_600_000;
@@ -178,23 +181,25 @@ export class EodhdRestProvider implements MarketDataProvider {
     const bars = source.interval === 'd'
       ? await this.dailyBars(symbol, needed, end, now)
       : await this.intradayBars(symbol, source.interval, needed, end);
+    let stored: EodhdBar[] = [];
     if (fromMinutes && this.minuteHistory && bars.length) {
       try {
+        stored = await this.minuteHistory(symbol, Math.max(bars[0]!.time, now - RECORDED_MS), end);
         // Keep the supplement within the live feed's three-day recording window. REST wins
         // wherever it has a minute; the store supplies only timestamps the provider omitted.
-        const stored = await this.minuteHistory(symbol, Math.max(bars[0]!.time, now - LAG_MS), end);
         this.volumeScale.learn(symbol, bars, stored);
         const present = new Set(bars.map(b => b.time));
-        bars.push(...stored.filter(b => !present.has(b.time) && marketOpen(symbol, b.time)));
+        bars.push(...stored.filter(b => b.time >= now - LAG_MS && !present.has(b.time) && marketOpen(symbol, b.time)));
       } catch (error) {
         this.options.log?.(`Recorded minutes for ${symbol} could not be read`, error);
       }
     }
     const p = listing.precision;
     const valid = bars.filter(b => b.time <= end && b.high >= b.low && b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close));
+    const unique = fromMinutes ? withoutSpikes(dedupe(valid), stored) : dedupe(valid);
     // A minute group with too few minutes is a gap, not a finished candle. The current forming
     // bucket is allowed to be partial; the recorded minute wins over a stale REST copy.
-    const sourceBars = aggregated ? completeMinuteGroups(symbol, dedupe(valid), timeframe, source.ratio, now) : dedupe(valid);
+    const sourceBars = aggregated ? completeMinuteGroups(symbol, unique, timeframe, source.ratio, now) : unique;
     const candles: Candle[] = sourceBars
       .map(b => ({
         openTime: b.time, closeTime: b.time,

@@ -15,6 +15,7 @@
     "db:studio": "drizzle-kit studio",
     "market:sync": "bun src/scripts/sync-market.ts",
     "forex:volume": "bun src/scripts/backfill-forex-volume.ts",
+    "forex:spikes": "bun src/scripts/repair-forex-spikes.ts",
     "candles:import": "bun src/scripts/import-candles.ts",
     "events:import": "bun src/scripts/import-economic-events.ts",
     "morning-decode:generate": "bun src/scripts/generate-morning-decode.ts",

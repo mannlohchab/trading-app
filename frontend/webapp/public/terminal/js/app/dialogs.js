@@ -227,7 +227,8 @@ export function makeDialogs(app) {
     const id = await modal({ title: 'Apply chart template', body: `<div class="col">${list.map(t => `<label class="row"><input type="radio" name="tpl" value="${t.id}"> ${esc(t.name)}</label>`).join('')}</div>`, buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', primary: true, value: m => m.querySelector('input:checked')?.value }] });
     if (!id) return;
     const t = await get('/api/docs/template/' + id);
-    app.history(cell); Object.assign(cell.chart.settings, t.data.settings, { theme: app.theme }); cell.chart.setType(cell.chart.settings.type, cell.chart.settings.typeParams);
+    app.history(cell); Object.assign(cell.chart.settings, t.data.settings, 'volumeV' in t.data.settings ? {} : { showVolume: false, lgVolume: false }, { theme: app.theme });   // templates saved while volume was on by default
+    cell.chart.setType(cell.chart.settings.type, cell.chart.settings.typeParams);
   };
 
   // ---------------------------------------------------------------- drawings
