@@ -1,6 +1,9 @@
 // OpenRouter speech-to-text for the chat microphone. Secrets stay in env; missing key → no microphone.
 import { AiProviderError } from '../application/errors';
 
+/** Fish Audio marks speakers (`<|speaker:0|>`) and sounds (`[volume up]`); neither was said. */
+const MARKERS = /<\|[^|>]*\|>|\[[^\][]{1,40}\]/g;
+
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** Turns a recording into text through OpenRouter's audio transcription endpoint. */
@@ -39,6 +42,6 @@ export class OpenRouterStt {
     }
     const body = (await response.json().catch(() => null)) as { text?: unknown } | null;
     if (typeof body?.text !== 'string') throw new AiProviderError('AI_PROVIDER_ERROR', 'Could not turn that recording into text. Try again.', true);
-    return body.text.trim();
+    return body.text.replace(MARKERS, ' ').replace(/\s+/g, ' ').trim();
   }
 }

@@ -50,6 +50,12 @@ describe('OpenRouterStt', () => {
     expect(seen.body).toEqual({ model: 'fish-audio/transcribe-2-pro:free', input_audio: { data: 'AAAA', format: 'wav' } });
   });
 
+  test('leaves out the speaker and sound markers the model adds', async () => {
+    const heard = '<|speaker:0|> [volume up] मेरा stop loss <|speaker:1|> कहाँ लगाना चाहिए?';
+    expect(await stt(() => Response.json({ text: heard })).transcribe('AAAA')).toBe('मेरा stop loss कहाँ लगाना चाहिए?');
+    expect(await stt(() => Response.json({ text: '<|speaker:0|> [noise]' })).transcribe('AAAA')).toBe('');
+  });
+
   test('reports the free limit and a bad reply plainly', async () => {
     expect(stt(() => new Response('slow down', { status: 429 })).transcribe('AAAA')).rejects.toMatchObject({ code: 'AI_RATE_LIMITED' });
     expect(stt(() => Response.json({})).transcribe('AAAA')).rejects.toMatchObject({ code: 'AI_PROVIDER_ERROR' });
