@@ -8,6 +8,7 @@
 // whatever EXPO_PUBLIC_* values the local shell or .env holds (e.g. a LAN backend URL). This script
 // takes the channel, EAS environment and env values from eas.json, so an update always matches the
 // build it is delivered to.
+
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

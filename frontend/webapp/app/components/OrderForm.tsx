@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { humanizeApiError } from "../lib/api/client";
 import { exchangeOf, pairCaption } from "../lib/api/market";
-import { fetchPaperInstrument, MARKET_BUFFER, moneyUnit, type PaperInstrument } from "../lib/api/paper";
+import { accountOrderIssue, fetchPaperInstrument, MARKET_BUFFER, moneyUnit, type PaperInstrument } from "../lib/api/paper";
 import { formatPrice, formatQty, formatUsd } from "../lib/format";
 import { baseAsset } from "../lib/marketAssets";
 import { setOrderDraft, useOrderDraft } from "../lib/order-draft";
@@ -262,11 +262,15 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const expires = Date.parse(expiry);
   if (type !== "market" && tif === "GTD" && !(expires > Date.now())) validation.expiresAt = "Choose a date and time in the future.";
 
-  const paused = accounts.find((a) => a.id === account?.id && a.status === "PAUSED");
+  const selected = accounts.find((a) => a.id === account?.id);
+  const accountName = account?.name ?? selected?.name;
+  const accountIssue = account && accountOrderIssue({
+    name: accountName, status: account.status ?? selected?.status, limits: account.limits,
+  }, !!position, reduceOnly);
   const immediate = type === "market" || tif === "IOC" || tif === "FOK";
   const blocked = !exchange ? "Paper trading is available for forex, gold and crypto."
     : !account ? accountError || "Loading your paper account…"
-    : paused ? `${paused.name} is paused and can't take new orders. Pick another account to trade.`
+    : accountIssue ? accountIssue
     : !instrument ? instrumentError || "Loading trading rules…"
     : accountStale ? "Waiting for updated account balances."
     : closed && immediate ? "Choose an order that can wait for the market to reopen."
@@ -303,7 +307,9 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
         takeProfit: !reduceOnly && takeProfit ? target : undefined,
         trailingDistance: !reduceOnly && trailing ? trail : undefined,
       });
+      const onAccount = accounts.length > 1 && accountName ? ` on ${accountName}` : "";
       if (!result.ok) {
+        if (onAccount) toast({ tone: "error", title: `Order rejected${onAccount}`, description: result.error });
         setServerError(result);
         if (result.code === "MARKET_CLOSED") {
           setClosedRequest({ at: Date.now(), nextOpen: result.nextOpen });
@@ -311,8 +317,8 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
         }
         return;
       }
-      toast({ tone: "success", title: result.order?.status === "filled" ? "Order filled"
-        : result.order?.rawStatus === "PARTIALLY_FILLED" ? "Order partly filled" : "Order placed" });
+      toast({ tone: "success", title: (result.order?.status === "filled" ? "Order filled"
+        : result.order?.rawStatus === "PARTIALLY_FILLED" ? "Order partly filled" : "Order placed") + onAccount });
       setAmount("");
       setSizeMode("manual");
       setAttempted(false);
@@ -342,6 +348,12 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
         <div className="space-y-1 text-body text-ex-muted">
           <span aria-hidden>Account</span>
           <AccountSelect disabled={submitting} />
+          {account?.limits && (
+            <dl className="space-y-1">
+              <InfoRow label="Open positions" value={`${account.limits.openPositions} / ${account.limits.maxOpenPositions}`} />
+              <InfoRow label="Open orders" value={`${account.limits.openOrders} / ${account.limits.maxOpenOrders}`} />
+            </dl>
+          )}
         </div>
         {exchange && <>
           <div className="grid grid-cols-2 gap-2" role="group" aria-label="Order side">

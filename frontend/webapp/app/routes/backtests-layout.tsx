@@ -17,7 +17,7 @@ export default function BacktestsLayout() {
   // Anything else under /backtests is a session's own page.
   const active = TABS.find((t) => t.to === path)?.to ?? "/backtests/sessions";
   return (
-    <div className="relative h-full overflow-y-auto">
+    <div className="backtests relative h-full overflow-y-auto">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[300px]">
         <Aurora intensity="soft" />
       </div>

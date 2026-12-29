@@ -1,8 +1,8 @@
 import type { Account, Challenge, ChallengeRules, Fill, Order, OrderStatus, OrderType, PaperAccountSettings, PaperExchange, PlaceOrderInput, Position, Side } from "../types";
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
 import { closePosition as closePaperPosition } from "./paper-orders";
 
-export type PaperAccount = Partial<PaperAccountSettings> & { id: string; name: string; status: string; currency: string; cashBalance?: string; createdAt?: string; challenge?: Challenge | null };
+export type PaperAccount = Partial<PaperAccountSettings> & { id: string; name: string; status: string; currency: string; cashBalance?: string; availableBalance?: string; createdAt?: string; challenge?: Challenge | null };
 
 type Decimal = string | number;
 
@@ -39,7 +39,7 @@ type BackendPosition = {
   stopLoss?: Decimal | null; takeProfit?: Decimal | null; trailingDistance?: Decimal | null;
   openedAt?: string | null;
 };
-type BackendPortfolio = Partial<PaperAccountSettings> & {
+type BackendPortfolio = Partial<PaperAccountSettings> & Pick<Account, "name" | "status" | "limits"> & {
   currency?: string; usedMargin?: Decimal; marginEquity?: Decimal; marginLevel?: Decimal | null;
   marginCallAt?: string | null; totalSwap?: Decimal | null;
   challenge?: Challenge | null;
@@ -73,6 +73,15 @@ const n = (value: Decimal | null | undefined) => (value == null ? null : Number(
 const time = (value: string | null | undefined) => (value ? new Date(value).getTime() : 0);
 
 let accountRequest: { userId: string; promise: Promise<string> } | null = null;
+
+export const MAX_PAPER_ACCOUNTS = 10;
+
+export function nextAccountName(accounts: Pick<PaperAccount, "name">[]): string {
+  const taken = new Set(accounts.map((a) => a.name.trim().toLowerCase()));
+  let n = accounts.length + 1;
+  while (taken.has(`account ${n}`)) n++;
+  return `Account ${n}`;
+}
 
 /** The user's open accounts, oldest first: the first one made is the primary account. Closed ones are left out. */
 export function openAccounts(accounts: PaperAccount[]): PaperAccount[] {
@@ -143,7 +152,14 @@ export function updatePaperAccount(accountId: string, settings: Partial<PaperAcc
 
 /** Closes an account for good. The server refuses while it has open positions, orders or running strategies. */
 export async function closePaperAccount(accountId: string): Promise<void> {
-  await apiFetch(`/api/v1/paper/accounts/${encodeURIComponent(accountId)}`, { method: "PATCH", body: { status: "CLOSED" } });
+  try {
+    await apiFetch(`/api/v1/paper/accounts/${encodeURIComponent(accountId)}`, { method: "PATCH", body: { status: "CLOSED" } });
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "ACCOUNT_NOT_EMPTY") {
+      throw new ApiError(err.status, "This account still has open positions, open orders or a running strategy. Close positions, cancel orders and stop strategies before deleting it.", err.code, err.fields, err.details);
+    }
+    throw err;
+  }
 }
 
 export function fetchPaperInstrument(accountId: string, symbol: string, exchange: PaperExchange, signal?: AbortSignal) {
@@ -185,6 +201,9 @@ function toAccount(b: BackendPortfolio): Account {
   const priced = b.unpricedSymbols.length === 0;
   return {
     id: b.accountId,
+    name: b.name,
+    status: b.status,
+    limits: b.limits,
     currency: moneyUnit(b.currency),
     accountType: b.accountType,
     forexLeverage: b.forexLeverage,
@@ -331,6 +350,17 @@ export function sellableQuantity(account: Account | null, symbol: string): numbe
 
 export type OrderField = "amount" | "price" | "stopPrice" | "general";
 
+/** Applies to ticket orders. The dedicated position close action stays available at the cap. */
+export function accountOrderIssue(account: Pick<Account, "name" | "status" | "limits">, hasPosition: boolean, reduceOnly = false) {
+  const { name = "This account", status, limits } = account;
+  if (status && status !== "ACTIVE") return `${name} is ${status.toLowerCase()} and can't take new orders. Pick another account to trade.`;
+  if (limits && limits.openOrders >= limits.maxOpenOrders) return `${name} already has the most open orders allowed (${limits.maxOpenOrders}).`;
+  if (limits && !hasPosition && !reduceOnly && limits.openPositions >= limits.maxOpenPositions) {
+    return `${name} already has the most open positions allowed (${limits.maxOpenPositions}).`;
+  }
+  return null;
+}
+
 /** Why an order can't go out yet, and which field it is about; null when it can. */
 export function orderIssue(input: {
   side: Side;
@@ -347,6 +377,8 @@ export function orderIssue(input: {
 }): { field: OrderField; message: string } | null {
   const issue = (field: OrderField, message: string) => ({ field, message });
   if (!input.account) return issue("general", "Waiting for your paper account balance.");
+  const blocked = accountOrderIssue(input.account, input.account.positions.some((p) => p.symbol === input.symbol), input.reduceOnly);
+  if (blocked) return issue("general", blocked);
   if (!(input.last > 0)) return issue("general", "Waiting for a live price.");
   const age = ((input.now ?? Date.now()) - input.quoteTime) / 1000;
   if (input.quoteTime > 0 && (age > 120 || age < -60)) return issue("general", "The quote is delayed. Wait for prices to refresh.");

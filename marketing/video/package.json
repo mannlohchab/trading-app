@@ -1,0 +1,38 @@
+{
+  "name": "tradinggurukul-film",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/google-fonts": "4.0.548",
+    "@remotion/layout-utils": "4.0.548",
+    "@remotion/media": "4.0.548",
+    "@remotion/sfx": "4.0.548",
+    "@remotion/transitions": "4.0.548",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@remotion/eslint-config-flat": "4.0.548",
+    "@types/react": "19.3.0",
+    "@types/web": "0.0.166",
+    "eslint": "10.15.0",
+    "playwright": "1.65.2",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "capture:server": "bun capture/server.ts",
+    "capture": "node capture/run.mjs",
+    "capture:agent": "node capture/agent.mjs",
+    "audio": "mkdir -p .cache public/audio && node --experimental-strip-types --no-warnings audio/export.mjs > .cache/timeline.json && python3 audio/score.py .cache/timeline.json public/audio/score.wav",
+    "dev": "remotion studio",
+    "render": "remotion render src/index.ts Film out/tradinggurukul.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --image-format=png --concurrency=4 --audio-codec=aac --audio-bitrate=256k",
+    "render:reel": "remotion render src/index.ts ReleaseReel out/tradinggurukul-release-reel.mp4 --codec=h264 --crf=17 --pixel-format=yuv420p --image-format=png --concurrency=4 --audio-codec=aac --audio-bitrate=192k",
+    "render:app-reel": "remotion render src/index.ts AppOnlyReel out/tradinggurukul-app-only-reel.mp4 --codec=h264 --crf=17 --pixel-format=yuv420p --image-format=png --concurrency=4 --audio-codec=aac --audio-bitrate=192k",
+    "render:4k": "remotion render src/index.ts Film out/tradinggurukul-4k.mp4 --scale=2 --codec=h264 --crf=17 --pixel-format=yuv420p --image-format=png --concurrency=3 --audio-codec=aac --audio-bitrate=256k",
+    "lint": "tsc"
+  }
+}

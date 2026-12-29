@@ -9,6 +9,8 @@ Mobile-first app for **crypto markets** with USDT paper trading and an AI assist
 trading-app/
   app/       # Expo React Native client (Expo Router)
   backend/   # Hono + Bun API, PostgreSQL via Drizzle ORM
+  backend-ktor/ # Kotlin + Ktor API using the same PostgreSQL schema (port 4003)
+  backend-springboot/ # Java + Spring Boot API using the same schema (port 4004)
   docs/      # Plans and research notes
 ```
 
@@ -18,9 +20,10 @@ trading-app/
 - **Charts** — TradingView Lightweight Charts with drawing tools and indicators
 - **Paper trading** — a virtual 100,000 USDT account; no real brokerage orders
 - **AI Insight** — Cloudflare Workers AI chat with market tools, streamed over SSE
+- **Calendar** — weekly economic events with timezone-aware dates, impact/search filters and cached provider data
 - **Profile** — portfolio overview, allocation, activity and settings
 
-Community, watchlists, economic data and forex are not connected yet: the backend has no module
+Community, watchlists, economic indicators and forex are not connected yet: the backend has no module
 for them. The Community tab is hidden.
 
 ## Quick start
@@ -38,6 +41,16 @@ bun run dev          # http://localhost:4001/health
 The dev test user is `test@gmail.com` / `pass1234` (already active, so it skips the phone step).
 See [backend/README.md](backend/README.md) for the database workflow, architecture, endpoints and
 environment variables.
+
+The [Ktor version](backend-ktor/README.md) runs separately on port 4003 with Java 21.
+It shares the existing database and auth sessions and includes its own Gradle build and tests.
+
+The [Java Spring Boot version](backend-springboot/README.md) runs on port 4004 with Java 21,
+using the same schema, auth sessions, and Pine worker, with native Java services and API routes.
+
+The [backend benchmark](load/benchmark/results/2026-11-24-local/REPORT.md) compares Hono, Elysia,
+Go, Ktor and Spring Boot with identical local PostgreSQL fixtures. The [benchmark harness](load/benchmark/README.md)
+includes rerun instructions, raw results and comparison limits.
 
 ### 2. Mobile / web client
 

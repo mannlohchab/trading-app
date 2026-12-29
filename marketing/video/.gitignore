@@ -1,0 +1,9 @@
+node_modules/
+out/
+.cache/
+public/captures/
+public/audio/
+src/generated/
+public/agent/
+
+__pycache__/

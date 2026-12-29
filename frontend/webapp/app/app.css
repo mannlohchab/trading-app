@@ -110,6 +110,12 @@
  * or "dark" (from the user's Light / Dark / System choice); light swaps the palette below. Use the
  * `light:` and `dark:` variants for the rare class that needs a per-theme value.
  * ---------------------------------------------------------------------------------------------- */
+.backtests {
+  --color-ex-accent-soft: var(--color-ex-glow);
+  --color-ex-accent: #c2410c;
+  --color-ex-accent-hover: #9a3412;
+}
+
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 

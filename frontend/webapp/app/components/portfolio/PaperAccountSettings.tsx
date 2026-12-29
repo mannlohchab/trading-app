@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { humanizeApiError } from "../../lib/api/client";
-import { BALANCE_LIMITS, closePaperAccount, createPaperAccount, LEVERAGE_LIMITS, moneyUnit, STARTING_BALANCE, startingAccount, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
+import { MAX_PAPER_ACCOUNTS, nextAccountName, BALANCE_LIMITS, closePaperAccount, createPaperAccount, LEVERAGE_LIMITS, moneyUnit, STARTING_BALANCE, startingAccount, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
 import { useTradingStore } from "../../lib/trading-store";
 import { formatUsd } from "../../lib/format";
 import type { Account, Challenge, ChallengeRules } from "../../lib/types";
@@ -60,14 +60,17 @@ export function PaperAccountsDialog({ mode, onClose }: { mode: AccountsDialogMod
                   {item.challenge && <span className={`shrink-0 text-micro font-semibold uppercase tracking-wide ${CHALLENGE_TONE[item.challenge.status]}`}>{CHALLENGE_LABEL[item.challenge.status]}</span>}
                   {inUse && <span className="shrink-0 text-micro font-semibold uppercase tracking-wide text-ex-accent">In use</span>}
                   <span className="shrink-0 font-mono text-label text-ex-muted">
-                    {item.status === "ACTIVE" ? `${formatUsd(Number(item.cashBalance ?? 0), 2)} ${moneyUnit(item.currency)}` : "Paused"}
+                    {item.status === "ACTIVE" ? `${formatUsd(Number(item.availableBalance ?? item.cashBalance ?? 0), 2)} ${moneyUnit(item.currency)}` : "Paused"}
                   </span>
                 </button>
               </li>
             );
           })}
         </ul>
-        {!creating && (
+        {!creating && accounts.length >= MAX_PAPER_ACCOUNTS && (
+          <p className="text-body text-ex-muted">You can have up to {MAX_PAPER_ACCOUNTS} open accounts.</p>
+        )}
+        {!creating && accounts.length < MAX_PAPER_ACCOUNTS && (
           <button type="button" className={BUTTON} onClick={() => setCreating(true)}>+ Add new account</button>
         )}
         <div className="border-t border-ex-border pt-4">
@@ -95,7 +98,7 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
   const { toast } = useToast();
   const creating = !account;
   const [deleting, setDeleting] = useState<PaperAccount | null>(null);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => nextAccountName(accounts));
   const [balance, setBalance] = useState(STARTING_BALANCE);
   const [isChallenge, setIsChallenge] = useState(false);
   const [rules, setRules] = useState<Record<ChallengeField, string>>(CHALLENGE_DEFAULTS);

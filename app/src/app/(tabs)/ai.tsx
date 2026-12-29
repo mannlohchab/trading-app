@@ -73,6 +73,29 @@ const PORTFOLIO_STARTERS = [
   { title: 'Where am I concentrated?', prompt: 'How concentrated is my portfolio? Which positions dominate it and what does that mean for my risk?' },
   { title: 'Which positions are losing?', prompt: 'Which of my holdings are in a loss, by how much, and how long have I held them?' },
 ];
+
+function followUps(kind: AiKind, symbol: string) {
+  const pair = symbol.trim().toUpperCase() || 'BTCUSDT';
+  if (kind === 'analysis') {
+    return [
+      { title: 'Key levels', prompt: `For ${pair}, list the nearest support and resistance levels and explain why they matter.` },
+      { title: 'Bull vs bear case', prompt: `For ${pair}, give a balanced bull case and bear case for the next few sessions.` },
+      { title: 'Risk plan', prompt: `Build a simple risk-managed trade plan for ${pair} with entry idea, invalidation, and position-sizing guidance.` },
+    ];
+  }
+  if (kind === 'portfolio') {
+    return [
+      { title: 'Reduce concentration risk', prompt: 'Suggest 3 practical ways to reduce concentration risk in my current portfolio.' },
+      { title: 'Add risk rules', prompt: 'Create a simple risk framework for my portfolio: max position size, max drawdown trigger, and rebalance cadence.' },
+      { title: '90-day checklist', prompt: 'Create a 90-day portfolio review checklist based on my current holdings and risks.' },
+    ];
+  }
+  return [
+    { title: 'Today\'s market pulse', prompt: 'Give a short market pulse for today: trend, volatility, and what to watch next.' },
+    { title: 'Beginner learning plan', prompt: 'I am a beginner trader. Give me a 2-week learning plan with daily goals and practice tasks.' },
+    { title: 'Risk mistakes to avoid', prompt: 'What are the most common risk-management mistakes retail traders make, and how can I avoid them?' },
+  ];
+}
 let messageSeq = 0;
 /** Client-side id for a message until the server's saved copy arrives. */
 const localMessageId = (role: 'user' | 'assistant') => `${role}-${Date.now()}-${++messageSeq}`;
@@ -349,6 +372,7 @@ export default function AiScreen() {
 
   const history = (historyQuery.data?.conversations ?? []).filter((item) => item.title.toLowerCase().includes(search.trim().toLowerCase()));
   const disabled = loadingConversation || needsNewChat || (kind === 'analysis' && !symbol.trim());
+  const quickFollowUps = followUps(kind, symbol);
 
   return (
     <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safe}>
@@ -461,6 +485,16 @@ export default function AiScreen() {
             )} />
 
           {!!error && <View accessibilityRole="alert" style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View>}
+          {messages.length > 0 && !streaming && !loadingConversation && !needsNewChat && <View style={styles.followUpWrap}>
+            <Text style={styles.followUpLabel}>Try next with AI</Text>
+            <View style={styles.followUpChips}>
+              {quickFollowUps.map((item) => (
+                <Pressable key={item.title} accessibilityRole="button" style={({ pressed }) => [styles.followUpChip, pressed && styles.pressed]} onPress={() => send(item.prompt)}>
+                  <Text style={styles.followUpChipText}>{item.title}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>}
           {needsNewChat && <GlassPressable accessibilityRole="button" style={styles.restart} onPress={newChat}>
             <Text style={styles.restartText}>Start a new chat to continue</Text><GlassIcon name="add" size={20} />
           </GlassPressable>}
@@ -645,6 +679,11 @@ const useStyles = makeStyles((Palette, InsightPalette, scheme) => {
     disclaimer: { textAlign: 'center', color: MUTED, fontSize: 10, lineHeight: 15, paddingTop: 8, paddingBottom: 2 },
     errorBox: { padding: 10, backgroundColor: Palette.redMuted, borderRadius: 9, marginHorizontal: 16, marginTop: 6 }, errorText: { color: dark ? InsightPalette.red : '#B91C1C', fontSize: 12, lineHeight: 17 },
     restart: { minHeight: 44, flexDirection: 'row', gap: 7, justifyContent: 'center', alignItems: 'center', marginHorizontal: 16 }, restartText: { color: INK, fontSize: 13, fontWeight: '500', textDecorationLine: 'underline' },
+    followUpWrap: { paddingHorizontal: 16, paddingTop: 4, gap: 8 },
+    followUpLabel: { color: MUTED, fontSize: 12, fontWeight: '500' },
+    followUpChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    followUpChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: LINE, backgroundColor: CARD },
+    followUpChipText: { color: BODY, fontSize: 12, fontWeight: '500' },
     modalBackdrop: { backgroundColor: Palette.overlay },
     drawer: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: PAGE, boxShadow: '8px 0 32px rgba(31,31,30,0.12)' },
     drawerContent: { flex: 1, paddingHorizontal: 18 },

@@ -276,6 +276,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
     accountsSeq.current++;
     setAccount(null);
     setAccounts([]);
+    setAccountError(null);
     setPickedAccount(null);
     setOrders([]);
     setAccountSettled(false);
@@ -322,10 +323,13 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
         }
         return { ok: true, order };
       } catch (err) {
+        // The selected account may have changed on another device.
+        void refreshTrading();
+        void reloadAccounts();
         return failure(err);
       }
     },
-    [account?.id, refreshTrading, symbol, userId],
+    [account?.id, refreshTrading, reloadAccounts, symbol, userId],
   );
 
   const cancelOrder = useCallback(

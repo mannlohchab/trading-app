@@ -1,7 +1,7 @@
 // Which paper account the app trades on: a dropdown of the user's accounts, oldest first. The
 // choice is shared (trading-store.tsx), so the ticket, blotter, chart and portfolio follow it.
 import { useRef, useState } from "react";
-import { moneyUnit } from "../lib/api/paper";
+import { MAX_PAPER_ACCOUNTS, moneyUnit } from "../lib/api/paper";
 import { formatUsd } from "../lib/format";
 import { useTradingStore } from "../lib/trading-store";
 import { useDismiss } from "./ui/dismiss";
@@ -20,13 +20,13 @@ export function AccountSelect({
   /** Adds an "Add new account" row under the accounts. */
   onAddAccount?: () => void;
 }) {
-  const { accounts, accountId, switchPaperAccount, reloadAccounts, accountStatus } = useTradingStore();
+  const { accounts, account, accountId, switchPaperAccount, reloadAccounts, accountStatus } = useTradingStore();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), [ref]);
 
   const selected = accounts.find((a) => a.id === accountId);
-  const name = selected?.name ?? (accountStatus === "error" || (accountId && accounts.length) ? "Account unavailable" : "Loading account…");
+  const name = selected?.name ?? account?.name ?? (accountStatus === "error" || (accountId && accounts.length) ? "Account unavailable" : "Loading account…");
 
   return (
     <div ref={ref} className={`relative ${className}`}>
@@ -52,7 +52,7 @@ export function AccountSelect({
             <MenuItem
               key={a.id}
               label={a.name}
-              hint={a.status === "ACTIVE" ? `${formatUsd(Number(a.cashBalance ?? 0), 2)} ${moneyUnit(a.currency)}` : "Paused"}
+              hint={a.status === "ACTIVE" ? `${formatUsd(Number(a.availableBalance ?? a.cashBalance ?? 0), 2)} ${moneyUnit(a.currency)}` : "Paused"}
               checked={a.id === accountId}
               onSelect={() => {
                 setOpen(false);
@@ -60,7 +60,7 @@ export function AccountSelect({
               }}
             />
           ))}
-          {onAddAccount && (
+          {onAddAccount && accounts.length < MAX_PAPER_ACCOUNTS && (
             <>
               <MenuSeparator />
               <MenuItem

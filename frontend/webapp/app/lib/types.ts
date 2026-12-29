@@ -134,6 +134,9 @@ export interface Position {
 
 /** The paper account the terminal trades on, valued at current prices. */
 export interface Account extends Partial<PaperAccountSettings> {
+  name?: string;
+  status?: string;
+  limits?: { openOrders: number; maxOpenOrders: number; openPositions: number; maxOpenPositions: number };
   currency?: string;
   usedMargin?: number | null;
   marginEquity?: number | null;

@@ -15,7 +15,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "tradinggurukul",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
       "supportsTablet": true,
