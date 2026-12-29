@@ -16,6 +16,7 @@ import { asAiOrigin, conversationMessages, createConversation, deleteConversatio
 import { DEMO_MODE } from '@/lib/demoMode';
 import { listHoldings } from '@/lib/portfolioHoldings';
 import { useAuth } from '@/store/auth';
+import { usePaperAccountChoice } from '@/store/paperAccount';
 import { AiBacktestCard } from '@/components/ai/AiBacktestCard';
 import { AiNextSteps } from '@/components/ai/AiNextSteps';
 import { AiResearchRunCard } from '@/components/ai/AiResearchRunCard';
@@ -275,6 +276,7 @@ export default function AiScreen() {
           if (event.type === 'token' && event.content) append(event.content);
         }, request.signal);
       } else {
+        const pickedAccount = usePaperAccountChoice.getState().picked;
         const id = currentId ?? (await createConversation(trimmed)).id;
         if (!gate.isCurrent(request)) return;
         setConversationId(id);
@@ -299,7 +301,9 @@ export default function AiScreen() {
               ? { ...message, content, blocks, steps: message.steps?.length ? settleSteps(message.steps) : stepsFromToolCalls(event.message.metadata?.toolCalls, assistantId) }
               : message));
           }
-        }, request.signal, turnContextFor(turnKind, symbol, origin.current));
+        }, request.signal, { ...turnContextFor(turnKind, symbol, origin.current),
+          // Orders the assistant places go to the account picked in the app.
+          ...(pickedAccount && pickedAccount.userId === userId && { paperAccountId: pickedAccount.accountId }) });
       }
       if (gate.isCurrent(request)) {
         setMessages((previous) => previous.map((message) => message.id === assistantId ? { ...message, status: undefined, steps: settleSteps(message.steps) } : message));

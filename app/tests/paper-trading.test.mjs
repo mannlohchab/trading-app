@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
+const sent = [];
 // paperTrading.ts imports the API client; load it with those modules stubbed out.
-const { orderProblem, requiredCash, toPortfolio, toChartTrades } = (() => {
+const { orderProblem, requiredCash, toPortfolio, toChartTrades, openAccounts, startingAccount, placeOrder } = (() => {
   const source = readFileSync(new URL('../src/lib/paperTrading.ts', import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-  const modules = { './api': { api: () => { throw new Error('No network in unit tests'); } }, './demoMode': { DEMO_MODE: false }, './marketData': { pairName: s => s } };
+  const modules = { './api': { api: (path, options) => { sent.push({ path, ...options }); throw new Error('No network in unit tests'); } }, './demoMode': { DEMO_MODE: false }, './marketData': { pairName: s => s } };
   const exports = {};
   runInNewContext(outputText, { exports, require: name => modules[name] });
   return exports;
@@ -80,4 +81,25 @@ test('chart marks keep filled buys and sells for the open pair only', () => {
     { time: Math.floor(Date.parse('2026-11-12T01:00:00.000Z') / 1000), price: 67000.5, side: 'BUY' },
     { time: Math.floor(Date.parse('2026-11-12T02:00:00.000Z') / 1000), price: 68000, side: 'SELL' },
   ]);
+});
+
+test('accounts list oldest first, and Account 1 is the one to start on', () => {
+  const row = (id, day, status = 'ACTIVE') => ({ id, name: id, status, currency: 'USDT', availableBalance: '1', createdAt: `2026-12-0${day}T00:00:00.000Z` });
+  const accounts = openAccounts([row('three', 3), row('two', 2), row('closed', 1, 'CLOSED'), row('one', 1)]);
+  assert.equal(accounts.map(a => a.id).join(), 'one,two,three');
+  assert.equal(startingAccount(accounts), 'one');
+  assert.equal(startingAccount(openAccounts([row('one', 1, 'PAUSED'), row('two', 2)])), 'two');
+  assert.equal(startingAccount([]), null);
+});
+test('orders go to the account they were given, once, and paused or full accounts are explained', async () => {
+  sent.length = 0;
+  await assert.rejects(placeOrder('two', { symbol: 'BTCUSDT', side: 'BUY', orderType: 'MARKET', quantity: '1', clientOrderId: 'x' }));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.accountId, 'two');
+  const limits = { openOrders: 0, maxOpenOrders: 50, openPositions: 0, maxOpenPositions: 20 };
+  const on = extra => orderProblem({ ...base, portfolio: { ...base.portfolio, accountName: 'Account 2', accountStatus: 'ACTIVE', limits, ...extra } });
+  assert.equal(on({}), null);
+  assert.match(on({ accountStatus: 'PAUSED' }), /Account 2 is paused/);
+  assert.match(on({ limits: { ...limits, openOrders: 50 } }), /open orders/);
+  assert.match(on({ limits: { ...limits, openPositions: 20 } }), /open positions/);
 });

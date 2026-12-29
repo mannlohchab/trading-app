@@ -30,7 +30,10 @@ import {
   fetchOrders,
   fillsFromOrders,
   placeOrder as placeOrderRemote,
+  listPaperAccounts,
+  savedPaperAccount,
   selectPaperAccount,
+  type PaperAccount,
 } from "./api/paper";
 import { subscribeQuotes } from "./api/socket";
 import { useAuth } from "./auth";
@@ -59,6 +62,12 @@ interface TradingState {
   quantityPrecision: number;
   account: Account | null;
   refreshTrading: () => Promise<void>;
+  /** The user's open paper accounts, primary first. */
+  accounts: PaperAccount[];
+  /** Fetches the account list again (it changes when one is made, closed or renamed). */
+  reloadAccounts: () => Promise<void>;
+  /** The account in use, known before its figures have loaded. */
+  accountId: string | null;
   switchPaperAccount: (id: string) => void;
   accountError: string | null;
   /** "loading" until the first account fetch lands; "error" if it never has. */
@@ -132,6 +141,9 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
   const [live, setLive] = useState(false);
   const [instrument, setInstrument] = useState<BackendInstrument | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
+  const [accounts, setAccounts] = useState<PaperAccount[]>([]);
+  /** Picked in this session; kept apart from `account`, which is empty while the new one loads. */
+  const [pickedAccount, setPickedAccount] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   /** At least one account fetch has finished (either way) for this user. */
   const [accountSettled, setAccountSettled] = useState(false);
@@ -241,9 +253,30 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
     }
   }, [userId]);
 
+  const accountsSeq = useRef(0);
+  const reloadAccounts = useCallback(async () => {
+    if (!userId || currentUser.current !== userId) return;
+    const seq = ++accountsSeq.current;
+    try {
+      const next = await listPaperAccounts();
+      if (seq === accountsSeq.current) setAccounts(next);
+    } catch (err) {
+      if (seq === accountsSeq.current) console.warn("paper accounts failed", err); // The list it has stays.
+    }
+  }, [userId]);
+
+  // Read once the account has loaded, since the first visit is what opens one.
+  const loadedAccount = account?.id ?? null;
+  useEffect(() => {
+    if (loadedAccount) void reloadAccounts();
+  }, [loadedAccount, reloadAccounts]);
+
   useEffect(() => {
     refreshSeq.current++;
+    accountsSeq.current++;
     setAccount(null);
+    setAccounts([]);
+    setPickedAccount(null);
     setOrders([]);
     setAccountSettled(false);
     if (!userId) return;
@@ -268,6 +301,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
   const switchPaperAccount = useCallback((id: string) => {
     if (!userId || currentUser.current !== userId) return;
     selectPaperAccount(userId, id);
+    setPickedAccount(id);
     setAccount(null);
     setOrders([]);
     setAccountError(null);
@@ -278,8 +312,10 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
   const placeOrder = useCallback(
     async (input: PlaceOrderInput): Promise<ActionResult> => {
       if (!userId) return { ok: false, error: "Please log in." };
+      // Only ever the account whose figures are on screen: nothing goes out while another one loads.
+      if (!account) return { ok: false, error: "Your paper account is still loading." };
       try {
-        const order = await placeOrderRemote(userId, symbol, input, account?.id);
+        const order = await placeOrderRemote(userId, symbol, input, account.id);
         void refreshTrading();
         if (order.status === "rejected" || order.status === "expired") {
           return { ok: false, error: order.rejectReason || "The order was rejected." };
@@ -335,6 +371,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
   }, [orders]);
 
   const accountStatus: LoadStatus = account ? "ready" : accountSettled && accountError ? "error" : "loading";
+  const accountId = account?.id ?? pickedAccount ?? (userId ? savedPaperAccount(userId) : null);
   const accountStale = account !== null && accountError !== null;
 
   const value = useMemo<TradingState>(
@@ -351,6 +388,9 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
       quantityPrecision,
       account,
       refreshTrading,
+      accounts,
+      reloadAccounts,
+      accountId,
       switchPaperAccount,
       accountError,
       accountStatus,
@@ -366,7 +406,7 @@ export function TradingStoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       symbol, setSymbol, markets, marketsStatus, reloadMarkets, interval, setInterval, current,
-      pricePrecision, quantityPrecision, account, accountError, accountStatus, accountStale, orders, refreshTrading, switchPaperAccount,
+      pricePrecision, quantityPrecision, account, accountError, accountStatus, accountStale, orders, refreshTrading, accounts, reloadAccounts, accountId, switchPaperAccount,
       derived, orderSideFocus, placeOrder, cancelOrder, closePosition,
     ],
   );

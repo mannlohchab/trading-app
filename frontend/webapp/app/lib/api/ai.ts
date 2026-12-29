@@ -292,6 +292,8 @@ export function saveStrategyDraft(conversationId: string, messageId: string, dra
 
 /** The pair on the chart and the page the user is on, so "this pair" and "here" mean what they see. */
 export type TurnContext = {
+  /** The paper account selected in the app: orders the assistant places go to it. */
+  paperAccountId?: string;
   mode: "analysis" | "chat" | "portfolio";
   symbol: string;
   exchange: string;

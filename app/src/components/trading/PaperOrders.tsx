@@ -1,19 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
+import { usePaperAccounts } from '@/hooks/use-paper-accounts';
 import { makeStyles } from '@/hooks/use-theme';
 import { formatMarketPrice } from '@/lib/format';
 import { cancelOrder, fetchOrders } from '@/lib/paperTrading';
-import { useAuth } from '@/store/auth';
 
 export function PaperOrders() {
   const styles = useStyles();
-  const userId = useAuth(s => s.user?.id);
+  const { userId, accountId } = usePaperAccounts();
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: ['paper-orders', userId], enabled: Boolean(userId), refetchInterval: 10_000,
-    queryFn: ({ signal }) => fetchOrders(userId!, signal) });
+  const query = useQuery({ queryKey: ['paper-orders', userId, accountId], enabled: Boolean(accountId), refetchInterval: 10_000,
+    queryFn: ({ signal }) => fetchOrders(accountId!, signal) });
   const cancel = useMutation({ mutationFn: (id: string) => cancelOrder(id),
-    onSettled: () => { for (const key of ['paper-orders', 'paper-portfolio', 'profile-overview', 'transactions']) void qc.invalidateQueries({ queryKey: [key] }); } });
+    onSettled: () => { for (const key of ['paper-accounts', 'paper-orders', 'paper-portfolio', 'profile-overview', 'transactions']) void qc.invalidateQueries({ queryKey: [key] }); } });
   const pending = (query.data?.orders ?? []).filter(o => o.status === 'PENDING');
   const recent = (query.data?.orders ?? []).filter(o => o.status !== 'PENDING').slice(0, 8);
   return <View style={styles.block}>

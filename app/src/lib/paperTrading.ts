@@ -10,7 +10,15 @@ export type PaperPosition = {
   availableQuantity: number; reservedQuantity: number; ltp: number | null; marketValue: number | null;
   unrealizedPnl: number | null; unrealizedPnlPercent: number | null; valuationStatus: string;
 };
+/** One of the user's paper accounts, as the account dropdown lists it. */
+export type PaperAccount = { id: string; name: string; status: string; available: number };
+/** What an account has open against what it may open. */
+export type AccountLimits = { openOrders: number; maxOpenOrders: number; openPositions: number; maxOpenPositions: number };
 export type PaperPortfolio = {
+  accountName?: string;
+  /** Only an ACTIVE account takes new orders. */
+  accountStatus?: string;
+  limits?: AccountLimits;
   /** Cash not tied up in positions (includes funds held for open orders). */
   cashBalance: number; availableCash: number; reservedCash: number; startingBalance: number; invested: number;
   equity: number | null; marketValue: number | null; unrealizedPnl: number | null;
@@ -29,7 +37,7 @@ export type PaperActivity = {
 };
 /** A filled paper order, positioned on the chart by fill time (unix seconds) and price. */
 export type ChartTrade = { time: number; price: number; side: 'BUY' | 'SELL' };
-type Balance = { availableCash: number; positions: { symbol: string; exchange: string; availableQuantity: number }[] };
+type Balance = { accountName?: string; accountStatus?: string; limits?: AccountLimits; availableCash: number; positions: { symbol: string; exchange: string; availableQuantity: number }[] };
 export type OrderDraft = { symbol: string; exchange: string; side: 'BUY' | 'SELL'; orderType: 'MARKET' | 'LIMIT'; quantity: string; limitPrice: string };
 
 /** Mirrors the backend's reservation: 0.1% commission, plus a 2% price buffer on market buys. */
@@ -45,6 +53,12 @@ export function requiredCash(orderType: 'MARKET' | 'LIMIT', price: number, quant
 export function orderProblem(input: OrderDraft & { portfolio?: Balance; quote?: PaperQuote; isDemo?: boolean; now?: number }) {
   if (input.isDemo) return 'Demo preview is read-only. Sign in to the connected app to place paper trades.';
   if (!input.portfolio || !Number.isFinite(input.portfolio.availableCash)) return 'Waiting for your backend account balance.';
+  const { accountStatus: status, accountName: account = 'This account', limits } = input.portfolio;
+  if (status && status !== 'ACTIVE') return `${account} is ${status.toLowerCase()} and cannot take new orders. Pick another account to trade.`;
+  if (limits && limits.openOrders >= limits.maxOpenOrders) return `${account} already has the most open orders allowed (${limits.maxOpenOrders}).`;
+  if (limits && input.side === 'BUY' && limits.openPositions >= limits.maxOpenPositions && !input.portfolio.positions.some(p => p.symbol === input.symbol)) {
+    return `${account} already has the most open positions allowed (${limits.maxOpenPositions}).`;
+  }
   const q = input.quote;
   if (!q || !Number.isFinite(q.ltp) || q.ltp <= 0) return 'A current quote is required to place an order.';
   const age = ((input.now ?? Date.now()) / 1000) - (q.asOf ?? 0);
@@ -64,13 +78,13 @@ export function orderProblem(input: OrderDraft & { portfolio?: Balance; quote?: 
 
 // ---- Backend shapes
 
-type BackendAccount = { id: string; name: string; status: string; currency: string };
+type BackendAccount = { id: string; name: string; status: string; currency: string; availableBalance: string; createdAt: string };
 type BackendPosition = {
   id: string; exchange: string; symbol: string; side: 'LONG' | 'SHORT'; status: string; quantity: string; averageEntryPrice: string;
   collateral: string; markPrice: string | null; unrealizedPnl: string | null; exposure: string;
 };
 type BackendPortfolio = {
-  accountId: string; initialBalance: string; cashBalance: string; availableBalance: string; reservedBalance: string; totalEquity: string;
+  accountId: string; name?: string; status?: string; limits?: AccountLimits; initialBalance: string; cashBalance: string; availableBalance: string; reservedBalance: string; totalEquity: string;
   realizedPnl: string; unrealizedPnl: string; totalFees: string; netPnl: string; returnPercent: string;
   openPositions: BackendPosition[]; unpricedSymbols: string[];
 };
@@ -84,20 +98,33 @@ const n = (value: string | null | undefined) => (value == null ? null : Number(v
 
 /** Starting virtual balance of the account the app creates on first use (USDT, treated as USD). */
 export const STARTING_BALANCE = '100000';
-let accountRequest: { userId: string; promise: Promise<string> } | null = null;
+/** The user's open accounts, oldest first: the first one made is Account 1. Closed accounts are left out. */
+export function openAccounts(accounts: BackendAccount[]): PaperAccount[] {
+  return accounts.filter(a => a.status !== 'CLOSED')
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    .map(a => ({ id: a.id, name: a.name, status: a.status, available: Number(a.availableBalance) }));
+}
 
-/** The user's paper account id, creating the account on first use. One request per user at a time. */
-export function paperAccountId(userId: string): Promise<string> {
-  if (accountRequest?.userId === userId) return accountRequest.promise;
+/** The account to start on: the first active one (Account 1), or a paused one when none is active. */
+export function startingAccount(accounts: PaperAccount[]): string | null {
+  return (accounts.find(a => a.status === 'ACTIVE') ?? accounts[0])?.id ?? null;
+}
+
+let accountsRequest: { userId: string; promise: Promise<PaperAccount[]> } | null = null;
+
+/** The user's paper accounts, opening the first one when there is none. One request per user at a time. */
+export function fetchAccounts(userId: string): Promise<PaperAccount[]> {
+  if (DEMO_MODE) return Promise.resolve([{ id: 'demo', name: 'Demo account', status: 'ACTIVE', available: 0 }]);
+  if (accountsRequest?.userId === userId) return accountsRequest.promise;
   const promise = (async () => {
-    const { accounts } = await api<{ accounts: BackendAccount[] }>('/api/v1/paper/accounts?limit=10');
-    const active = accounts.find(a => a.status === 'ACTIVE');
-    if (active) return active.id;
-    const created = await api<BackendAccount>('/api/v1/paper/accounts', { method: 'POST', body: { name: 'Main', initialBalance: STARTING_BALANCE } });
-    return created.id;
+    const { accounts } = await api<{ accounts: BackendAccount[] }>('/api/v1/paper/accounts?limit=200');
+    const open = openAccounts(accounts);
+    if (open.length) return open;
+    return openAccounts([await api<BackendAccount>('/api/v1/paper/accounts', { method: 'POST', body: { name: 'Main', initialBalance: STARTING_BALANCE } })]);
   })();
-  accountRequest = { userId, promise };
-  promise.catch(() => { if (accountRequest?.promise === promise) accountRequest = null; });
+  accountsRequest = { userId, promise };
+  const done = () => { if (accountsRequest?.promise === promise) accountsRequest = null; };
+  promise.then(done, done);
   return promise;
 }
 
@@ -120,6 +147,7 @@ export function toPortfolio(b: BackendPortfolio): PaperPortfolio {
   const invested = b.openPositions.reduce((sum, p) => sum + Number(p.collateral), 0);
   const priced = b.unpricedSymbols.length === 0;
   return {
+    accountName: b.name, accountStatus: b.status, limits: b.limits,
     cashBalance: Number(b.cashBalance) - invested,
     availableCash: Number(b.availableBalance),
     reservedCash: Number(b.reservedBalance) - invested,
@@ -149,18 +177,16 @@ function toOrder(o: BackendOrder): PaperOrder {
 
 // ---- Requests
 
-export async function fetchPortfolio(userId: string, signal?: AbortSignal): Promise<PaperPortfolio> {
+export async function fetchPortfolio(accountId: string, signal?: AbortSignal): Promise<PaperPortfolio> {
   if (DEMO_MODE) return api<PaperPortfolio>('/api/trading/portfolio', { signal });
-  const accountId = await paperAccountId(userId);
   return toPortfolio(await api<BackendPortfolio>(`/api/v1/paper/accounts/${accountId}/portfolio`, { signal }));
 }
 
-export async function fetchOrders(userId: string, signal?: AbortSignal): Promise<{ orders: PaperOrder[] }> {
+export async function fetchOrders(accountId: string, signal?: AbortSignal): Promise<{ orders: PaperOrder[] }> {
   if (DEMO_MODE) {
     const { orders } = await api<{ orders: Omit<PaperOrder, 'cancellable'>[] }>('/api/trading/orders', { signal });
     return { orders: orders.map(o => ({ ...o, cancellable: o.status === 'PENDING' })) };
   }
-  const accountId = await paperAccountId(userId);
   const { orders } = await api<{ orders: BackendOrder[] }>(`/api/v1/paper/orders?accountId=${accountId}&limit=30`, { signal });
   return { orders: orders.map(toOrder) };
 }
@@ -188,7 +214,7 @@ export function toChartTrades(orders: FillRow[], symbol: string, exchange: strin
 }
 
 /** Filled paper buys and sells for the chart of one pair. */
-export async function fetchChartTrades(userId: string, symbol: string, exchange: string, signal?: AbortSignal): Promise<ChartTrade[]> {
+export async function fetchChartTrades(accountId: string, symbol: string, exchange: string, signal?: AbortSignal): Promise<ChartTrade[]> {
   const wanted = symbol.toUpperCase();
   const venue = exchange.toUpperCase();
   if (DEMO_MODE) {
@@ -198,7 +224,6 @@ export async function fetchChartTrades(userId: string, symbol: string, exchange:
       return [{ symbol: tx.symbol, exchange: tx.exchange ?? venue, side: tx.type, averageFillPrice: tx.price, createdAt: tx.createdAt }];
     }), wanted, venue);
   }
-  const accountId = await paperAccountId(userId);
   const { orders } = await api<{ orders: BackendOrder[] }>(
     `/api/v1/paper/orders?accountId=${accountId}&symbol=${encodeURIComponent(wanted)}&status=FILLED&limit=200`,
     { signal },
@@ -207,9 +232,8 @@ export async function fetchChartTrades(userId: string, symbol: string, exchange:
 }
 
 /** Recent fills, newest first, as account activity. */
-export async function fetchActivity(userId: string, signal?: AbortSignal): Promise<{ transactions: PaperActivity[] }> {
+export async function fetchActivity(accountId: string, signal?: AbortSignal): Promise<{ transactions: PaperActivity[] }> {
   if (DEMO_MODE) return api('/api/trading/transactions', { signal });
-  const accountId = await paperAccountId(userId);
   const { orders } = await api<{ orders: BackendOrder[] }>(`/api/v1/paper/orders?accountId=${accountId}&status=FILLED&limit=20`, { signal });
   return {
     transactions: orders.map(o => {
@@ -222,11 +246,11 @@ export async function fetchActivity(userId: string, signal?: AbortSignal): Promi
 
 export type PlacedOrder = { order: PaperOrder; fillPrice: number | null };
 
-export async function placeOrder(userId: string, input: {
+/** Places the order on `accountId` and no other: the backend checks it is the user's and refuses otherwise. */
+export async function placeOrder(accountId: string, input: {
   symbol: string; side: 'BUY' | 'SELL'; orderType: 'MARKET' | 'LIMIT'; quantity: string; limitPrice?: string; clientOrderId: string;
 }): Promise<PlacedOrder> {
   if (DEMO_MODE) throw new Error('Demo preview is read-only.');
-  const accountId = await paperAccountId(userId);
   const order = await api<BackendOrder>('/api/v1/paper/orders', {
     method: 'POST',
     body: {

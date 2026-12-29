@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/portfolio";
+import { AccountSelect } from "../components/AccountSelect";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
 import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
 import { PaperAccountSettings } from "../components/portfolio/PaperAccountSettings";
@@ -26,7 +27,7 @@ const signed = (n: number) => `${n >= 0 ? "+" : "−"}${formatUsd(Math.abs(n), 2
 const toneOf = (n: number | null | undefined): "up" | "down" | undefined => (n == null || n === 0 ? undefined : n > 0 ? "up" : "down");
 
 export default function PortfolioPage() {
-  const { account, accountStatus, accountError, accountStale, positions, openOrders, stopOrders, orderHistory, fills } = useTradingStore();
+  const { accounts, account, accountStatus, accountError, accountStale, positions, openOrders, stopOrders, orderHistory, fills } = useTradingStore();
   const [tab, setTab] = useState<"open" | "history" | "journal">("open");
   const navigate = useNavigate();
   const { send } = useAiActions();
@@ -39,6 +40,7 @@ export default function PortfolioPage() {
       subtitle={accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with virtual funds."}
       actions={
         <>
+          {accounts.length > 1 && <AccountSelect align="bottom-end" className="w-56" />}
           <button
             type="button"
             onClick={() => {

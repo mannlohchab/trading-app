@@ -8,6 +8,8 @@ import { Text } from '@/components/ui/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { InstrumentRowSkeleton } from '@/components/ui/Skeleton';
+import { PaperAccountSelect } from '@/components/trading/PaperAccountSelect';
+import { usePaperAccounts } from '@/hooks/use-paper-accounts';
 import { PaperOrders } from '@/components/trading/PaperOrders';
 import { fetchActivity, fetchPortfolio, type PaperActivity } from '@/lib/paperTrading';
 import { PortfolioAllocationBar } from '@/components/charts/PortfolioAllocationBar';
@@ -78,18 +80,22 @@ export default function ProfileScreen() {
   const qc = useQueryClient();
 
   // Shares the order ticket's cache, so a fill shows up here straight away.
-  const overviewQuery = useQuery({
-    queryKey: ['paper-portfolio', sessionUser?.id],
-    queryFn: ({ signal }) => fetchPortfolio(sessionUser!.id, signal),
-    enabled: Boolean(sessionUser),
+  const { accounts, accountId, query: accountsQuery } = usePaperAccounts();
+  const portfolioQuery = useQuery({
+    queryKey: ['paper-portfolio', sessionUser?.id, accountId],
+    queryFn: ({ signal }) => fetchPortfolio(accountId!, signal),
+    enabled: Boolean(accountId),
     refetchInterval: 15_000,
   });
 
+  // Until the accounts load there is no portfolio to ask for: that wait, or failure, is the one to show.
+  const overviewQuery = accountId ? portfolioQuery : { ...accountsQuery, data: undefined };
+
   const txQuery = useQuery({
-    queryKey: ['transactions', sessionUser?.id],
-    enabled: Boolean(sessionUser) && (tab === 'Overview' || tab === 'Portfolio'),
+    queryKey: ['transactions', sessionUser?.id, accountId],
+    enabled: Boolean(accountId) && (tab === 'Overview' || tab === 'Portfolio'),
     refetchInterval: tab === 'Overview' || tab === 'Portfolio' ? 15_000 : false,
-    queryFn: ({ signal }) => fetchActivity(sessionUser!.id, signal),
+    queryFn: ({ signal }) => fetchActivity(accountId!, signal),
   });
 
   const data = overviewQuery.data;
@@ -110,7 +116,7 @@ export default function ProfileScreen() {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      await Promise.all([overviewQuery.refetch(), ...(tab === 'Overview' || tab === 'Portfolio' ? [txQuery.refetch()] : [])]);
+      await Promise.all([overviewQuery.refetch(), ...(accountId && (tab === 'Overview' || tab === 'Portfolio') ? [txQuery.refetch()] : [])]);
     } finally { setRefreshing(false); }
   }
 
@@ -161,6 +167,8 @@ export default function ProfileScreen() {
         <View style={styles.tabs}>
           <SegmentedTabs tabs={[...TABS]} value={tab} onChange={value => selectTab(value as Tab)} variant="insight" />
         </View>
+
+        {tab !== 'Settings' && accounts.length > 1 ? <View style={styles.accountSelect}><PaperAccountSelect /></View> : null}
 
         {tab === 'Overview' ? (
           <View style={styles.section}>
@@ -356,6 +364,7 @@ const useStyles = makeStyles((_, P) => ({
   communityDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: P.border },
 
   tabs: { paddingHorizontal: 16, paddingBottom: 16 },
+  accountSelect: { paddingHorizontal: 16, paddingBottom: 16 },
   section: { paddingHorizontal: 16 },
   kicker: { color: P.textMuted, fontSize: 12, letterSpacing: 0.3 },
   equity: { color: P.text, fontSize: 36, fontWeight: '600', letterSpacing: -0.8, marginTop: 4, fontVariant: ['tabular-nums'] },

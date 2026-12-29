@@ -262,7 +262,9 @@ const AiChatDataContext = createContext<AiChatData | null>(null);
 const AiChatActionsContext = createContext<AiChatActions | null>(null);
 
 export function AiChatProvider({ children }: { children: ReactNode }) {
-  const { symbol, setSymbol, interval, setInterval, account, openOrders, stopOrders } = useTradingStore();
+  const { symbol, setSymbol, interval, setInterval, accountId, account, openOrders, stopOrders } = useTradingStore();
+  const accountIdRef = useRef(accountId);
+  accountIdRef.current = accountId;
   /** The paper account as the terminal shows it, for the assistant's view of the terminal. */
   const tradingRef = useRef<{ account: Account | null; workingOrders: Order[] }>({ account: null, workingOrders: [] });
   tradingRef.current = { account, workingOrders: [...openOrders, ...stopOrders] };
@@ -572,7 +574,10 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       // takes a moment, and by then the page has usually changed.
       // On the Chart page the assistant also gets a picture of the chart as it is now.
       const picture = chatPageOf(pathRef.current) === "chart" ? chartPicture() : null;
-      const context: TurnContext = contextFor(chatPageOf(pathRef.current), symbolRef.current, intervalRef.current, searchRef.current, tradingRef.current);
+      const context: TurnContext = {
+        ...contextFor(chatPageOf(pathRef.current), symbolRef.current, intervalRef.current, searchRef.current, tradingRef.current),
+        ...(accountIdRef.current ? { paperAccountId: accountIdRef.current } : {}),
+      };
       const mode = chosenAiMode();
       let reply = "";
       /** The question's id once the server saved it, and whether any answer came back. */

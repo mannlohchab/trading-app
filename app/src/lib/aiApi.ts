@@ -66,7 +66,7 @@ export type AiOrigin =
   | 'home' | 'markets' | 'market' | 'instrument' | 'stock' | 'ai' | 'portfolio_holdings'
   | 'backtests' | 'backtest_result' | 'research' | 'live_test' | 'community' | 'news' | 'calendar' | 'profile';
 
-export type AiTurnContext = { mode: AiKind; symbol?: string; exchange?: string; from?: AiOrigin };
+export type AiTurnContext = { mode: AiKind; symbol?: string; exchange?: string; from?: AiOrigin; paperAccountId?: string };
 
 const ORIGINS: readonly string[] = ['home', 'markets', 'market', 'instrument', 'stock', 'ai', 'portfolio_holdings', 'backtests', 'backtest_result', 'research', 'live_test', 'community', 'news', 'calendar', 'profile'];
 export const asAiOrigin = (value: unknown): AiOrigin | undefined => (typeof value === 'string' && ORIGINS.includes(value) ? value as AiOrigin : undefined);

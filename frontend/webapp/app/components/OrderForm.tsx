@@ -14,6 +14,7 @@ import { useTerminal } from "../lib/terminal-bridge/bridge";
 import { useQuote, useTradingStore, type ActionResult } from "../lib/trading-store";
 import type { OrderType, PaperExchange, Side, TimeInForce } from "../lib/types";
 import { usePriceFlash } from "../lib/use-price-flash";
+import { AccountSelect } from "./AccountSelect";
 import { AccountMargin } from "./portfolio/AccountMargin";
 import { CloseIcon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
@@ -93,13 +94,14 @@ function usePaperInstrument(accountId: string | undefined, symbol: string, excha
 }
 
 export function OrderForm({ onClose }: { onClose?: () => void }) {
-  const { account, symbol } = useTradingStore();
+  const { symbol } = useTradingStore();
   const exchange = exchangeOf(symbol);
-  return <OrderTicket key={`${account?.id}:${exchange}:${symbol}`} exchange={exchange} onClose={onClose} />;
+  // Not keyed by account: a typed order stays when the trader switches accounts.
+  return <OrderTicket key={`${exchange}:${symbol}`} exchange={exchange} onClose={onClose} />;
 }
 
 function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?: () => void }) {
-  const { symbol, account, accountError, accountStale, placeOrder, orderSideFocus, setOrderSideFocus } = useTradingStore();
+  const { symbol, account, accounts, accountId, accountError, accountStale, placeOrder, orderSideFocus, setOrderSideFocus } = useTradingStore();
   const { ticker } = useQuote();
   const { toast } = useToast();
   const candles = useCandleColors();
@@ -130,6 +132,8 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const draft = useOrderDraft();
 
   useEffect(() => setSide(orderSideFocus), [orderSideFocus]);
+  // What the server said was about the other account.
+  useEffect(() => { setServerError(null); setClosedRequest(undefined); }, [accountId]);
   useEffect(() => {
     if (!draft || draft.symbol !== symbol) return;
     setSide(draft.side);
@@ -258,9 +262,11 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const expires = Date.parse(expiry);
   if (type !== "market" && tif === "GTD" && !(expires > Date.now())) validation.expiresAt = "Choose a date and time in the future.";
 
+  const paused = accounts.find((a) => a.id === account?.id && a.status === "PAUSED");
   const immediate = type === "market" || tif === "IOC" || tif === "FOK";
   const blocked = !exchange ? "Paper trading is available for forex, gold and crypto."
     : !account ? accountError || "Loading your paper account…"
+    : paused ? `${paused.name} is paused and can't take new orders. Pick another account to trade.`
     : !instrument ? instrumentError || "Loading trading rules…"
     : accountStale ? "Waiting for updated account balances."
     : closed && immediate ? "Choose an order that can wait for the market to reopen."
@@ -333,6 +339,10 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
       </header>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="space-y-1 text-body text-ex-muted">
+          <span aria-hidden>Account</span>
+          <AccountSelect disabled={submitting} />
+        </div>
         {exchange && <>
           <div className="grid grid-cols-2 gap-2" role="group" aria-label="Order side">
             <SideTile side="sell" active={side === "sell"} price={bid} precision={precision} symbol={symbol} color={candles.down} onClick={() => changeSide("sell")} />

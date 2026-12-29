@@ -15,8 +15,8 @@ import { fetchCandles, fetchTickerList } from '@/lib/marketData';
 import { marketAssets } from '@/lib/marketAssets';
 import { PaperOrderTicket } from '@/components/trading/PaperOrderTicket';
 import { marketMetadata, marketSourceLabel } from '@/lib/format';
+import { usePaperAccounts } from '@/hooks/use-paper-accounts';
 import { fetchChartTrades } from '@/lib/paperTrading';
-import { useAuth } from '@/store/auth';
 import { Fonts, Palettes, type ColorScheme, type PaletteColors } from '@/constants/theme';
 import { makeStyles, useColorScheme } from '@/hooks/use-theme';
 
@@ -125,7 +125,7 @@ export default function InstrumentScreen() {
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
   const [orderBusy, setOrderBusy] = useState(false);
 
-  const userId = useAuth(s => s.user?.id);
+  const { userId, accountId } = usePaperAccounts();
   const loadCandles = useLiveCandles(symbol, exchange, timeframe);
   const candlesQuery = useQuery({
     queryKey: ['candles', symbol, exchange, timeframe],
@@ -135,10 +135,10 @@ export default function InstrumentScreen() {
   });
 
   const tradesQuery = useQuery({
-    queryKey: ['paper-orders', 'chart', userId, exchange, symbol],
-    enabled: Boolean(userId),
+    queryKey: ['paper-orders', 'chart', userId, accountId, exchange, symbol],
+    enabled: Boolean(accountId),
     refetchInterval: 15_000,
-    queryFn: ({ signal }) => fetchChartTrades(userId!, symbol, exchange, signal),
+    queryFn: ({ signal }) => fetchChartTrades(accountId!, symbol, exchange, signal),
   });
 
   const feedStatus = useLiveMarket([`${exchange}:${symbol}`]);

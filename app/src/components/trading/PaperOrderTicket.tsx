@@ -2,39 +2,41 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
+import { usePaperAccounts } from '@/hooks/use-paper-accounts';
 import { makeStyles, usePalette } from '@/hooks/use-theme';
 import { DEMO_MODE } from '@/lib/demoMode';
 import { formatMarketPrice, formatUsd, marketMetadata } from '@/lib/format';
 import { fetchQuote } from '@/lib/marketData';
 import { fetchPortfolio, orderProblem, placeOrder, requiredCash, sellableQuantity, type OrderDraft } from '@/lib/paperTrading';
-import { useAuth } from '@/store/auth';
+import { PaperAccountSelect } from './PaperAccountSelect';
 
-type Submission = { symbol: string; side: 'BUY' | 'SELL'; orderType: 'MARKET' | 'LIMIT'; quantity: string; limitPrice?: string; clientOrderId: string };
+type Submission = { accountId: string; symbol: string; side: 'BUY' | 'SELL'; orderType: 'MARKET' | 'LIMIT'; quantity: string; limitPrice?: string; clientOrderId: string };
 export function PaperOrderTicket({ symbol, exchange, initialSide, onBusyChange }: {
   symbol: string; exchange: string; initialSide: 'BUY' | 'SELL'; onBusyChange: (busy: boolean) => void;
 }) {
   const styles = useStyles();
   const Palette = usePalette();
-  const userId = useAuth(s => s.user?.id);
+  const { userId, accountId, query: accountsQuery } = usePaperAccounts();
   const qc = useQueryClient();
   const [draft, setDraft] = useState<OrderDraft>({ symbol, exchange, side: initialSide, orderType: 'MARKET', quantity: '', limitPrice: '' });
   const requestId = useRef<string | null>(null);
   const submitting = useRef(false);
   const metadata = marketMetadata({ symbol, exchange });
-  const portfolio = useQuery({ queryKey: ['paper-portfolio', userId], enabled: Boolean(userId), retry: false, refetchInterval: 30_000,
-    queryFn: ({ signal }) => fetchPortfolio(userId!, signal) });
+  const portfolio = useQuery({ queryKey: ['paper-portfolio', userId, accountId], enabled: Boolean(accountId), retry: false, refetchInterval: 30_000,
+    queryFn: ({ signal }) => fetchPortfolio(accountId!, signal) });
   const quote = useQuery({ queryKey: ['quote', symbol, exchange], retry: false, refetchInterval: 15_000,
     queryFn: ({ signal }) => fetchQuote(symbol, signal) });
   const mutation = useMutation({
-    mutationFn: (body: Submission) => placeOrder(userId!, body),
+    mutationFn: ({ accountId: on, ...body }: Submission) => placeOrder(on, body),
     onSettled: () => {
       submitting.current = false;
-      for (const key of ['paper-portfolio', 'profile-overview', 'transactions', 'paper-orders']) void qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ['paper-accounts', 'paper-portfolio', 'profile-overview', 'transactions', 'paper-orders']) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
   useEffect(() => { onBusyChange(mutation.isPending); }, [mutation.isPending, onBusyChange]);
   const available = sellableQuantity(portfolio.data, symbol, exchange);
-  const problem = portfolio.isError ? 'Could not load your account balance. Refresh before trading.'
+  const problem = accountsQuery.isError && !accountId ? 'Could not load your paper accounts. Refresh before trading.'
+    : portfolio.isError ? 'Could not load your account balance. Refresh before trading.'
     : quote.isError ? 'Market prices are unavailable. Refresh before trading.'
     : orderProblem({ ...draft, portfolio: portfolio.data, quote: quote.data?.quote, isDemo: DEMO_MODE || quote.data?.isDemo });
   const price = draft.orderType === 'LIMIT' ? Number(draft.limitPrice) : quote.data?.quote.ltp;
@@ -46,13 +48,17 @@ export function PaperOrderTicket({ symbol, exchange, initialSide, onBusyChange }
     setDraft(current => ({ ...current, ...update })); requestId.current = null; mutation.reset();
   }
   function submit() {
-    if (problem || submitting.current || mutation.isSuccess) return;
+    if (problem || !accountId || submitting.current || mutation.isSuccess) return;
     submitting.current = true;
     requestId.current ??= `paper-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-    mutation.mutate({ symbol, side: draft.side, orderType: draft.orderType, quantity: draft.quantity.trim(),
+    mutation.mutate({ accountId, symbol, side: draft.side, orderType: draft.orderType, quantity: draft.quantity.trim(),
       ...(draft.orderType === 'LIMIT' ? { limitPrice: draft.limitPrice.trim() } : {}), clientOrderId: requestId.current });
   }
+  const limits = portfolio.data?.limits;
   return <View style={styles.ticket}>
+    <Text>Account</Text>
+    {/* Switching keeps the order as typed; it only clears the last result and its request id. */}
+    <PaperAccountSelect disabled={mutation.isPending} onChange={() => edit({})} />
     <View style={styles.switcher}>{(['BUY', 'SELL'] as const).map(side => <Pressable key={side} accessibilityRole="button"
       accessibilityState={{ selected: draft.side === side }} disabled={mutation.isPending} onPress={() => edit({ side })}
       style={[styles.option, draft.side === side && { backgroundColor: side === 'BUY' ? Palette.chartUp : Palette.chartDown }]}>
@@ -61,6 +67,8 @@ export function PaperOrderTicket({ symbol, exchange, initialSide, onBusyChange }
     <View style={styles.row}><Text>Available cash</Text><Text style={styles.value}>{portfolio.data ? formatUsd(portfolio.data.availableCash) : '—'}</Text></View>
     <View style={styles.row}><Text>Available to sell</Text><Text style={styles.value}>{portfolio.data ? available : '—'} {symbol.replace(/USDT$/, '')}</Text></View>
     {!!portfolio.data?.reservedCash && <Text style={styles.note}>{formatUsd(portfolio.data.reservedCash)} reserved for pending buys.</Text>}
+    {portfolio.data && <View style={styles.row}><Text>Margin in positions</Text><Text style={styles.value}>{formatUsd(portfolio.data.invested)}</Text></View>}
+    {limits && <View style={styles.row}><Text>Open positions / orders</Text><Text style={styles.value}>{limits.openPositions} of {limits.maxOpenPositions} / {limits.openOrders} of {limits.maxOpenOrders}</Text></View>}
     <View style={styles.switcher}>{(['MARKET', 'LIMIT'] as const).map(orderType => <Pressable key={orderType} accessibilityRole="button"
       accessibilityState={{ selected: draft.orderType === orderType }} disabled={mutation.isPending} onPress={() => edit({ orderType })}
       style={[styles.option, draft.orderType === orderType && styles.activeType]}><Text>{orderType === 'MARKET' ? 'Market' : 'Limit'}</Text></Pressable>)}</View>
@@ -84,7 +92,7 @@ export function PaperOrderTicket({ symbol, exchange, initialSide, onBusyChange }
       style={[styles.submit, { backgroundColor: draft.side === 'BUY' ? Palette.chartUp : Palette.chartDown }, (Boolean(problem) || mutation.isPending || mutation.isSuccess) && styles.disabled]}>
       {mutation.isPending ? <ActivityIndicator color={Palette.onAccent} /> : <Text style={styles.submitText}>{mutation.isSuccess ? 'Order submitted' : draft.side === 'BUY' ? 'Place buy order' : 'Place sell order'}</Text>}
     </Pressable>
-    <Pressable accessibilityRole="button" disabled={mutation.isPending} onPress={() => { void portfolio.refetch(); void quote.refetch(); }}><Text style={styles.link}>Refresh balance and quote</Text></Pressable>
+    <Pressable accessibilityRole="button" disabled={mutation.isPending} onPress={() => { void accountsQuery.refetch(); if (accountId) void portfolio.refetch(); void quote.refetch(); }}><Text style={styles.link}>Refresh balance and quote</Text></Pressable>
     <Text style={styles.note}>Virtual USDT on live Binance prices, no leverage or short selling. Market orders fill at the bid/ask with 0.1% commission; limit orders fill when the live price reaches them. The server checks your balance and holdings again before filling.</Text>
   </View>;
 }

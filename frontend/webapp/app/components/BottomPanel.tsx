@@ -401,7 +401,8 @@ function Screener() {
 function AccountSummary({ roomy, shown, onShownChange }: { roomy: boolean; shown: boolean; onShownChange: (shown: boolean) => void }) {
   // With the tabs showing, the summary needs a wide screen; a collapsed blotter has room for it.
   const show = roomy ? "md:flex" : "xl:flex";
-  const { account, accountStatus } = useTradingStore();
+  const { accounts, account, accountStatus } = useTradingStore();
+  const accountName = accounts.length > 1 ? accounts.find((a) => a.id === account?.id)?.name : undefined;
   const label = shown ? "Hide account figures" : "Show account figures";
   const tip = useTooltip(label, undefined, "top");
   if (!account) {
@@ -417,6 +418,11 @@ function AccountSummary({ roomy, shown, onShownChange }: { roomy: boolean; shown
     <div className={`my-auto ml-auto hidden shrink-0 items-center gap-2 pl-3 ${show}`}>
       {shown && (
         <dl className="flex items-center gap-4 font-mono text-label text-ex-muted">
+          {accountName && (
+            <Stat label="Account">
+              <span className="inline-block max-w-32 truncate align-bottom text-ex-text">{accountName}</span>
+            </Stat>
+          )}
           <Stat label="Equity">
             <span className="text-ex-text">{account.equity !== null ? formatUsd(account.equity, 2) : "—"}</span>
           </Stat>

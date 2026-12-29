@@ -2,7 +2,7 @@ import type { Account, Fill, Order, OrderStatus, OrderType, PaperAccountSettings
 import { apiFetch } from "./client";
 import { closePosition as closePaperPosition } from "./paper-orders";
 
-export type PaperAccount = Partial<PaperAccountSettings> & { id: string; name: string; status: string; currency: string };
+export type PaperAccount = Partial<PaperAccountSettings> & { id: string; name: string; status: string; currency: string; cashBalance?: string; createdAt?: string };
 
 type Decimal = string | number;
 
@@ -72,15 +72,24 @@ const time = (value: string | null | undefined) => (value ? new Date(value).getT
 
 let accountRequest: { userId: string; promise: Promise<string> } | null = null;
 
-/** The user's active paper account id, creating it on first use. One request per user at a time. */
+/** The user's open accounts, oldest first: the first one made is the primary account. Closed ones are left out. */
+export function openAccounts(accounts: PaperAccount[]): PaperAccount[] {
+  return accounts
+    .filter((a) => a.status !== "CLOSED")
+    .sort((a, b) => time(a.createdAt) - time(b.createdAt));
+}
+
+/** The account to trade on: the one picked before if it is still open, else the first active one, else a paused one. */
+export function startingAccount(accounts: PaperAccount[], picked: string | null): PaperAccount | undefined {
+  return accounts.find((a) => a.id === picked) ?? accounts.find((a) => a.status === "ACTIVE") ?? accounts[0];
+}
+
+/** The id of the paper account in use, opening the first account when there is none. One request per user at a time. */
 export function paperAccountId(userId: string): Promise<string> {
   if (accountRequest?.userId === userId) return accountRequest.promise;
   const promise = (async () => {
-    const accounts = await listPaperAccounts();
-    const selection = savedPaperAccount(userId);
-    const active = accounts.find((a) => a.id === selection && a.status === "ACTIVE")
-      ?? accounts.find((a) => a.status === "ACTIVE");
-    if (active) return active.id;
+    const account = startingAccount(await listPaperAccounts(), savedPaperAccount(userId));
+    if (account) return account.id;
     const created = await apiFetch<PaperAccount>("/api/v1/paper/accounts", {
       method: "POST",
       body: { name: "Main", initialBalance: STARTING_BALANCE },
@@ -96,7 +105,7 @@ export function paperAccountId(userId: string): Promise<string> {
 
 const accountKey = (userId: string) => `paper.active-account.${userId}`;
 
-function savedPaperAccount(userId: string) {
+export function savedPaperAccount(userId: string) {
   try {
     return window.localStorage.getItem(accountKey(userId));
   } catch {
@@ -113,9 +122,10 @@ export function selectPaperAccount(userId: string, accountId: string) {
   }
 }
 
+/** The user's open paper accounts, primary first. */
 export async function listPaperAccounts(signal?: AbortSignal): Promise<PaperAccount[]> {
-  const { accounts } = await apiFetch<{ accounts: PaperAccount[] }>("/api/v1/paper/accounts?limit=10", { signal });
-  return accounts;
+  const { accounts } = await apiFetch<{ accounts: PaperAccount[] }>("/api/v1/paper/accounts?limit=200", { signal });
+  return openAccounts(accounts);
 }
 
 export function createPaperAccount(name: string, initialBalance: string, settings: PaperAccountSettings): Promise<PaperAccount> {
@@ -127,6 +137,11 @@ export function createPaperAccount(name: string, initialBalance: string, setting
 
 export function updatePaperAccount(accountId: string, settings: Partial<PaperAccountSettings>): Promise<PaperAccount> {
   return apiFetch(`/api/v1/paper/accounts/${encodeURIComponent(accountId)}`, { method: "PATCH", body: settings });
+}
+
+/** Closes an account for good. The server refuses while it has open positions, orders or running strategies. */
+export async function closePaperAccount(accountId: string): Promise<void> {
+  await apiFetch(`/api/v1/paper/accounts/${encodeURIComponent(accountId)}`, { method: "PATCH", body: { status: "CLOSED" } });
 }
 
 export function fetchPaperInstrument(accountId: string, symbol: string, exchange: PaperExchange, signal?: AbortSignal) {

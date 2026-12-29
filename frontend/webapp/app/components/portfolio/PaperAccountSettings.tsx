@@ -1,9 +1,12 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { humanizeApiError } from "../../lib/api/client";
-import { BALANCE_LIMITS, createPaperAccount, LEVERAGE_LIMITS, listPaperAccounts, STARTING_BALANCE, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
+import { BALANCE_LIMITS, closePaperAccount, createPaperAccount, LEVERAGE_LIMITS, STARTING_BALANCE, startingAccount, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
 import { useTradingStore } from "../../lib/trading-store";
 import type { Account, PaperAccountSettings as Settings } from "../../lib/types";
 import { Panel } from "../shell/Page";
+import { Button } from "../ui/Button";
+import { Modal } from "../ui/Modal";
+import { useToast } from "../ui/Toast";
 
 const INPUT = "h-9 w-full rounded-lg border border-ex-field bg-ex-well px-2 text-body text-ex-text focus:border-ex-accent";
 const BUTTON = "press rounded-full border border-ex-border px-4 py-1.5 text-body font-medium text-ex-text hover:bg-ex-panel-2 disabled:opacity-50";
@@ -16,9 +19,8 @@ export function PaperAccountSettings({ account }: { account: Account }) {
 }
 
 function AccountSettingsForm({ account }: { account: Account }) {
-  const { refreshTrading, switchPaperAccount } = useTradingStore();
-  const [accounts, setAccounts] = useState<PaperAccount[]>([]);
-  const [listingError, setListingError] = useState("");
+  const { accounts, refreshTrading, switchPaperAccount } = useTradingStore();
+  const [deleting, setDeleting] = useState<PaperAccount | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [balance, setBalance] = useState(STARTING_BALANCE);
@@ -27,14 +29,7 @@ function AccountSettingsForm({ account }: { account: Account }) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
-  useEffect(() => {
-    const abort = new AbortController();
-    listPaperAccounts(abort.signal)
-      .then((items) => setAccounts(items.filter((item) => item.status === "ACTIVE")))
-      .catch((err) => { if (!abort.signal.aborted) setListingError(humanizeApiError(err)); });
-    return () => abort.abort();
-  }, []);
-
+  const inUse = accounts.find((a) => a.id === account.id);
   const current = creating ? DEFAULTS : account;
   const accountType = edits.accountType ?? current.accountType ?? DEFAULTS.accountType;
   const forexLeverage = edits.forexLeverage ?? String(current.forexLeverage ?? DEFAULTS.forexLeverage);
@@ -90,7 +85,6 @@ function AccountSettingsForm({ account }: { account: Account }) {
             </select>
           </label>
         )}
-        {!creating && listingError && <p className="text-body text-ex-muted" role="status">{listingError}</p>}
         {creating && <label className="block max-w-xs space-y-1 text-body text-ex-muted">
           <span>Account name</span>
           <input className={INPUT} value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
@@ -144,10 +138,57 @@ function AccountSettingsForm({ account }: { account: Account }) {
             setError("");
             setStatus("");
           }}>{creating ? "Cancel" : "New paper account"}</button>
+          {!creating && inUse && accounts.length > 1 && (
+            <button className="press rounded-full px-4 py-1.5 text-body font-medium text-ex-down hover:bg-ex-panel-2 disabled:opacity-50" type="button" disabled={pending} onClick={() => setDeleting(inUse)}>
+              Delete account
+            </button>
+          )}
         </div>
         {error && <p role="alert" className="text-body text-ex-down">{error}</p>}
         {status && <p role="status" className="text-body text-ex-up">{status}</p>}
       </form>
+      {deleting && <DeleteDialog account={deleting} onClose={() => setDeleting(null)} />}
     </Panel>
+  );
+}
+
+function DeleteDialog({ account, onClose }: { account: PaperAccount; onClose: () => void }) {
+  const { accounts, switchPaperAccount } = useTradingStore();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const next = startingAccount(accounts.filter((a) => a.id !== account.id), null);
+
+  async function confirm() {
+    if (!next) return;
+    setBusy(true);
+    setError("");
+    try {
+      await closePaperAccount(account.id);
+    } catch (err) {
+      setError(humanizeApiError(err));
+      setBusy(false);
+      return;
+    }
+    toast({ tone: "success", title: `${account.name} deleted` });
+    onClose();
+    switchPaperAccount(next.id);
+  }
+
+  return (
+    <Modal open onClose={onClose} label={`Delete ${account.name}`} className="max-w-sm" position="center">
+      <div className="space-y-4 p-5">
+        <h2 className="break-words text-control font-semibold text-ex-text">Delete {account.name}?</h2>
+        <p className="text-body text-ex-muted">
+          It disappears from your accounts with its balance and trade history, and you can't bring it back.
+          {next && ` You'll go back to trading on ${next.name}.`}
+        </p>
+        {error && <p role="alert" className="text-body text-ex-down">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button data-autofocus onClick={onClose}>Cancel</Button>
+          <Button variant="danger" disabled={busy} onClick={() => void confirm()}>{busy ? "Deleting…" : "Delete account"}</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
