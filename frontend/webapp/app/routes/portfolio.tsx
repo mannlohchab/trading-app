@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import type { Route } from "./+types/portfolio";
 import { AccountSelect } from "../components/AccountSelect";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
+import { ChallengeDashboard } from "../components/portfolio/ChallengeDashboard";
 import { ViewOnChartButton, useViewOnChart } from "../components/portfolio/ViewOnChart";
 import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
 import type { AccountsDialogMode } from "../components/portfolio/PaperAccountSettings";
@@ -61,6 +62,7 @@ export default function PortfolioPage() {
         </>
       }
     >
+      {accountStatus === "ready" && account?.challenge && <ChallengeDashboard account={account} challenge={account.challenge} />}
       <div className="stagger mb-6 grid grid-cols-4 gap-3 max-lg:grid-cols-2">
         {accountStatus === "error" ? (
           <p role="alert" className="surface col-span-full rounded-2xl px-5 py-6 text-center text-body text-ex-down">

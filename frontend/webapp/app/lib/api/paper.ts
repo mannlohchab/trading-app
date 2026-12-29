@@ -196,6 +196,7 @@ function toAccount(b: BackendPortfolio): Account {
     challenge: b.challenge,
     totalSwap: n(b.totalSwap),
     startingBalance: Number(b.initialBalance),
+    cashBalance: Number(b.cashBalance),
     available: Number(b.availableBalance),
     reserved: Number(b.reservedBalance),
     equity: priced ? Number(b.totalEquity) : null,

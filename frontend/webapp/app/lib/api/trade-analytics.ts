@@ -21,6 +21,7 @@ export interface PastTrade {
   /** Share of the money put in: 0.05 is 5%. */
   returnPct: number | null;
   exit: string;
+  hadStop?: boolean;
 }
 
 export interface TradeAnalytics {

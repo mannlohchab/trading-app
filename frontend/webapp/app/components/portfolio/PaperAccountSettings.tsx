@@ -14,13 +14,14 @@ const INPUT = "h-9 w-full rounded-lg border border-ex-field bg-ex-well px-2 text
 const BUTTON = "press rounded-full border border-ex-border px-4 py-1.5 text-body font-medium text-ex-text hover:bg-ex-panel-2 disabled:opacity-50";
 const MAX_LEVERAGE = Math.min(LEVERAGE_LIMITS.forex, LEVERAGE_LIMITS.crypto);
 const BALANCES = [500, 1_000, 5_000, 10_000, 50_000, 100_000];
-const CHALLENGE_FIELDS: { key: keyof ChallengeRules; label: string; min: number; max: number }[] = [
+type ChallengeField = Exclude<keyof ChallengeRules, "dailyLimitAction">;
+const CHALLENGE_FIELDS: { key: ChallengeField; label: string; min: number; max: number }[] = [
   { key: "profitTargetPct", label: "Profit target %", min: 1, max: 100 },
   { key: "maxDailyLossPct", label: "Daily loss limit %", min: 0.5, max: 50 },
   { key: "maxTotalLossPct", label: "Maximum loss %", min: 1, max: 50 },
 ];
 const CHALLENGE_DEFAULTS = { profitTargetPct: "10", maxDailyLossPct: "5", maxTotalLossPct: "10" };
-const CHALLENGE_LABEL = { ACTIVE: "Challenge", PASSED: "Passed", FAILED: "Failed" };
+const CHALLENGE_LABEL = { ACTIVE: "Ongoing", PASSED: "Passed", FAILED: "Not passed" };
 const CHALLENGE_TONE = { ACTIVE: "text-ex-accent", PASSED: "text-ex-up", FAILED: "text-ex-down" };
 const ENDED_BECAUSE = { PROFIT_TARGET: "the profit target was reached", DAILY_LOSS: "the daily loss limit was hit", MAX_LOSS: "the maximum loss was hit" };
 const whole = (value: number) => value.toLocaleString("en-US");
@@ -97,7 +98,8 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
   const [name, setName] = useState("");
   const [balance, setBalance] = useState(STARTING_BALANCE);
   const [isChallenge, setIsChallenge] = useState(false);
-  const [rules, setRules] = useState<Record<keyof ChallengeRules, string>>(CHALLENGE_DEFAULTS);
+  const [rules, setRules] = useState<Record<ChallengeField, string>>(CHALLENGE_DEFAULTS);
+  const [pauseDaily, setPauseDaily] = useState(false);
   const [editedLeverage, setEditedLeverage] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -126,7 +128,7 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
     }
     let challenge: ChallengeRules | undefined;
     if (creating && isChallenge) {
-      challenge = { profitTargetPct: Number(rules.profitTargetPct), maxDailyLossPct: Number(rules.maxDailyLossPct), maxTotalLossPct: Number(rules.maxTotalLossPct) };
+      challenge = { profitTargetPct: Number(rules.profitTargetPct), maxDailyLossPct: Number(rules.maxDailyLossPct), maxTotalLossPct: Number(rules.maxTotalLossPct), dailyLimitAction: pauseDaily ? "PAUSE" : "FAIL" };
       if (CHALLENGE_FIELDS.some(({ key, min, max }) => !(challenge![key] >= min && challenge![key] <= max))) {
         setError(`Enter ${CHALLENGE_FIELDS.map((f) => `${f.label.replace(" %", "").toLowerCase()} from ${f.min} to ${f.max}%`).join(", ")}.`);
         return;
@@ -198,8 +200,17 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
               </label>
             ))}
           </div>
+          <fieldset className="space-y-1 text-body text-ex-muted" disabled={pending}>
+            <legend className="mb-1">When the daily loss limit is hit</legend>
+            {[[false, "Fail the challenge"], [true, "Only stop new trades until 5 pm New York"]].map(([value, label]) => (
+              <label key={String(value)} className="flex items-center gap-2 text-ex-text">
+                <input type="radio" name="daily-limit-action" className="accent-ex-accent" checked={pauseDaily === value} onChange={() => setPauseDaily(value as boolean)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
           <p id="paper-challenge-help" className="text-label text-ex-muted">
-            Percentages are of the starting balance. You pass when closed profit reaches the target with no open positions. You fail if equity, including open positions, hits a loss limit; positions are then closed. The daily limit restarts at 5 pm New York time. Rules can't be changed later.
+            Percentages are of the starting balance. You pass when closed profit reaches the target with no open positions. The loss limits include open positions. Hitting the maximum loss always fails the challenge and closes positions. If the daily limit only stops new trades, waiting orders are cancelled and open positions stay. The daily limit restarts at 5 pm New York time. Rules can't be changed later.
           </p>
         </div>}
         <label className="block max-w-xs space-y-1 text-body text-ex-muted">
@@ -232,13 +243,13 @@ function ChallengeSummary({ challenge, currency }: { challenge: Challenge; curre
   const money = (value: string) => `${formatUsd(Number(value), 2)} ${moneyUnit(currency ?? "USDT")}`;
   const rows = [
     ["Profit target", `Reach ${money(challenge.targetBalance)} (+${challenge.profitTargetPct}%)`],
-    ["Daily loss limit", `Equity above ${money(challenge.dailyLossEquity)} today (${challenge.maxDailyLossPct}%)`],
+    ["Daily loss limit", `Equity above ${money(challenge.dailyLossEquity)} today (${challenge.maxDailyLossPct}%), ${challenge.dailyLimitAction === "PAUSE" ? "stops new trades" : "fails"}`],
     ["Maximum loss", `Equity above ${money(challenge.maxLossEquity)} (${challenge.maxTotalLossPct}%)`],
   ];
   return (
     <div className="rounded-lg border border-ex-border p-3 text-body">
       <p className={`font-semibold ${CHALLENGE_TONE[challenge.status]}`}>
-        Prop firm challenge: {challenge.status === "ACTIVE" ? "in progress" : `${challenge.status.toLowerCase()}${challenge.reason ? `, ${ENDED_BECAUSE[challenge.reason]}` : ""}`}
+        Prop firm challenge: {challenge.status === "ACTIVE" ? "ongoing" : `${CHALLENGE_LABEL[challenge.status].toLowerCase()}${challenge.reason ? `, ${ENDED_BECAUSE[challenge.reason]}` : ""}`}
       </p>
       <dl className="mt-2 space-y-1">
         {rows.map(([term, detail]) => (

@@ -17,6 +17,8 @@ export interface ChallengeRules {
   profitTargetPct: number;
   maxDailyLossPct: number;
   maxTotalLossPct: number;
+  /** The daily limit fails the challenge (also when absent) or only stops new trades for the day. */
+  dailyLimitAction?: "FAIL" | "PAUSE";
 }
 
 /** A prop firm challenge as the server judges it; money in the account's currency. */
@@ -26,6 +28,12 @@ export interface Challenge extends ChallengeRules {
   targetBalance: string;
   maxLossEquity: string;
   dailyLossEquity: string;
+  /** Equity the trading day started with, and when that day ends (unix ms). */
+  dayStartEquity: string;
+  dayEnd: number;
+  endedAt?: string;
+  pausedUntil?: number;
+  record?: { peakBalance: string; peakEquity: string; dayWorstLoss: string; worstDailyLoss: string };
 }
 
 export type OrderStatus = "open" | "filled" | "canceled" | "rejected" | "expired";
@@ -135,6 +143,8 @@ export interface Account extends Partial<PaperAccountSettings> {
   challenge?: Challenge | null;
   id: string;
   startingBalance: number;
+  /** Cash: the starting balance plus everything closed trades and costs added to it. */
+  cashBalance: number;
   /** Free margin available for new orders. */
   available: number;
   reserved: number;

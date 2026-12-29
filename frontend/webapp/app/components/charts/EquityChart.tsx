@@ -9,7 +9,7 @@ export interface EquityPoint {
 const PAD = { l: 8, r: 8, t: 10, b: 18 };
 
 /** Equity curve as an inline SVG area chart, with a baseline at the starting value and a hover readout. */
-export function EquityChart({ points, height = 200, currency = "USD", baseline }: { points: EquityPoint[]; height?: number; currency?: string; baseline?: number }) {
+export function EquityChart({ points, height = 200, currency = "USD", baseline, lines = [] }: { points: EquityPoint[]; height?: number; currency?: string; baseline?: number; lines?: { value: number; label: string; color: string }[] }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(640);
@@ -26,7 +26,7 @@ export function EquityChart({ points, height = 200, currency = "USD", baseline }
 
   const t0 = points[0]!.time;
   const t1 = points[points.length - 1]!.time;
-  const values = points.map((p) => p.equity).concat(baseline != null ? [baseline] : []);
+  const values = points.map((p) => p.equity).concat(baseline != null ? [baseline] : [], lines.map((l) => l.value));
   const lo = Math.min(...values);
   const hi = Math.max(...values);
   const span = hi - lo || 1;
@@ -57,6 +57,12 @@ export function EquityChart({ points, height = 200, currency = "USD", baseline }
           </linearGradient>
         </defs>
         <line x1={PAD.l} x2={W - PAD.r} y1={base} y2={base} stroke="var(--color-ex-border-strong)" strokeDasharray="4 4" />
+        {lines.map((l) => (
+          <g key={l.label}>
+            <line x1={PAD.l} x2={W - PAD.r} y1={y(l.value)} y2={y(l.value)} stroke={l.color} strokeOpacity="0.6" strokeDasharray="2 4" />
+            <text x={W - PAD.r} y={y(l.value) + (y(l.value) < height / 2 ? 11 : -4)} textAnchor="end" fill={l.color} fontSize="10">{l.label}</text>
+          </g>
+        ))}
         <path d={area} fill={`url(#${id})`} />
         <path d={line} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" />
         {h && (
