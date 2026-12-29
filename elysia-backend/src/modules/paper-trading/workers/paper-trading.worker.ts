@@ -22,8 +22,10 @@ import type { LiveMarketHub, ServerMessage } from '../../market/application/live
 import { LIMITS as MARKET_LIMITS } from '../../market/domain/rules';
 import type { Ticker } from '../../market/domain/types';
 import type { PaperExecutionEngine } from '../execution/paper-execution.engine';
+import type { OvernightService } from '../execution/overnight.service';
 import type { QuoteBook } from '../execution/quote-book';
-import type { OrderRepository } from '../orders/order.repository';
+import { dueOrders } from '../orders/order-expiry';
+import { OPEN_STATUSES, type OrderRepository } from '../orders/order.repository';
 import type { OrderService } from '../orders/order.service';
 import { CONVERSION_PAIRS, type CurrencyConverter } from '../accounts/currency';
 import { accountPnl, marginState, markPrice, type MarginPosition, type MarginService } from '../accounts/margin';
@@ -58,7 +60,7 @@ export class PaperTradingEngine {
   constructor(private readonly deps: {
     db: AppDatabase; hub: LiveMarketHub; quotes: QuoteBook; execution: PaperExecutionEngine; orders: OrderRepository; orderService: OrderService;
     positions: PositionRepository; positionService: PositionService; strategies: StrategyRunnerService; evaluator: StrategyEvaluator; signals: SignalProcessor;
-    repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; clock: { now(): Date }; log: Logger;
+    repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; overnight: OvernightService; clock: { now(): Date }; log: Logger;
   }) {}
 
   async start() {
@@ -282,12 +284,16 @@ export class PaperTradingEngine {
   /** Catches up strategies that missed events, retries stuck signals, expires market orders without a price. */
   async sweep() {
     this.counters.sweeps++;
+    for (const order of await dueOrders(this.deps.db, this.deps.clock.now())) {
+      await this.deps.orderService.endIfOpen(order.id, 'EXPIRED', 'Order reached its expiry', true);
+    }
+    await this.deps.overnight.sweep();
     await this.deps.strategies.expireDueInstances();
     for (const id of await this.deps.strategies.dueInstances()) await this.deps.strategies.schedule(id);
 
     const cutoff = new Date(this.deps.clock.now().getTime() - EXECUTION.marketOrderTimeoutMs);
     const stuck = await this.deps.db.select({ id: paperOrders.id, symbolId: paperOrders.symbolId }).from(paperOrders)
-      .where(and(eq(paperOrders.orderType, 'MARKET'), eq(paperOrders.status, 'PENDING'), lt(paperOrders.createdAt, cutoff)));
+      .where(and(eq(paperOrders.orderType, 'MARKET'), inArray(paperOrders.status, OPEN_STATUSES), lt(paperOrders.createdAt, cutoff)));
     for (const o of stuck) {
       const rules = await this.deps.repo.symbolRulesById(o.symbolId);
       const quote = rules && (await this.deps.quotes.quote(rules));

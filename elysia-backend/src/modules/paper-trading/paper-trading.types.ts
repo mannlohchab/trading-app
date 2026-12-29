@@ -1,7 +1,7 @@
 import type { Decimal } from '../backtesting';
 
 export type OrderSide = 'BUY' | 'SELL';
-export type OrderType = 'MARKET' | 'LIMIT' | 'STOP_MARKET';
+export type OrderType = 'MARKET' | 'LIMIT' | 'STOP_MARKET' | 'STOP_LIMIT';
 export type OrderStatus = 'PENDING' | 'OPEN' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELLED' | 'REJECTED' | 'EXPIRED';
 export type OrderSource = 'USER' | 'STRATEGY' | 'PROTECTIVE' | 'CLOSE' | 'LIQUIDATION';
 export type PositionSide = 'LONG' | 'SHORT';

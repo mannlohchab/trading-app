@@ -21,6 +21,13 @@ import { applyFill, reducibleQuantity, type PositionState } from '../positions/p
 import { decideFill } from './order-fill.engine';
 import type { ExecutionSettings } from './execution.types';
 import { feeFor } from './trading-costs';
+import { OPEN_STATUSES } from '../orders/order.repository';
+import { isExpired } from '../orders/order-expiry';
+import { endOrder } from '../orders/end-order';
+import { syncProtectionAfterFill } from '../positions/protection';
+import { advanceTrail } from './trailing-stop';
+import { settleOvernight, type OvernightService, type RolloverPrices } from './overnight.service';
+import { forFill } from './order-trigger';
 import { deadlineExpired } from '../strategies/strategy-deadline';
 
 export type OrderRow = typeof paperOrders.$inferSelect;
@@ -31,6 +38,11 @@ export type OrderMetadata = {
   /** Strategy entries: protective orders to place once filled. */
   protective?: { stopLossPercent?: number; takeProfitPercent?: number };
   fill?: Record<string, unknown>;
+  entryOrderId?: string;
+  protectionAfter?: number;
+  trailRevision?: string;
+  closePositionId?: string;
+  closeClientOrderId?: string;
   [key: string]: unknown;
 };
 
@@ -59,25 +71,12 @@ export async function lockOpenPosition(tx: Tx, accountId: string, symbolId: stri
 }
 
 /** What a fill needs from outside its transaction: the symbol, the conversion rate and the marks of leveraged positions. */
-type FillContext = { rules: SymbolRules; rate: Decimal; marks: Marks };
-
-const forFill = (order: OrderRow, triggered = order.triggeredAt !== null) => ({
-  side: order.side as OrderSide, type: order.orderType as 'MARKET' | 'LIMIT' | 'STOP_MARKET',
-  limitPrice: order.price && dec.from(order.price), stopPrice: order.stopPrice && dec.from(order.stopPrice),
-  triggered, marketableOnArrival: (order.metadata as OrderMetadata).marketableOnArrival === true,
-});
-
-/** Ends an open order (cancel, expire or reject) and releases its reservation. Caller holds the order lock. */
-export async function endOrder(tx: Tx, ledger: LedgerWriter, order: OrderRow, status: 'CANCELLED' | 'EXPIRED' | 'REJECTED', reason: string, now: Date) {
-  const reserved = dec.from(order.reservedAmount);
-  if (!dec.isZero(reserved)) ledger.release(`order:${order.id}:release`, reserved, order.id, `Order ${status.toLowerCase()}: ${reason}`);
-  await tx.update(paperOrders).set({ status, reservedAmount: '0', rejectReason: reason, cancelledAt: now }).where(eq(paperOrders.id, order.id));
-}
+type FillContext = { rules: SymbolRules; rate: Decimal | null; marks: Marks; rolloverPrices: RolloverPrices };
 
 export class PaperExecutionEngine {
   readonly metrics: ExecutionMetrics = { fills: 0, rejectedFills: 0, failures: 0, fillLatencyMs: [] };
 
-  constructor(private readonly deps: { db: AppDatabase; repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; clock: { now(): Date }; log: Logger }) {}
+  constructor(private readonly deps: { db: AppDatabase; repo: PaperTradingRepository; rates: CurrencyConverter; margin: MarginService; overnight: OvernightService; clock: { now(): Date }; log: Logger }) {}
 
   /** Tries to execute an open order against `quote`. Safe to call repeatedly and concurrently. */
   async fill(orderId: string, quote: Quote): Promise<FillOutcome> {
@@ -101,7 +100,7 @@ export class PaperExecutionEngine {
           if (!peek) return;
           const account = (await lockAccount(tx, peek.accountId))!;
           const [order] = await tx.select().from(paperOrders).where(eq(paperOrders.id, orderId)).for('update');
-          if (!order || !['PENDING', 'OPEN'].includes(order.status)) return;
+          if (!order || !OPEN_STATUSES.some(status => status === order.status)) return;
           const ledger = new LedgerWriter(tx, account, this.deps.clock.now());
           await endOrder(tx, ledger, order, 'REJECTED', error.reason, this.deps.clock.now());
           await ledger.commit();
@@ -121,26 +120,36 @@ export class PaperExecutionEngine {
    */
   private async prepare(orderId: string, quote: Quote): Promise<FillContext | FillOutcome> {
     const [order] = await this.deps.db.select().from(paperOrders).where(eq(paperOrders.id, orderId));
-    if (!order || !['PENDING', 'OPEN'].includes(order.status)) return { outcome: 'skipped', orderId, reason: order ? `order is ${order.status}` : 'not found' };
+    if (!order || !OPEN_STATUSES.some(status => status === order.status)) return { outcome: 'skipped', orderId, reason: order ? `order is ${order.status}` : 'not found' };
     if (order.side !== 'BUY' && order.side !== 'SELL') return { outcome: 'skipped', orderId, reason: 'unsupported side' };
-    if (order.orderType === 'STOP_LIMIT') return { outcome: 'skipped', orderId, reason: 'unsupported type' };
+    if (isExpired(order, this.deps.clock.now())) return { outcome: 'skipped', orderId, reason: 'Order expired' };
+    if (quote.time <= ((order.metadata as OrderMetadata).protectionAfter ?? -Infinity)) return { outcome: 'waiting', orderId };
     const rules = await this.deps.repo.symbolRulesById(order.symbolId);
     if (!rules) throw new FillRejected('Symbol is no longer tradable');
     const decision = decideFill(forFill(order), quote, this.deps.clock.now().getTime(), { ...settingsOf(order), maxQuoteAgeMs: maxQuoteAgeMs(rules.exchange), tickSize: rules.tickSize });
     if (decision.kind === 'stale') return { outcome: 'stale', orderId, reason: `quote is ${decision.ageMs} ms old` };
-    if (decision.kind === 'wait') return { outcome: 'waiting', orderId };
+    if (decision.kind === 'wait') {
+      if (decision.reason === 'NOT_TRIGGERED' && order.trailingAnchor) await advanceTrail(this.deps.db, order, quote.last, rules.tickSize);
+      return { outcome: 'waiting', orderId };
+    }
     const rate = await this.deps.rates.rate(rules.quoteAsset);
-    if (!rate) return { outcome: 'stale', orderId, reason: `no ${rules.quoteAsset} conversion rate` };
-    return { rules, rate, marks: await this.deps.margin.marks(order.paperAccountId) };
+    if (!rate && decision.kind !== 'trigger') return { outcome: 'stale', orderId, reason: `no ${rules.quoteAsset} conversion rate` };
+    const [marks, rolloverPrices] = await Promise.all([
+      this.deps.margin.marks(order.paperAccountId),
+      this.deps.overnight.beforeFill(order.paperAccountId, rules),
+    ]);
+    return { rules, rate, marks, rolloverPrices };
   }
 
-  private async fillInTx(tx: Tx, orderId: string, quote: Quote, { rules, rate, marks }: FillContext): Promise<FillOutcome> {
-    const now = this.deps.clock.now();
+  private async fillInTx(tx: Tx, orderId: string, quote: Quote, { rules, rate, marks, rolloverPrices }: FillContext): Promise<FillOutcome> {
     const [peek] = await tx.select({ accountId: paperOrders.paperAccountId, status: paperOrders.status }).from(paperOrders).where(eq(paperOrders.id, orderId));
-    if (!peek || !['PENDING', 'OPEN'].includes(peek.status)) return { outcome: 'skipped', orderId, reason: peek ? `order is ${peek.status}` : 'not found' };
+    if (!peek || !OPEN_STATUSES.some(status => status === peek.status)) return { outcome: 'skipped', orderId, reason: peek ? `order is ${peek.status}` : 'not found' };
     const account = (await lockAccount(tx, peek.accountId))!; // account first (lock order)
     const [order] = await tx.select().from(paperOrders).where(eq(paperOrders.id, orderId)).for('update');
-    if (!order || !['PENDING', 'OPEN'].includes(order.status)) return { outcome: 'skipped', orderId, reason: order ? `order is ${order.status}` : 'not found' };
+    if (!order || !OPEN_STATUSES.some(status => status === order.status)) return { outcome: 'skipped', orderId, reason: order ? `order is ${order.status}` : 'not found' };
+    const now = this.deps.clock.now();
+    if (isExpired(order, now)) return { outcome: 'skipped', orderId, reason: 'Order expired' };
+    if (quote.time <= ((order.metadata as OrderMetadata).protectionAfter ?? -Infinity)) return { outcome: 'waiting', orderId };
     if (order.source === 'STRATEGY' && order.strategyInstanceId) {
       const [instance] = await tx.select().from(paperStrategyInstances).where(eq(paperStrategyInstances.id, order.strategyInstanceId)).for('update');
       if (!instance || instance.status !== 'RUNNING' || deadlineExpired(instance.configuration, this.deps.clock.now().getTime())) throw new FillRejected('Strategy stopped, paused or reached its deadline before execution');
@@ -153,11 +162,21 @@ export class PaperExecutionEngine {
     let triggeredAt = order.triggeredAt;
     if (decision.kind === 'trigger') {
       triggeredAt = now;
-      decision = decideFill(forFill(order, true), quote, now.getTime(), fillSettings);
+      decision = decideFill(forFill(order, true, true), quote, now.getTime(), fillSettings);
     }
     if (decision.kind === 'stale') return { outcome: 'stale', orderId, reason: `quote is ${decision.ageMs} ms old` };
-    if (decision.kind !== 'fill') return { outcome: 'waiting', orderId };
+    if (decision.kind !== 'fill' || !rate) {
+      if (triggeredAt !== order.triggeredAt) {
+        await tx.update(paperOrders).set({ triggeredAt }).where(eq(paperOrders.id, order.id));
+        return { outcome: 'triggered', orderId };
+      }
+      return rate ? { outcome: 'waiting', orderId } : { outcome: 'stale', orderId, reason: `no ${rules.quoteAsset} conversion rate` };
+    }
 
+    const linked = await tx.select().from(paperOrders).where(and(
+      eq(paperOrders.paperAccountId, order.paperAccountId), eq(paperOrders.symbolId, order.symbolId), ne(paperOrders.id, order.id),
+      inArray(paperOrders.status, OPEN_STATUSES),
+    )).for('update');
     const ledger = new LedgerWriter(tx, account, now);
     const positionRow = await lockOpenPosition(tx, order.paperAccountId, order.symbolId);
     const position = positionRow && positionState(positionRow);
@@ -165,7 +184,7 @@ export class PaperExecutionEngine {
 
     let quantity = dec.from(order.quantity);
     if (order.reduceOnly) {
-      quantity = reducibleQuantity(position, side, quantity);
+      quantity = meta.closePositionId && meta.closePositionId !== positionRow?.id ? '0' : reducibleQuantity(position, side, quantity);
       if (dec.isZero(quantity)) {
         await endOrder(tx, ledger, order, 'CANCELLED', 'No position left to reduce', now);
         await ledger.commit();
@@ -173,6 +192,7 @@ export class PaperExecutionEngine {
       }
     }
     if (account.status === 'CLOSED') throw new FillRejected('Account is closed');
+    if (positionRow) await settleOvernight(tx, ledger, positionRow, rules.exchange, rules.symbol, now, rolloverPrices);
 
     const price = decision.price;
     const effect = applyFill(position, side, quantity, price);
@@ -208,7 +228,7 @@ export class PaperExecutionEngine {
     ledger.trade(`${k}:fill`, order.id, tradeMeta);
     if (closes) {
       ledger.releaseMargin(`${k}:margin-release`, marginReleased, order.id, {
-        positionId: positionRow!.id, quantity: effect.closedQuantity, cost: effect.costReleased, proceeds: dec.mul(effect.closedQuantity, price),
+        positionId: positionRow!.id, quantity: effect.closedQuantity, cost: effect.costReleased, proceeds: dec.mul(effect.closedQuantity, price), trailing: order.trailingAnchor !== null,
       });
       ledger.realize(`${k}:pnl`, realizedPnl, order.id, { positionId: positionRow!.id, quantity: effect.closedQuantity, price, rate });
     }
@@ -243,22 +263,10 @@ export class PaperExecutionEngine {
       metadata: { ...meta, fill: { quote, liquidity: decision.liquidity, reference: decision.reference, realizedPnl, rate, positionId: resultingPositionId } },
     }).where(eq(paperOrders.id, order.id));
 
-    // Linked orders: a closed or reversed position takes its reduce-only orders with it; OCO siblings go too.
-    const toCancel = await tx.select().from(paperOrders).where(and(
-      eq(paperOrders.paperAccountId, order.paperAccountId), eq(paperOrders.symbolId, order.symbolId), ne(paperOrders.id, order.id),
-      inArray(paperOrders.status, ['PENDING', 'OPEN']),
-    )).for('update');
-    for (const other of toCancel) {
-      const sibling = order.ocoGroup !== null && other.ocoGroup === order.ocoGroup;
-      if (sibling || (closesExisting && other.reduceOnly)) {
-        await endOrder(tx, ledger, other, 'CANCELLED', sibling ? 'Other order in its OCO group filled' : 'Position closed', now);
-      }
-    }
-
-    // Strategy entries: bracket the new position with its stop loss / take profit.
-    if (meta.protective && effect.after && dec.cmp(effect.openedQuantity, '0') > 0) {
-      await this.placeProtective(tx, order, effect.after, meta.protective, rules.tickSize, now);
-    }
+    await syncProtectionAfterFill(tx, ledger, {
+      order, linked, position: effect.after, previousClosed: Boolean(closesExisting), opened: opens,
+      newPosition: !positionRow || effect.reversed, now, tick: rules.tickSize, execution: settings, quote,
+    });
 
     // A gap can cost a leveraged account more than it had; like retail brokers, the rest is written off.
     if (closesExisting && positionRow.leverage > 1 && effect.after === null) await this.writeOffDebt(tx, ledger, order);
@@ -275,26 +283,6 @@ export class PaperExecutionEngine {
     const owed = dec.sub(dec.sum(open.map(p => dec.from(p.collateral))), ledger.balances.cash);
     if (dec.cmp(owed, '0') > 0) ledger.writeOff(`order:${order.id}:write-off`, owed, order.id);
   }
-
-  private async placeProtective(tx: Tx, entry: OrderRow, position: PositionState, p: NonNullable<OrderMetadata['protective']>, tick: Decimal, now: Date) {
-    const exitSide = position.side === 'LONG' ? 'SELL' : 'BUY';
-    const group = crypto.randomUUID();
-    const avg = position.averageEntryPrice;
-    const base: Omit<typeof paperOrders.$inferInsert, 'orderType'> = {
-      paperAccountId: entry.paperAccountId, userId: entry.userId, symbolId: entry.symbolId, side: exitSide, quantity: position.quantity,
-      status: 'OPEN' as const, source: 'PROTECTIVE' as const, reduceOnly: true, ocoGroup: group, strategyInstanceId: entry.strategyInstanceId,
-      strategyVersionId: entry.strategyVersionId, metadata: { execution: settingsOf(entry), entryOrderId: entry.id }, createdAt: now,
-    };
-    const pct = (n: number) => dec.div(String(n), '100');
-    if (p.stopLossPercent !== undefined) {
-      const raw = position.side === 'LONG' ? dec.mul(avg, dec.sub('1', pct(p.stopLossPercent))) : dec.mul(avg, dec.add('1', pct(p.stopLossPercent)));
-      await tx.insert(paperOrders).values({ ...base, orderType: 'STOP_MARKET', stopPrice: dec.roundToStep(raw, tick), idempotencyKey: `protect:${entry.id}:sl` });
-    }
-    if (p.takeProfitPercent !== undefined) {
-      const raw = position.side === 'LONG' ? dec.mul(avg, dec.add('1', pct(p.takeProfitPercent))) : dec.mul(avg, dec.sub('1', pct(p.takeProfitPercent)));
-      await tx.insert(paperOrders).values({ ...base, orderType: 'LIMIT', price: dec.roundToStep(raw, tick), idempotencyKey: `protect:${entry.id}:tp` });
-    }
-  }
 }
 
-export { FillRejected, PaperError };
+export { endOrder, FillRejected, PaperError };

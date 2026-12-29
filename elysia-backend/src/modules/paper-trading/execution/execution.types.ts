@@ -4,10 +4,10 @@ import type { OrderSide, OrderType } from '../paper-trading.types';
 /** What the fill rules need to know about an order. */
 export type OrderForFill = {
   side: OrderSide;
-  type: OrderType;
+  type: Exclude<OrderType, 'STOP_LIMIT'>;
   limitPrice: Decimal | null;
   stopPrice: Decimal | null;
-  /** STOP_MARKET orders that already triggered are executed as market orders. */
+  /** A stop-market that already triggered is executed as a market order. */
   triggered: boolean;
   /** A LIMIT order that could already execute when it arrived takes the current price (taker). */
   marketableOnArrival: boolean;

@@ -26,7 +26,7 @@ export function createPaperTradingModule(deps: {
   const engine = new PaperTradingEngine({
     db: deps.db, hub: deps.market.hub, quotes: services.quotes, execution: services.execution, orders: services.orderRepo, orderService: services.orders,
     positions: services.positionRepo, positionService: services.positions, strategies: services.strategies, evaluator: services.evaluator, signals: services.signalProcessor,
-    repo: services.repo, rates: services.rates, margin: services.margin, clock, log,
+    repo: services.repo, rates: services.rates, margin: services.margin, overnight: services.overnight, clock, log,
   });
   return { services, engine, jobHandler: services.strategies.jobHandler, routes: paperTradingRoutes(services, deps.requireActiveUser) };
 }

@@ -66,7 +66,7 @@ export class PortfolioService {
         realizedPnl: dec.from(p.realizedPnl), totalFees: dec.from(p.totalFees), swap: dec.from(p.swap), openedAt: p.openedAt, closedAt: p.closedAt ?? p.updatedAt,
       })),
       releases.flatMap(r => (r.positionId && r.quantity
-        ? [{ positionId: r.positionId, quantity: dec.from(r.quantity), released: dec.abs(dec.from(r.reservedDelta)), cost: r.cost && dec.from(r.cost), proceeds: r.proceeds && dec.from(r.proceeds), source: r.source, orderType: r.orderType }]
+        ? [{ positionId: r.positionId, quantity: dec.from(r.quantity), released: dec.abs(dec.from(r.reservedDelta)), cost: r.cost && dec.from(r.cost), proceeds: r.proceeds && dec.from(r.proceeds), source: r.source, orderType: r.orderType, trailing: r.trailing }]
         : [])),
     );
     const result = tradeAnalytics(all, Number(account.initialBalance), {
