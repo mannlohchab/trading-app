@@ -24,29 +24,29 @@ test('protection grows with a partially filled entry and stays paired when the s
   const id = await account();
   tick(t, 'BTCUSDT', '1000');
   const entry = (await place(id, { quantity: '25', stopLoss: '950', takeProfit: '1050' })).body;
-  expect(entry).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '10', averageFillPrice: '1001.25' });
+  expect(entry).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '10', averageFillPrice: '1000.65' });
   const { stop, take } = await legs(id);
   expect(stop).toMatchObject({ quantity: '10', stopPrice: '950', parentOrderId: entry.id });
   expect(take).toMatchObject({ quantity: '10', price: '1050', parentOrderId: entry.id, ocoGroup: stop.ocoGroup });
   await reconciled(t, id);
 
   await tickAndProcess(t, 'BTCUSDT', '1020', { quoteVolume: '204000000' });
-  expect(await getOrder(entry.id)).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '1012.806' });
+  expect(await getOrder(entry.id)).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '1012.566' });
   expect(await getOrder(stop.id)).toMatchObject({ quantity: '25', status: 'OPEN' });
   expect(await getOrder(take.id)).toMatchObject({ quantity: '25', status: 'OPEN' });
 
   t.clock.advance(16);
   await tickAndProcess(t, 'BTCUSDT', '940', { quoteVolume: '188000000' });
-  // Depth is 20. Size adds 1.25 bps to the usual 5, so 940 × 0.999375 rounds down to 939.41.
-  expect(await getOrder(stop.id)).toMatchObject({ quantity: '25', status: 'PARTIALLY_FILLED', filledQuantity: '20', averageFillPrice: '939.41', ocoGroup: stop.ocoGroup });
+  // Depth is 20. Size adds 0.25 bps to the usual 5, so 940 × 0.999475 rounds down to 939.5.
+  expect(await getOrder(stop.id)).toMatchObject({ quantity: '25', status: 'PARTIALLY_FILLED', filledQuantity: '20', averageFillPrice: '939.5', ocoGroup: stop.ocoGroup });
   expect(await getOrder(take.id)).toMatchObject({ quantity: '5', status: 'OPEN', ocoGroup: stop.ocoGroup });
   expect((await portfolio(id)).openPositions[0]).toMatchObject({ quantity: '5', stopLoss: '950', takeProfit: '1050' });
   await reconciled(t, id);
 
   await tickAndProcess(t, 'BTCUSDT', '1000');
-  expect(await getOrder(stop.id)).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '951.428' });
+  expect(await getOrder(stop.id)).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '951.5' });
   expect(await getOrder(take.id)).toMatchObject({ status: 'CANCELLED' });
-  expect(await portfolio(id)).toMatchObject({ openPositions: [], cashBalance: '98416.44415', realizedPnl: '-1534.45', totalFees: '49.10585', reservedBalance: '0' });
+  expect(await portfolio(id)).toMatchObject({ openPositions: [], cashBalance: '98424.24835', realizedPnl: '-1526.65', totalFees: '49.10165', reservedBalance: '0' });
   await reconciled(t, id);
 });
 

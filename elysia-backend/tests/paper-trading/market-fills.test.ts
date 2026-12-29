@@ -139,6 +139,42 @@ describe('forex execution conditions', () => {
   });
 });
 
+describe('large forex orders', () => {
+  let t: App, c: Http;
+  const fxOrder = (id: string, fields: Record<string, unknown>) => order(c, id, { exchange: 'FOREX', symbol: 'EURUSD', ...fields });
+
+  beforeAll(async () => { ({ t, c } = await forexSetup()); });
+  afterAll(() => t.close());
+
+  test('size costs a major pair fractions of a pip, and earlier fills on the same price count towards it', async () => {
+    const id = await newAccount(c, { forexLeverage: 100, initialBalance: '1000000' });
+    t.clock.advance(16);
+    fx(t, 'EURUSD', '1.1');
+    // Seven times ordinary depth adds 6 × 0.2 bps: 1.1001 × 1.00012 = 1.100232, rounded up.
+    expect((await fxOrder(id, { quantity: '7000000' })).body).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '1000000', averageFillPrice: '1.10024' });
+    const other = await newAccount(c, { forexLeverage: 100 });
+    expect((await fxOrder(other, { quantity: '999000' })).body.averageFillPrice).toBe('1.1001');
+    // Only 1,000 units are left at this price. Asking for 2,000 is barely past the depth, not twice it.
+    expect((await fxOrder(other, { quantity: '2000' })).body).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '1000', averageFillPrice: '1.10011' });
+    await reconciled(t, id);
+    await reconciled(t, other);
+  });
+
+  test('a part-filled order that runs out of money keeps its fill and is cancelled, not rejected', async () => {
+    const id = await newAccount(c, { forexLeverage: 100 });
+    t.clock.advance(16);
+    fx(t, 'EURUSD', '1.1');
+    const entry = (await fxOrder(id, { quantity: '7000000' })).body;
+    expect(entry).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '1000000' });
+    await fxAndProcess(t, 'EURUSD', '1.06');
+    const ended = await readOrder(c, entry.id);
+    expect(ended).toMatchObject({ status: 'CANCELLED', filledQuantity: '1000000', reservedAmount: '0' });
+    expect(ended.rejectReason).toStartWith('Insufficient available balance');
+    expect((await readPortfolio(c, id)).openPositions[0]).toMatchObject({ quantity: '1000000' });
+    await reconciled(t, id);
+  });
+});
+
 describe('crypto execution and liquidity', () => {
   let t: App, c: Http;
   const cryptoTick = (price: string, quoteVolume = '100000000') => tick(t, 'BTCUSDT', price, { bid: price, ask: price, quoteVolume });
@@ -200,7 +236,7 @@ describe('crypto execution and liquidity', () => {
     cryptoTick('1000', '200000000'); // 20 units of depth.
     const first = t.paperTrading.services.quotes.latest('BINANCE', 'BTCUSDT')!;
     const entry = (await order(c, id, { quantity: '25', clientOrderId: 'large-market' })).body;
-    expect(entry).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '20', averageFillPrice: '1000.63', commission: '20.0126', reservedAmount: '5105.1' });
+    expect(entry).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '20', averageFillPrice: '1000.53', commission: '20.0106', reservedAmount: '5105.1' });
     await reconciled(t, id);
     await Promise.all(Array.from({ length: 4 }, () => t.paperTrading.services.execution.fill(entry.id, first)));
     expect((await readOrder(c, entry.id)).filledQuantity).toBe('20');
@@ -209,19 +245,19 @@ describe('crypto execution and liquidity', () => {
     const second = t.paperTrading.services.quotes.latest('BINANCE', 'BTCUSDT')!;
     const outcomes = await Promise.all(Array.from({ length: 4 }, () => t.paperTrading.services.execution.fill(entry.id, second)));
     expect(outcomes.filter(result => result.outcome === 'filled')).toHaveLength(1);
-    // 20 × 1000.63 + 5 × 1010.51 = 25065.15; average 1002.606, fees 25.06515.
-    expect(await readOrder(c, entry.id)).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '1002.606', commission: '25.06515', reservedAmount: '0' });
+    // 20 × 1000.53 + 5 × 1010.51 = 25063.15; average 1002.526, fees 25.06315.
+    expect(await readOrder(c, entry.id)).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '1002.526', commission: '25.06315', reservedAmount: '0' });
     const fills = (await t.db.select().from(paperTransactions).where(eq(paperTransactions.orderId, entry.id))).filter(e => e.transactionType === 'ORDER_FILL');
     expect(fills.map(f => f.entryKey).sort()).toEqual([`order:${entry.id}:2:fill`, `order:${entry.id}:fill`]);
     const p = await readPortfolio(c, id);
-    expect(p.openPositions[0]).toMatchObject({ quantity: '25', collateral: '25065.15' });
+    expect(p.openPositions[0]).toMatchObject({ quantity: '25', collateral: '25063.15' });
 
     // At $1000 ordinary depth is just 10. An explicit close still completes in one order.
     t.clock.advance(16);
     cryptoTick('1000');
     const closed = (await c.post(`${API}/positions/${p.openPositions[0].id}/close`)).body;
-    expect(closed.order).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '998.75' });
-    expect(closed.position).toMatchObject({ status: 'CLOSED', realizedPnl: '-96.4' });
+    expect(closed.order).toMatchObject({ status: 'FILLED', filledQuantity: '25', averageFillPrice: '999.35' });
+    expect(closed.position).toMatchObject({ status: 'CLOSED', realizedPnl: '-79.4' });
     expect((await order(c, id, { quantity: '501' })).body.fields.quantity).toBe('Quantity is above the maximum 500.');
     await reconciled(t, id);
   });
@@ -251,10 +287,10 @@ describe('crypto execution and liquidity', () => {
     const stop = (await order(c, id, { type: 'STOP_MARKET', stopPrice: '1010', quantity: '20' })).body;
     await tickAndProcess(t, 'BTCUSDT', '1020', { quoteVolume: '102000000' });
     const partial = await readOrder(c, stop.id);
-    expect(partial).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '10', averageFillPrice: '1021.02', triggeredAt: expect.any(String) });
+    expect(partial).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '10', averageFillPrice: '1020.62', triggeredAt: expect.any(String) });
     t.clock.advance(16);
     await tickAndProcess(t, 'BTCUSDT', '1000');
-    expect(await readOrder(c, stop.id)).toMatchObject({ status: 'FILLED', averageFillPrice: '1010.76', triggeredAt: partial.triggeredAt });
+    expect(await readOrder(c, stop.id)).toMatchObject({ status: 'FILLED', averageFillPrice: '1010.56', triggeredAt: partial.triggeredAt });
 
     cryptoTick('1010');
     const limit = (await order(c, id, { type: 'LIMIT', price: '1000', quantity: '19' })).body;
@@ -284,10 +320,10 @@ describe('crypto execution and liquidity', () => {
     const id = await account();
     cryptoTick('1000');
     const entry = (await order(c, id, { quantity: '13' })).body;
-    expect(entry).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '10', averageFillPrice: '1000.65', reservedAmount: '3063.06' });
+    expect(entry).toMatchObject({ status: 'PARTIALLY_FILLED', filledQuantity: '10', averageFillPrice: '1000.53', reservedAmount: '3063.06' });
     t.clock.advance(61);
     await t.paperTrading.engine.sweep();
-    expect(await readOrder(c, entry.id)).toMatchObject({ status: 'EXPIRED', filledQuantity: '10', averageFillPrice: '1000.65', reservedAmount: '0' });
+    expect(await readOrder(c, entry.id)).toMatchObject({ status: 'EXPIRED', filledQuantity: '10', averageFillPrice: '1000.53', reservedAmount: '0' });
     await reconciled(t, id);
   });
 });

@@ -66,9 +66,14 @@ export function tradableQuote(raw: Quote, market: Market & Pick<SymbolRules, 'ti
   return { ...raw, bid, ask: dec.ceilToStep(dec.add(bid, spread), market.tickSize) };
 }
 
-/** Bps added to the market/stop price, based on the requested remainder relative to ordinary depth. */
+// Bps for each further multiple of ordinary depth an order needs, and the most size alone can cost.
+// One EURUSD pip is about 1 bp, so forex and gold are far tighter than crypto.
+const SIZE_IMPACT = { forex: { perDepth: '0.2', max: '5' }, crypto: { perDepth: '1', max: '30' } };
+
+/** Bps added to the market/stop price, based on the quantity wanted from this quote relative to ordinary depth. */
 export function extraSlippageBps(market: Market, quote: Quote, quantity: Decimal, depth: Decimal, news: boolean): Decimal {
-  const impact = dec.min(['30', dec.mul('5', dec.max(['0', dec.sub(dec.div(quantity, depth), '1')]))]);
+  const { perDepth, max } = isForex(market.exchange) ? SIZE_IMPACT.forex : SIZE_IMPACT.crypto;
+  const impact = dec.min([max, dec.mul(perDepth, dec.max(['0', dec.sub(dec.div(quantity, depth), '1')]))]);
   return dec.add(dec.add(fastMarketBps(market, quote), impact), news ? '5' : '0');
 }
 

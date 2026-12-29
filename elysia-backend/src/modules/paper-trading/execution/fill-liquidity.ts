@@ -59,7 +59,7 @@ export async function allocateFill(tx: Tx, order: OrderRow, rules: SymbolRules, 
   const available = usesTouchDepth ? await remainingDepth(tx, order, rules, quote.time, side, depth) : depth;
   const quantity = usesTouchDepth ? dec.min([eligible, available]) : eligible;
   const marketLike = order.orderType === 'MARKET' || order.orderType === 'STOP_MARKET';
-  const slippage = marketLike ? extraSlippageBps(rules, quote, eligible, dec.max([available, rules.lotSize]), news) : '0';
+  const slippage = marketLike ? extraSlippageBps(rules, quote, dec.add(eligible, dec.sub(depth, available)), depth, news) : '0';
   const price = marketLike ? marketFillPrice(side, quote, dec.add(String(settings.slippageBps), slippage), rules.tickSize) : decision.price;
   return { quantity, price, usesTouchDepth };
 }
