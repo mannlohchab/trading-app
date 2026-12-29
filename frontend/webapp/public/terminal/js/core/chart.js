@@ -913,10 +913,23 @@ export class Chart extends Emitter {
     this.top.style.cursor = h.sep >= 0 ? 'row-resize' : h.area === 'price' ? 'ns-resize' : h.area === 'time' ? 'ew-resize' : alh ? (alh.part === 'x' ? 'pointer' : 'ns-resize') : (this.trading?.cursor(h) || this.drawings?.cursor(h) || 'crosshair');
     if (!d && this.events?.hover(h)) this.top.style.cursor = 'pointer';   // news & events icons
     if (this.drawings) this.drawings.hover(this.hover, e);
-    if (h.pane?.id === 'main' && h.area === 'plot') { this._plusPrice = h.price; this.plus.style.display = 'grid'; this.plus.style.top = (h.y - 9) + 'px'; this.plus.style.left = (this.plotX0 + this.plotW - 22) + 'px'; }
-    else if (h.area !== 'price') this.plus.style.display = 'none';
+    this._updatePlus(h);
     this._drawTop(); this._legend();
     this.emit('crosshair', h.area === 'plot' ? { t: this.indexToTime(h.i), price: h.pane?.id === 'main' ? h.price : null, i: h.i } : null);
+  }
+  _updatePlus(h) {
+    if (h.area === 'price') return;
+    // Keep the 18px shortcut clear of trade controls, including when approaching from above or below.
+    const nearTrade = !this.hiddenTrading && this.trading?.on &&
+      this.trading.hits.some(b => b.act === 'x' && h.y + 9 >= b.y && h.y - 9 <= b.y + b.h);
+    if (h.pane?.id !== 'main' || h.area !== 'plot' || nearTrade) {
+      this.plus.style.display = 'none';
+      return;
+    }
+    this._plusPrice = h.price;
+    this.plus.style.display = 'grid';
+    this.plus.style.top = (h.y - 9) + 'px';
+    this.plus.style.left = (this.plotX0 + this.plotW - 22) + 'px';
   }
   _up(e) {
     if (this._drag?.kind === 'trading' && this.trading?.hosted && this._drag.pointerId !== e.pointerId) return;

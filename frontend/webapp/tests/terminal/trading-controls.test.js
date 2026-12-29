@@ -1,0 +1,25 @@
+import { expect, test, mock } from 'bun:test';
+import { Chart } from '../../public/terminal/js/core/chart.js';
+import { TradingOverlay } from '../../public/terminal/js/app/trading-overlay.js';
+
+for (const kind of ['pos', 'order']) {
+  test(`price shortcut clears the ${kind} close button before the pointer reaches it`, () => {
+    const chart = { settings: {}, n: 1, plotX0: 0, plotW: 400, plus: { style: {} }, invalidate() {} };
+    const cell = { ins: { key: 'EURUSD' } };
+    const actions = { closePosition: mock(), cancelOrder: mock() };
+    const overlay = new TradingOverlay(chart, cell, actions);
+    overlay.data.key = cell.ins.key;
+    const order = { id: 42 };
+    overlay.hits = [{ act: 'x', x: 378, y: 90, w: 18, h: 20, L: { kind, o: order } }];
+    const hit = { area: 'plot', pane: { id: 'main' }, x: 387, y: 100 };
+    for (const y of [70, 82, 100, 118, 130]) {
+      Chart.prototype._updatePlus.call(chart, { ...hit, y });
+      expect(chart.plus.style.display).toBe(y === 70 || y === 130 ? 'grid' : 'none');
+    }
+    Chart.prototype._updatePlus.call(chart, hit);
+    expect(overlay.pointerDown(hit)).toBe(true);
+    overlay.pointerUp();
+    if (kind === 'pos') expect(actions.closePosition).toHaveBeenCalledWith(cell);
+    else expect(actions.cancelOrder).toHaveBeenCalledWith(cell, order);
+  });
+}
