@@ -4,9 +4,13 @@ import type { AppDatabase } from '../../../db/types';
 import { dec } from '../../backtesting';
 import type { CurrencyConverter } from '../accounts/currency';
 import { LedgerWriter, lockAccount } from '../accounts/ledger';
-import { leverageFor, markPrice, type MarginService } from '../accounts/margin';
+import { leverageFor, markPrice, usableMark, type MarginService } from '../accounts/margin';
+import { maxQuantity, tradableQuote } from '../execution/market-conditions';
+import type { MarketNews } from '../execution/market-news';
+import { triggerPrice } from '../execution/order-fill.engine';
 import { lockOpenPosition, positionState, settingsOf, type OrderMetadata, type OrderRow, type PaperExecutionEngine, type PositionRow } from '../execution/paper-execution.engine';
 import { feeFor } from '../execution/trading-costs';
+import { isForex } from '../instruments/contract-specs';
 import { PaperError } from '../paper-trading.errors';
 import type { PaperTradingRepository } from '../paper-trading.repository';
 import type { MarketPrices, OrderSide, SymbolRules } from '../paper-trading.types';
@@ -20,7 +24,7 @@ import { OPEN_STATUSES, type OrderRepository } from './order.repository';
 
 type EditDeps = {
   db: AppDatabase; orders: OrderRepository; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter;
-  execution: PaperExecutionEngine; margin: MarginService; clock: { now(): Date };
+  execution: PaperExecutionEngine; margin: MarginService; news: MarketNews; clock: { now(): Date };
 };
 
 const isLive = (order: OrderRow) => OPEN_STATUSES.some(status => status === order.status);
@@ -68,8 +72,9 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
   const rules = await deps.repo.symbolRulesById(existing.symbolId);
   if (!rules) throw new PaperError('UNKNOWN_SYMBOL', 'This market is no longer tradable.');
   const [rawQuote, rate, marks] = await Promise.all([
-    deps.prices.quote(rules), deps.rates.rate(rules.quoteAsset), deps.margin.marks(existing.paperAccountId),
+    deps.prices.quote(rules), deps.rates.rate(rules.quoteAsset), deps.margin.marks(existing.paperAccountId), deps.news.refresh(),
   ]);
+  const news = rawQuote ? deps.news.active(rules, rawQuote.time) : false;
 
   const immediate = await deps.db.transaction(async tx => {
     const account = await lockAccount(tx, existing.paperAccountId, userId);
@@ -77,7 +82,8 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
     const [order] = await tx.select().from(paperOrders).where(eq(paperOrders.id, orderId)).for('update');
     const now = deps.clock.now();
     if (!order || !isLive(order) || isExpired(order, now)) throw cannotEdit(order && isLive(order) ? 'EXPIRED' : order?.status ?? 'CANCELLED');
-    const quote = freshQuote(rawQuote, now, rules);
+    const quote = freshQuote(rawQuote, now, rules, account.accountType, news);
+    const mark = quote ?? (rawQuote && usableMark(rules, rawQuote, now.getTime()) ? tradableQuote(rawQuote, rules, account.accountType, news) : null);
     const quantity = input.quantity ?? order.quantity;
     const remaining = dec.sub(quantity, order.filledQuantity);
     if (dec.isNegative(remaining)) throw new PaperError('INVALID_ORDER', 'The quantity is already filled in part.', { fields: { quantity: 'Cannot be less than the filled quantity.' } });
@@ -88,6 +94,9 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
     const side = order.side as OrderSide;
     const type = order.orderType;
     const protect = order.source === 'PROTECTIVE';
+    if (!protect && input.quantity !== undefined && dec.cmp(quantity, maxQuantity(rules)) > 0) {
+      throw new PaperError('INVALID_ORDER', 'The order does not meet the symbol’s trading rules.', { fields: { quantity: `Quantity is above the maximum ${maxQuantity(rules)}.` } });
+    }
     const settings = settingsOf(order);
     const metadata = order.metadata as OrderMetadata;
     const ledger = new LedgerWriter(tx, account, now);
@@ -108,7 +117,7 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
       if (input.quantity !== undefined && dec.cmp(remaining, position.quantity) > 0) {
         throw new PaperError('INVALID_ORDER', 'The protection quantity exceeds the position.', { fields: { quantity: 'Exceeds the open quantity.' } });
       }
-      const { remove, ...leg } = protectiveEdit(order, input, position, quote ? markPrice(position.side, quote) : position.lastMarkPrice ?? position.averageEntryPrice, rules);
+      const { remove, ...leg } = protectiveEdit(order, input, position, mark ? markPrice(position.side, mark) : position.lastMarkPrice ?? position.averageEntryPrice, rules);
       if (remove) {
         await endOrder(tx, ledger, order, 'CANCELLED', 'Protection removed', now);
         await ledger.commit();
@@ -118,11 +127,12 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
     }
 
     const draft = { type, side, quantity, price: values.price ?? undefined, stopPrice: values.stopPrice ?? undefined };
-    const reference = orderReference(draft, quote);
+    const reference = orderReference(draft, mark);
     if (!reference) throw new PaperError('STALE_PRICE', 'A fresh price is needed to edit this order.');
     const recheckProtection = !protect && (protectionChanged || input.price !== undefined || input.stopPrice !== undefined);
     const resizedRemainder = input.quantity !== undefined && !dec.isZero(remaining) && !dec.isZero(order.filledQuantity);
-    validateOrder(resizedRemainder ? { ...draft, quantity: remaining } : draft, rules, reference, quote, recheckProtection ? values : {}, !protect && input.stopPrice !== undefined && !order.triggeredAt, !protect && order.reduceOnly);
+    validateOrder(resizedRemainder ? { ...draft, quantity: remaining } : draft, rules, reference, quote, recheckProtection ? values : {},
+      !protect && input.stopPrice !== undefined && !order.triggeredAt, !protect && order.reduceOnly, protect);
     if (dec.isZero(remaining) && dec.isZero(order.filledQuantity)) {
       throw new PaperError('INVALID_ORDER', 'Invalid quantity.', { fields: { quantity: 'Must be positive.' } });
     }
@@ -150,7 +160,7 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
       ...(protect && (input.stopPrice !== undefined || protectionChanged) && { triggeredAt: null }),
       metadata: {
         ...metadata,
-        ...(limitEdited && { marketableOnArrival: marketable }),
+        ...(limitEdited && { marketableOnArrival: marketable, arrivalQuoteTime: marketable ? quote!.time : null }),
         ...(marketable && { protectionAfter: undefined }),
         ...(protect && input.trailingDistance !== undefined && { trailRevision: crypto.randomUUID() }),
       },
@@ -158,11 +168,12 @@ export async function editOrder(deps: EditDeps, userId: string, orderId: string,
     if (!protect && protectionChanged && position && metadata.fill?.positionId === position.id && position.side === (side === 'BUY' ? 'LONG' : 'SHORT')) {
       await syncProtection(tx, ledger, {
         accountId: account.id, userId, symbolId: order.symbolId, orders: siblings, position: positionState(position),
-        now, tick: rules.tickSize, execution: settings, requested: values, entry: order, reference: quote?.last ?? reference,
+        now, tick: rules.tickSize, execution: settings, requested: values, entry: order, quote: mark ?? undefined,
+        reference: mark ? triggerPrice(position.side === 'LONG' ? 'SELL' : 'BUY', mark, isForex(rules.exchange)) : reference,
       });
     }
     await ledger.commit();
-    return marketable && !dec.isZero(remaining) ? quote : null;
+    return marketable && !dec.isZero(remaining) ? rawQuote : null;
   });
 
   if (immediate) await deps.execution.fill(orderId, immediate);

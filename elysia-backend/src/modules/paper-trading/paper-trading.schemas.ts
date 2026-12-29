@@ -79,7 +79,7 @@ export const placeOrderSchema = z.strictObject({
   if (!limit && o.price) ctx.addIssue({ code: 'custom', path: ['price'], message: 'Only limit orders take a price.' });
   if (stop && !o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'Stop orders need a stopPrice.' });
   if (!stop && o.stopPrice) ctx.addIssue({ code: 'custom', path: ['stopPrice'], message: 'Only stop orders take a stopPrice.' });
-  if (o.type !== 'LIMIT' && (o.timeInForce === 'IOC' || o.timeInForce === 'FOK')) ctx.addIssue({ code: 'custom', path: ['timeInForce'], message: 'Only LIMIT orders take IOC/FOK.' });
+  if (stop && (o.timeInForce === 'IOC' || o.timeInForce === 'FOK')) ctx.addIssue({ code: 'custom', path: ['timeInForce'], message: 'Only MARKET and LIMIT orders take IOC/FOK.' });
   if ((o.timeInForce === 'GTD') !== !!o.expiresAt) ctx.addIssue({ code: 'custom', path: ['expiresAt'], message: o.timeInForce === 'GTD' ? 'GTD orders need an expiry time.' : 'Only GTD orders take an expiry time.' });
 });
 export type PlaceOrderRequest = z.infer<typeof placeOrderSchema>;

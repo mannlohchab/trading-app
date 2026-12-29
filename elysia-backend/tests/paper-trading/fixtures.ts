@@ -10,19 +10,19 @@ export type App = Awaited<ReturnType<typeof createTestApp>>;
 export type Http = ReturnType<typeof client>;
 
 /** A price as the live stream would deliver it (time = test clock now). */
-export function tick(t: App, symbol: string, last: string, opts: { bid?: string; ask?: string; ageMs?: number; exchange?: string } = {}) {
+export function tick(t: App, symbol: string, last: string, opts: { bid?: string; ask?: string; ageMs?: number; exchange?: string; quoteVolume?: string } = {}) {
   t.clock.advance(1); // stream events are strictly ordered in time; equal times are treated as duplicates
   const exchange = opts.exchange ?? 'BINANCE';
   const ticker: Ticker = {
     exchange, symbol, lastPrice: last, priceChange: '0', priceChangePercent: '0', openPrice: last, highPrice: last, lowPrice: last,
-    volume: '1', quoteVolume: '1', bidPrice: opts.bid ?? null, askPrice: opts.ask ?? null, time: t.clock.now().getTime() - (opts.ageMs ?? 0),
+    volume: '1', quoteVolume: opts.quoteVolume ?? '1', bidPrice: opts.bid ?? null, askPrice: opts.ask ?? null, time: t.clock.now().getTime() - (opts.ageMs ?? 0),
   };
   t.paperTrading.services.quotes.observe(exchange, ticker);
   return ticker;
 }
 
 /** Ticks and lets the engine process the symbol's orders (what a stream event does). */
-export async function tickAndProcess(t: App, symbol: string, last: string, opts: { bid?: string; ask?: string; exchange?: string } = {}) {
+export async function tickAndProcess(t: App, symbol: string, last: string, opts: Parameters<typeof tick>[3] = {}) {
   tick(t, symbol, last, opts);
   await t.paperTrading.engine.refresh();
   await t.paperTrading.engine.processSymbol(`${opts.exchange ?? 'BINANCE'}:${symbol}`);

@@ -10,6 +10,7 @@ beforeAll(async () => { ({ t } = await setup()); });
 afterAll(() => t.close());
 
 async function account(balance = '10000') {
+  t.clock.advance(16);
   const { c } = await activeUser(t);
   const id = (await c.post('/api/v1/paper/accounts', { name: 'P', initialBalance: balance })).body.id as string;
   return { c, id };
@@ -30,6 +31,7 @@ describe('positions (one-way mode)', () => {
     await t.paperTrading.services.orders.place(userId, { accountId: id, symbol: 'BTCUSDT', type: 'MARKET', side: 'BUY', quantity: '3' }, exec);
     let p = await openPosition(c, id);
     expect(p).toMatchObject({ side: 'LONG', quantity: '4', averageEntryPrice: '115', collateral: '460', status: 'OPEN' });
+    t.clock.advance(16);
     tick(t, 'BTCUSDT', '130', px('130'));
     await t.paperTrading.services.orders.place(userId, { accountId: id, symbol: 'BTCUSDT', type: 'MARKET', side: 'SELL', quantity: '1' }, exec);
     p = await openPosition(c, id);

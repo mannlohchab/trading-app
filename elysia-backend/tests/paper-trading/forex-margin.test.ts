@@ -4,7 +4,10 @@ import { paperAccounts } from '../../src/db/schema';
 import { forexSetup, fx, fxAndProcess, reconciled, setup, tick, tickAndProcess, type App, type Http } from './fixtures';
 
 let t: App, c: Http;
-const account = async (extra: Record<string, unknown> = {}) => (await c.post('/api/v1/paper/accounts', { name: 'A', initialBalance: '10000', ...extra })).body.id as string;
+const account = async (extra: Record<string, unknown> = {}) => {
+  t.clock.advance(16); // Keep the price moves in each case independent.
+  return (await c.post('/api/v1/paper/accounts', { name: 'A', initialBalance: '10000', ...extra })).body.id as string;
+};
 const order = (accountId: string, o: Record<string, unknown>) => c.post('/api/v1/paper/orders', { accountId, exchange: 'FOREX', symbol: 'EURUSD', type: 'MARKET', ...o });
 const portfolio = async (id: string) => (await c.get(`/api/v1/paper/accounts/${id}/portfolio`)).body;
 
@@ -33,15 +36,15 @@ describe('forex and gold', () => {
     const id = await account({ forexLeverage: 20 });
     fx(t, 'USDJPY', '160');
     expect((await order(id, { symbol: 'USDJPY', side: 'SELL', quantity: '100000' })).body.status).toBe('FILLED');
-    expect(await portfolio(id)).toMatchObject({ usedMargin: '5000', totalExposure: '100000' });
+    expect(await portfolio(id)).toMatchObject({ usedMargin: '5000', totalExposure: '100007.5', unrealizedPnl: '-7.5' });
     fx(t, 'USDJPY', '156.25');
     const p = await portfolio(id);
-    expect(p.unrealizedPnl).toBe('2400'); // 375,000 yen ÷ 156.25
+    expect(p.unrealizedPnl).toBe('2392.32'); // (160 − 156.262 ask) × 100,000 ÷ 156.25
     await c.post(`/api/v1/paper/positions/${p.openPositions[0].id}/close`);
-    expect(await portfolio(id)).toMatchObject({ cashBalance: '12400', reservedBalance: '0' });
+    expect(await portfolio(id)).toMatchObject({ cashBalance: '12392.32', reservedBalance: '0' });
     await reconciled(t, id);
     const past = (await c.get(`/api/v1/paper/accounts/${id}/analytics`)).body.trades[0];
-    expect(past).toMatchObject({ side: 'SHORT', quantity: 100000, entryPrice: 160, exitPrice: 156.25, netPnl: 2400, returnPct: 0.48 });
+    expect(past).toMatchObject({ side: 'SHORT', quantity: 100000, entryPrice: 160, exitPrice: 156.262, netPnl: 2392.32, returnPct: 0.478464 });
   });
 
   test('a cross needs its conversion pair: refused without a rate, converted with one', async () => {
@@ -51,7 +54,7 @@ describe('forex and gold', () => {
     fx(t, 'USDINR', '80');
     expect((await order(id, { symbol: 'EURINR', side: 'BUY', quantity: '10000' })).body.status).toBe('FILLED');
     fx(t, 'EURINR', '101');
-    expect(await portfolio(id)).toMatchObject({ usedMargin: '1250', unrealizedPnl: '125' });
+    expect(await portfolio(id)).toMatchObject({ usedMargin: '1250.1875', unrealizedPnl: '123.125' });
     await reconciled(t, id);
   });
 
@@ -63,6 +66,7 @@ describe('forex and gold', () => {
     expect((await order(id, { symbol: 'XAUUSD', side: 'BUY', quantity: '50' })).body).toMatchObject({ status: 'FILLED', commission: '1.75' });
     const i = (await c.get(`/api/v1/paper/instruments/XAUUSD?accountId=${id}&exchange=FOREX`)).body;
     expect(i).toMatchObject({ contractSize: '100', pipSize: '0.1', quantityStep: '1', leverage: 100, commissionPerLot: '3.5', conversionRate: '1', marketOpen: true });
+    await reconciled(t, id);
   });
 
   test('an order needs its margin to be free; open losses reduce what is free', async () => {
@@ -70,9 +74,9 @@ describe('forex and gold', () => {
     fx(t, 'EURUSD', '1');
     expect((await order(id, { side: 'BUY', quantity: '101000' })).body.code).toBe('INSUFFICIENT_BALANCE');
     expect((await order(id, { side: 'BUY', quantity: '80000' })).body.status).toBe('FILLED');
-    expect((await portfolio(id)).availableBalance).toBe('2000');
-    fx(t, 'EURUSD', '0.98'); // −1,600
-    expect((await portfolio(id)).availableBalance).toBe('400');
+    expect((await portfolio(id)).availableBalance).toBe('1991.2'); // 10,000 − 8,000.80 margin − 8 spread
+    fx(t, 'EURUSD', '0.98'); // −1,608
+    expect((await portfolio(id)).availableBalance).toBe('391.2');
     expect((await order(id, { side: 'BUY', quantity: '10000' })).body.code).toBe('INSUFFICIENT_BALANCE');
     await reconciled(t, id);
   });
@@ -81,11 +85,13 @@ describe('forex and gold', () => {
 describe('margin call and stop-out', () => {
   test('called at 100%, cleared on recovery, closed at 50% starting with the worst position', async () => {
     const id = await account({ forexLeverage: 100 });
-    fx(t, 'EURUSD', '1'); fx(t, 'GBPUSD', '1');
+    fx(t, 'EURUSD', '0.9999'); fx(t, 'GBPUSD', '0.99986'); // Both buy at 1 after the spread.
     await order(id, { side: 'BUY', quantity: '400000' }); // margin 4,000
     await order(id, { symbol: 'GBPUSD', side: 'BUY', quantity: '100000' }); // margin 1,000
+    fx(t, 'GBPUSD', '1'); // The GBP position is at break-even throughout the margin check.
     await fxAndProcess(t, 'EURUSD', '0.9875'); // −5,000: equity 5,000 = 100%
     expect((await portfolio(id))).toMatchObject({ marginLevel: '100', marginCallAt: expect.any(String) });
+    t.clock.advance(16);
     await fxAndProcess(t, 'EURUSD', '0.99');
     expect((await portfolio(id)).marginCallAt).toBeNull();
     await fxAndProcess(t, 'EURUSD', '0.98125'); // −7,500: equity 2,500 = 50%
@@ -110,7 +116,7 @@ describe('margin call and stop-out', () => {
     await order(id, { side: 'BUY', quantity: '10000' });
     expect((await c.patch(`/api/v1/paper/accounts/${id}`, { forexLeverage: 100 })).body.forexLeverage).toBe(100);
     await order(id, { side: 'BUY', quantity: '10000' });
-    expect(await portfolio(id)).toMatchObject({ usedMargin: '2000', openPositions: [{ leverage: 10 }] });
+    expect(await portfolio(id)).toMatchObject({ usedMargin: '2000.2', openPositions: [{ leverage: 10 }] });
     await order(id, { side: 'SELL', quantity: '30000' }); // reverses into a new short at 1:100
     expect(await portfolio(id)).toMatchObject({ usedMargin: '100', openPositions: [{ side: 'SHORT', leverage: 100 }] });
     expect((await c.patch(`/api/v1/paper/accounts/${id}`, { forexLeverage: 101 })).status).toBe(400);

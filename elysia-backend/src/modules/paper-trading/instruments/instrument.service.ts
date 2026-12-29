@@ -3,13 +3,13 @@ import type { AccountRepository } from '../accounts/account.repository';
 import type { CurrencyConverter } from '../accounts/currency';
 import { leverageFor } from '../accounts/margin';
 import { normalizeSymbol } from '../../market/domain/rules';
-import { marketOpen } from '../../market/domain/trading-hours';
+import { maxQuantity, paperMarketOpen, paperNextOpen, typicalSpread } from '../execution/market-conditions';
 import { overnightRates } from '../execution/overnight';
 import { executionFor } from '../execution/trading-costs';
 import { PAPER_CURRENCY } from '../paper-trading.constants';
 import { PaperError } from '../paper-trading.errors';
 import type { PaperTradingRepository } from '../paper-trading.repository';
-import { contractSpec, isForex } from './contract-specs';
+import { contractSpec } from './contract-specs';
 
 export class InstrumentService {
   constructor(private readonly deps: { accounts: AccountRepository; repo: PaperTradingRepository; rates: CurrencyConverter; clock: { now(): Date } }) {}
@@ -22,6 +22,7 @@ export class InstrumentService {
     if (!rules) throw new PaperError('UNKNOWN_SYMBOL', `${symbolInput} is not an active ${exchange} market.`);
     const spec = contractSpec(rules.exchange, rules.symbol);
     const execution = executionFor(account.accountType, rules.exchange);
+    const now = this.deps.clock.now().getTime();
     const leverage = leverageFor(account, rules.exchange);
     return {
       exchange: rules.exchange, symbol: rules.symbol, baseAsset: rules.baseAsset, quoteAsset: rules.quoteAsset, accountCurrency: PAPER_CURRENCY,
@@ -31,7 +32,8 @@ export class InstrumentService {
       conversionRate: await this.deps.rates.rate(rules.quoteAsset),
       leverage, ...overnightRates(rules.exchange, rules.symbol, leverage),
       commissionPercent: execution.commissionPercent, commissionPerLot: execution.commissionPerLot ?? '0', slippageBps: execution.slippageBps,
-      marketOpen: !isForex(rules.exchange) || marketOpen(rules.symbol, this.deps.clock.now().getTime()),
+      typicalSpread: typicalSpread(rules, account.accountType), maxQuantity: maxQuantity(rules),
+      marketOpen: paperMarketOpen(rules, now), nextOpen: paperNextOpen(rules, now),
     };
   }
 }

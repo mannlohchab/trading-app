@@ -4,6 +4,7 @@ import { dec, type Decimal } from '../../backtesting';
 import type { LedgerWriter } from '../accounts/ledger';
 import type { ExecutionSettings } from '../execution/execution.types';
 import type { OrderMetadata, OrderRow } from '../execution/paper-execution.engine';
+import { triggerPrice } from '../execution/order-fill.engine';
 import { endOrder } from '../orders/end-order';
 import { isExpired } from '../orders/order-expiry';
 import { OPEN_STATUSES } from '../orders/order.repository';
@@ -150,13 +151,13 @@ export async function syncProtection(tx: Tx, ledger: LedgerWriter, input: SyncPr
 
 type FillProtection = {
   order: OrderRow; linked: OrderRow[]; position: PositionState | null; previousClosed: boolean;
-  opened: boolean; newPosition: boolean; now: Date; tick: Decimal; execution: ExecutionSettings; quote: Quote;
+  opened: boolean; newPosition: boolean; now: Date; tick: Decimal; execution: ExecutionSettings; quote: Quote; forex: boolean;
   /** Updated row when this fill leaves an executable remainder of the order. */
   remainder?: OrderRow;
 };
 
 export async function syncProtectionAfterFill(tx: Tx, ledger: LedgerWriter, input: FillProtection) {
-  const { order, linked, position, previousClosed, opened, newPosition, now, tick, execution, quote, remainder } = input;
+  const { order, linked, position, previousClosed, opened, newPosition, now, tick, execution, quote, forex, remainder } = input;
   const working: OrderRow[] = [];
   for (const other of linked) {
     const siblingFilled = !remainder && order.ocoGroup !== null && other.ocoGroup === order.ocoGroup;
@@ -172,6 +173,6 @@ export async function syncProtectionAfterFill(tx: Tx, ledger: LedgerWriter, inpu
   await syncProtection(tx, ledger, {
     accountId: order.paperAccountId, userId: order.userId, symbolId: order.symbolId, position,
     orders: working, now, tick, execution, requested, entry: requested ? order : undefined,
-    reference: quote.last, quote, filledOrderId: remainder?.id,
+    reference: triggerPrice(position.side === 'LONG' ? 'SELL' : 'BUY', quote, forex), quote, filledOrderId: remainder?.id,
   });
 }

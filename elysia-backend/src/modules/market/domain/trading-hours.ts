@@ -87,6 +87,17 @@ export const marketOpen = (symbol: string, ms: number): boolean => (symbol === '
 /** Every open and close falls on a quarter hour. */
 const QUARTER = 15 * MINUTE;
 
+/** The next session open, or null if the symbol is already trading. */
+export function nextOpen(symbol: string, ms: number): number | null {
+  if (marketOpen(symbol, ms)) return null;
+  let slot = (Math.floor(ms / QUARTER) + 1) * QUARTER;
+  for (let i = 0; i < 7 * 96; i++, slot += QUARTER) if (marketOpen(symbol, slot)) return slot;
+  return null;
+}
+
+/** Forex dealers roll their books at 17:00 New York time. */
+export const nearRollover = (ms: number) => Math.abs(newYork(ms).minutes - at(17)) <= 10;
+
 /** The latest moment up to `ms` the symbol was trading, so a long close is not mistaken for missing history. */
 export function lastTraded(symbol: string, ms: number): number {
   if (marketOpen(symbol, ms)) return ms;

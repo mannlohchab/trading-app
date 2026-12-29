@@ -61,7 +61,7 @@ test('entry protection validates both sides and tick size, resizes on adds and c
   await fxAndProcess(t, 'EURUSD', '1.13');
   expect((await getOrder(a!.id)).status).toBe(a!.orderType === 'LIMIT' ? 'FILLED' : 'CANCELLED');
   expect((await getOrder(b!.id)).status).toBe(b!.orderType === 'LIMIT' ? 'FILLED' : 'CANCELLED');
-  expect((await c.get(`${paper}/accounts/${id}/analytics`)).body.trades[0]).toMatchObject({ netPnl: 270, exit: 'Take profit' });
+  expect((await c.get(`${paper}/accounts/${id}/analytics`)).body.trades[0]).toMatchObject({ netPnl: 268.5, exit: 'Take profit' });
   await reconciled(t, id);
 });
 
@@ -107,23 +107,24 @@ test('short trailing anchor advances by whole ticks, survives a new execution se
   fx(t, 'EURUSD', '1.1');
   await place(id, { side: 'SELL', trailingDistance: '0.01' });
   const stop = (await legs(id))[0]!;
-  expect((await getOrder(stop.id))).toMatchObject({ stopPrice: '1.11', trailingDistance: '0.01' });
+  expect((await getOrder(stop.id))).toMatchObject({ stopPrice: '1.1101', trailingDistance: '0.01' });
   await fxAndProcess(t, 'EURUSD', '1.099999');
-  expect((await t.paperTrading.services.orderRepo.get(stop.id))?.trailingAnchor).toBe('1.100000000000');
+  expect((await t.paperTrading.services.orderRepo.get(stop.id))?.trailingAnchor).toBe('1.100100000000');
   await fxAndProcess(t, 'EURUSD', '1.07');
-  expect((await getOrder(stop.id)).stopPrice).toBe('1.08');
-  expect(await getPosition(id)).toMatchObject({ stopLoss: '1.08', trailingDistance: '0.01' });
+  expect((await getOrder(stop.id)).stopPrice).toBe('1.0801');
+  expect(await getPosition(id)).toMatchObject({ stopLoss: '1.0801', trailingDistance: '0.01' });
+  t.clock.advance(16);
   await fxAndProcess(t, 'EURUSD', '1.079');
-  expect((await getOrder(stop.id)).stopPrice).toBe('1.08');
+  expect((await getOrder(stop.id)).stopPrice).toBe('1.0801');
 
   const old = t.paperTrading.services;
   const fresh = new PaperExecutionEngine({
-    db: t.db, repo: old.repo, rates: old.rates, margin: old.margin, overnight: old.overnight, clock: t.clock, log: () => {},
+    db: t.db, repo: old.repo, rates: old.rates, margin: old.margin, news: old.news, overnight: old.overnight, clock: t.clock, log: () => {},
   });
   fx(t, 'EURUSD', '1.085');
   await fresh.fill(stop.id, old.quotes.latest('FOREX', 'EURUSD')!);
-  expect((await getOrder(stop.id))).toMatchObject({ status: 'FILLED', averageFillPrice: '1.085' });
-  expect((await c.get(`${paper}/accounts/${id}/analytics`)).body.trades[0]).toMatchObject({ netPnl: 150, exit: 'Trailing stop' });
+  expect((await getOrder(stop.id))).toMatchObject({ status: 'FILLED', averageFillPrice: '1.0851' });
+  expect((await c.get(`${paper}/accounts/${id}/analytics`)).body.trades[0]).toMatchObject({ netPnl: 149, exit: 'Trailing stop' });
   await reconciled(t, id);
 });
 
@@ -148,7 +149,7 @@ test('repeated limit edits adjust exact reservations, reject unaffordable edits,
 
 test('editing the remainder of a partially filled entry can resize its reserve and protection', async () => {
   const id = await account();
-  fx(t, 'EURUSD', '1.1');
+  fx(t, 'EURUSD', '1.0999');
   const placed = await place(id, { type: 'LIMIT', price: '1.1', stopLoss: '1.08' });
   // Part A produces this state when some quantity was filled and the balance is still working.
   await t.db.update(paperOrders).set({ status: 'PARTIALLY_FILLED', quantity: '20000' }).where(eq(paperOrders.id, placed.body.id));
@@ -234,6 +235,6 @@ test('repricing a protective limit preserves OCO and executes a now-marketable t
   const updated = await edit(take.id, { price: '1.12' });
   expect(updated.body).toMatchObject({ ocoGroup: stop.ocoGroup, status: 'FILLED', averageFillPrice: '1.13' });
   expect((await getOrder(stop.id)).status).toBe('CANCELLED');
-  expect((await c.get(`${paper}/accounts/${id}/analytics`)).body.trades[0]).toMatchObject({ netPnl: 300, exit: 'Take profit' });
+  expect((await c.get(`${paper}/accounts/${id}/analytics`)).body.trades[0]).toMatchObject({ netPnl: 299, exit: 'Take profit' });
   await reconciled(t, id);
 });

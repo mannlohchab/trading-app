@@ -91,6 +91,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     db,
     requireActiveUser: identity.requireActiveUser,
     market: { service: market.service, hub: market.hub },
+    events: calendar.events,
     signals: backtesting.signals,
     queue: backtesting.queue,
   });

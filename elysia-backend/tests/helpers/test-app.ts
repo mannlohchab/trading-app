@@ -106,6 +106,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   });
   const paperTrading = createPaperTradingModule({
     db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub },
+    events: calendar.events,
     signals: options.signalEngine ?? backtesting.signals, queue: backtesting.queue, clock, log: silentLogger,
   });
   const journal = createJournalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });

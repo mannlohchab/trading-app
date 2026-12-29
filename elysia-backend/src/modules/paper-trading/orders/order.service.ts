@@ -8,6 +8,8 @@ import { convertible, type CurrencyConverter } from '../accounts/currency';
 import { LedgerWriter, lockAccount } from '../accounts/ledger';
 import { leverageFor, type MarginService } from '../accounts/margin';
 import type { ExecutionSettings } from '../execution/execution.types';
+import { paperMarketOpen, paperNextOpen } from '../execution/market-conditions';
+import type { MarketNews } from '../execution/market-news';
 import { executionFor, feeFor } from '../execution/trading-costs';
 import { maxQuoteAgeMs } from '../instruments/contract-specs';
 import { endOrder, lockOpenPosition, positionState, type OrderMetadata, type OrderRow, type PaperExecutionEngine } from '../execution/paper-execution.engine';
@@ -61,7 +63,7 @@ export const orderView = (o: OrderRow & { symbol: string; exchange: string }) =>
 
 export class OrderService {
   constructor(private readonly deps: {
-    db: AppDatabase; repo: PaperTradingRepository; orders: OrderRepository; execution: PaperExecutionEngine; prices: MarketPrices; rates: CurrencyConverter; margin: MarginService; clock: { now(): Date }; log: Logger;
+    db: AppDatabase; repo: PaperTradingRepository; orders: OrderRepository; execution: PaperExecutionEngine; prices: MarketPrices; rates: CurrencyConverter; margin: MarginService; news: MarketNews; clock: { now(): Date }; log: Logger;
   }) {}
 
   /**
@@ -76,7 +78,7 @@ export class OrderService {
     if (!rules) throw new PaperError('UNKNOWN_SYMBOL', `${input.symbol} is not an active ${exchange} market.`);
     // Accounts hold USDT. Crypto pairs must be priced in it; forex amounts are converted to it.
     if (exchange === PAPER_EXCHANGE ? rules.quoteAsset !== PAPER_CURRENCY : !convertible(rules.quoteAsset)) throw new PaperError('UNKNOWN_SYMBOL', `Paper accounts trade ${PAPER_CURRENCY} pairs only; ${rules.symbol} is priced in ${rules.quoteAsset}.`);
-    const [owner] = await this.deps.db.select({ accountType: paperAccounts.accountType }).from(paperAccounts).where(and(eq(paperAccounts.id, input.accountId), eq(paperAccounts.userId, userId)));
+    const [owner] = await this.deps.db.select({ id: paperAccounts.id }).from(paperAccounts).where(and(eq(paperAccounts.id, input.accountId), eq(paperAccounts.userId, userId)));
     if (!owner) throw new PaperError('NOT_FOUND', 'Paper account not found.');
     const retryClose = opts.close && input.idempotencyKey === `close:${opts.close.positionId}`;
     if (input.idempotencyKey) {
@@ -86,23 +88,23 @@ export class OrderService {
         return { order: orderView((await this.deps.orders.get(existing.id))!), duplicate: true };
       }
     }
-    const execution = opts.execution ?? executionFor(owner.accountType, exchange);
+    const now = this.deps.clock.now();
+    const isOpen = paperMarketOpen(rules, now.getTime());
+    if (input.type === 'MARKET' && !isOpen) {
+      throw new PaperError('MARKET_CLOSED', `${rules.symbol} is closed.`, { nextOpen: paperNextOpen(rules, now.getTime()) });
+    }
     const maxAge = maxQuoteAgeMs(exchange);
-    const [rate, marks] = await Promise.all([this.deps.rates.rate(rules.quoteAsset), this.deps.margin.marks(input.accountId)]);
+    const [rate, marks, rawQuote] = await Promise.all([
+      this.deps.rates.rate(rules.quoteAsset), this.deps.margin.marks(input.accountId), isOpen ? this.deps.prices.quote(rules) : null,
+      isOpen && this.deps.news.refresh(),
+    ]);
     if (!rate) throw new PaperError('STALE_PRICE', `No price to convert ${rules.quoteAsset} into ${PAPER_CURRENCY} yet. Try again shortly.`);
 
-    const rawQuote = await this.deps.prices.quote(rules);
-    const now = this.deps.clock.now();
-    const quote = freshQuote(rawQuote, now, rules);
+    const news = rawQuote ? this.deps.news.active(rules, rawQuote.time) : false;
     const draft = { side: input.side, type: input.type, quantity: input.quantity, price: input.price, stopPrice: input.stopPrice };
-    const reference = orderReference(draft, quote);
-    if (!reference) {
-      if (input.type !== 'MARKET') throw new PaperError('INVALID_ORDER', 'The order needs a price.', { fields: { [input.type === 'STOP_MARKET' ? 'stopPrice' : 'price']: 'Required.' } });
-      throw new PaperError('STALE_PRICE', `No fresh price for ${rules.symbol}; market orders need a price under ${maxAge / 1000} s old.`);
-    }
-    validateOrder(draft, rules, reference, quote, input, true, input.reduceOnly);
     const expiresAt = orderExpiry(input.timeInForce ?? 'GTC', input.expiresAt, now);
-    const marketableOnArrival = input.type === 'LIMIT' && marketableLimit(draft, quote, now, rules, execution);
+    const closing = opts.source === 'CLOSE' || opts.source === 'LIQUIDATION';
+    const immediate = input.timeInForce === 'IOC' || input.timeInForce === 'FOK';
 
     const order = await this.deps.db.transaction(async tx => {
       const account = await lockAccount(tx, input.accountId, userId);
@@ -114,13 +116,27 @@ export class OrderService {
         const existing = await this.deps.orders.byIdempotencyKey(tx, account.id, input.idempotencyKey);
         if (existing) {
           checkCloseKey(existing, opts);
-          if (!retryClose || !isRetryableClose(existing, opts.close!.positionId)) return { row: existing, duplicate: true };
+          if (!retryClose || !isRetryableClose(existing, opts.close!.positionId)) return { row: existing, duplicate: true as const };
           // Free the canonical full-close key for a new attempt, preserving it in the old order's view.
           await tx.update(paperOrders).set({
             idempotencyKey: null, metadata: { ...existing.metadata, closeClientOrderId: input.idempotencyKey },
           }).where(eq(paperOrders.id, existing.id));
         }
       }
+      const pricedAt = this.deps.clock.now();
+      if (input.type === 'MARKET' && !paperMarketOpen(rules, pricedAt.getTime())) {
+        throw new PaperError('MARKET_CLOSED', `${rules.symbol} is closed.`, { nextOpen: paperNextOpen(rules, pricedAt.getTime()) });
+      }
+      const execution = opts.execution ?? executionFor(account.accountType, exchange);
+      const quote = freshQuote(rawQuote, pricedAt, rules, account.accountType, news);
+      const reference = orderReference(draft, quote);
+      if (!reference) {
+        if (input.type !== 'MARKET') throw new PaperError('INVALID_ORDER', 'The order needs a price.', { fields: { [input.type === 'STOP_MARKET' ? 'stopPrice' : 'price']: 'Required.' } });
+        throw new PaperError('STALE_PRICE', `No fresh price for ${rules.symbol}; market orders need a price under ${maxAge / 1000} s old.`);
+      }
+      validateOrder(draft, rules, reference, quote, input, true, input.reduceOnly, closing || (opts.source === 'STRATEGY' && input.reduceOnly === true));
+      const marketableOnArrival = input.type === 'LIMIT' && marketableLimit(draft, quote, pricedAt, rules, execution);
+      const executeNow = input.type === 'MARKET' || marketableOnArrival;
       if (opts.source === 'STRATEGY' && opts.strategyInstanceId) {
         const [instance] = await tx.select().from(paperStrategyInstances).where(eq(paperStrategyInstances.id, opts.strategyInstanceId)).for('update');
         if (!instance || instance.userId !== userId || instance.paperAccountId !== account.id || instance.status !== 'RUNNING' || deadlineExpired(instance.configuration, this.deps.clock.now().getTime())) {
@@ -132,7 +148,6 @@ export class OrderService {
         if (recent >= ORDER_LIMITS.maxOrdersPerMinute) throw new PaperError('RATE_LIMITED', `At most ${ORDER_LIMITS.maxOrdersPerMinute} orders per minute per account.`);
       }
       // Closing a position is always allowed: the limit is on orders a trader leaves working.
-      const closing = opts.source === 'CLOSE' || opts.source === 'LIQUIDATION';
       if (!closing && (await this.deps.orders.countOpen(tx, account.id)) >= ORDER_LIMITS.maxOpenOrdersPerAccount) {
         throw new PaperError('LIMIT_EXCEEDED', `At most ${ORDER_LIMITS.maxOpenOrdersPerAccount} open orders per account.`);
       }
@@ -162,24 +177,24 @@ export class OrderService {
         stopLoss: input.stopLoss ?? null, takeProfit: input.takeProfit ?? null, trailingDistance: input.trailingDistance ?? null, expiresAt,
         timeInForce: input.timeInForce ?? 'GTC', reduceOnly, idempotencyKey: input.idempotencyKey ?? null,
         source: opts.source ?? 'USER', strategyInstanceId: opts.strategyInstanceId ?? null, strategyVersionId: opts.strategyVersionId ?? null,
-        reservedAmount: reserve, metadata: { ...opts.metadata, execution, marketableOnArrival, ...(opts.close && { closePositionId: opts.close.positionId }) }, createdAt: now,
+        reservedAmount: reserve, metadata: {
+          ...opts.metadata, execution, marketableOnArrival, ...(opts.close && { closePositionId: opts.close.positionId }),
+          ...((immediate || marketableOnArrival) && { arrivalQuoteTime: executeNow ? quote!.time : null }),
+        }, createdAt: now,
       }).returning();
       const ledger = new LedgerWriter(tx, account, now);
       if (marks.size) ledger.floating = (await this.deps.margin.state(tx, account, marks)).floatingPnl;
       if (!dec.isZero(reserve)) ledger.reserve(`order:${row!.id}:reserve`, reserve, row!.id, `Reserved for ${input.type} ${input.side} ${input.quantity} ${rules.symbol}`);
       await ledger.commit();
-      return { row: row!, duplicate: false };
+      return { row: row!, duplicate: false as const, executeNow };
     });
 
     if (order.duplicate) return { order: orderView((await this.deps.orders.get(order.row.id))!), duplicate: true };
     this.deps.log('info', 'Paper order created', { orderId: order.row.id, accountId: input.accountId, symbol: rules.symbol, side: input.side, type: input.type, quantity: input.quantity, source: opts.source ?? 'USER' });
 
     // Immediate execution: market orders and marketable limits fill now on the fresh quote.
-    if (quote && (input.type === 'MARKET' || marketableOnArrival)) {
-      await this.deps.execution.fill(order.row.id, quote);
-    } else if (input.type === 'LIMIT' && (input.timeInForce === 'IOC' || input.timeInForce === 'FOK')) {
-      await this.endIfOpen(order.row.id, 'EXPIRED', `${input.timeInForce} limit order was not immediately executable`);
-    }
+    if (rawQuote && order.executeNow) await this.deps.execution.fill(order.row.id, rawQuote);
+    if (immediate) await this.endIfOpen(order.row.id, 'EXPIRED', `${input.timeInForce} order was not immediately executable`);
     return { order: orderView((await this.deps.orders.get(order.row.id))!), duplicate: false };
   }
 
@@ -198,13 +213,14 @@ export class OrderService {
   }
 
   /** Ends an open order (account lock first, then the order). Returns false if it was no longer open. */
-  async endIfOpen(orderId: string, status: 'CANCELLED' | 'EXPIRED' | 'REJECTED', reason: string, onlyIfDue = false): Promise<boolean> {
+  async endIfOpen(orderId: string, status: 'CANCELLED' | 'EXPIRED' | 'REJECTED', reason: string, onlyIfDue = false, expectedFilled?: Decimal): Promise<boolean> {
     return this.deps.db.transaction(async tx => {
       const [peek] = await tx.select({ accountId: paperOrders.paperAccountId }).from(paperOrders).where(eq(paperOrders.id, orderId));
       if (!peek) return false;
       const account = (await lockAccount(tx, peek.accountId))!;
       const [order] = await tx.select().from(paperOrders).where(eq(paperOrders.id, orderId)).for('update');
       if (!order || !OPEN_STATUSES.some(status => status === order.status)) return false;
+      if (expectedFilled !== undefined && dec.cmp(order.filledQuantity, expectedFilled) !== 0) return false;
       const now = this.deps.clock.now();
       if (onlyIfDue && !isExpired(order, now)) return false;
       const ledger = new LedgerWriter(tx, account, now);

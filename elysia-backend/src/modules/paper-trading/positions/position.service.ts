@@ -3,7 +3,11 @@ import { dec } from '../../backtesting';
 import type { CurrencyConverter } from '../accounts/currency';
 import { accountPnl, markPrice, usableMark } from '../accounts/margin';
 import { LedgerWriter, lockAccount } from '../accounts/ledger';
-import { executionFor } from '../execution/trading-costs';
+import { tradableQuote } from '../execution/market-conditions';
+import type { MarketNews } from '../execution/market-news';
+import { triggerPrice } from '../execution/order-fill.engine';
+import { executionFor, type AccountType } from '../execution/trading-costs';
+import { isForex } from '../instruments/contract-specs';
 import { orderView, type OrderService } from '../orders/order.service';
 import { PaperError } from '../paper-trading.errors';
 import type { PaperTradingRepository } from '../paper-trading.repository';
@@ -11,7 +15,6 @@ import type { MarketPrices } from '../paper-trading.types';
 import { exposure } from '../portfolio/pnl.service';
 import { lockOpenPosition, positionState, type OrderMetadata, type PositionRow } from '../execution/paper-execution.engine';
 import type { PositionRepository } from './position.repository';
-import { freshQuote } from '../orders/order-controls';
 import { isExpired } from '../orders/order-expiry';
 import type { OrderRepository } from '../orders/order.repository';
 import { noProtection, protectionView, syncProtection, validateProtection, workingProtection, type Protection } from './protection';
@@ -19,16 +22,19 @@ import { noProtection, protectionView, syncProtection, validateProtection, worki
 type CloseInput = { quantity?: string; clientOrderId?: string };
 
 export class PositionService {
-  constructor(private readonly deps: { db: AppDatabase; orderRepo: OrderRepository; positions: PositionRepository; orders: OrderService; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter; clock: { now(): Date } }) {}
+  constructor(private readonly deps: { db: AppDatabase; orderRepo: OrderRepository; positions: PositionRepository; orders: OrderService; repo: PaperTradingRepository; prices: MarketPrices; rates: CurrencyConverter; news: MarketNews; clock: { now(): Date } }) {}
 
   /** A position with its current mark. Money is in the account's currency; unrealized P/L is null when no fresh price is available. */
-  async view(p: PositionRow & { symbol: string; exchange: string; quoteAsset: string }) {
+  async view(p: PositionRow & { symbol: string; exchange: string; quoteAsset: string; accountType: AccountType }) {
     let mark: string | null = null, markTime: number | null = null, rate: string | null = null;
     if (p.status === 'OPEN') {
       const rules = await this.deps.repo.symbolRulesById(p.symbolId);
-      const [q, r] = await Promise.all([rules && this.deps.prices.quote(rules), this.deps.rates.rate(p.quoteAsset)]);
+      const [q, r] = await Promise.all([rules && this.deps.prices.quote(rules), this.deps.rates.rate(p.quoteAsset), this.deps.news.refresh()]);
       rate = r;
-      if (rules && q && r && usableMark(rules, q, this.deps.clock.now().getTime())) { mark = markPrice(p.side, q); markTime = q.time; }
+      if (rules && q && r && usableMark(rules, q, this.deps.clock.now().getTime())) {
+        mark = markPrice(p.side, tradableQuote(q, rules, p.accountType, this.deps.news.active(rules, q.time)));
+        markTime = q.time;
+      }
     }
     const state = positionState(p);
     const protection = p.status === 'OPEN'
@@ -62,7 +68,8 @@ export class PositionService {
     if (p.status !== 'OPEN') throw new PaperError('NO_POSITION', 'This position is already closed.');
     const rules = await this.deps.repo.symbolRulesById(p.symbolId);
     if (!rules) throw new PaperError('UNKNOWN_SYMBOL', 'This market is no longer tradable.');
-    const rawQuote = await this.deps.prices.quote(rules);
+    const [rawQuote] = await Promise.all([this.deps.prices.quote(rules), this.deps.news.refresh()]);
+    const news = rawQuote ? this.deps.news.active(rules, rawQuote.time) : false;
     await this.deps.db.transaction(async tx => {
       const account = await lockAccount(tx, p.paperAccountId, userId);
       if (!account) throw new PaperError('NOT_FOUND', 'Paper account not found.');
@@ -70,7 +77,7 @@ export class PositionService {
       const position = await lockOpenPosition(tx, p.paperAccountId, p.symbolId);
       if (!position || position.id !== id) throw new PaperError('NO_POSITION', 'This position is already closed.');
       const now = this.deps.clock.now();
-      const quote = freshQuote(rawQuote, now, rules);
+      const quote = rawQuote && usableMark(rules, rawQuote, now.getTime()) ? tradableQuote(rawQuote, rules, account.accountType, news) : null;
       const reference = quote ? markPrice(position.side, quote) : dec.from(position.lastMarkPrice ?? position.averageEntryPrice);
       const fields = validateProtection(requested, position.side, reference, rules.tickSize);
       if (Object.keys(fields).length) throw new PaperError('INVALID_ORDER', 'Invalid protection.', { fields });
@@ -78,7 +85,7 @@ export class PositionService {
       await syncProtection(tx, ledger, {
         accountId: account.id, userId, symbolId: p.symbolId, position: positionState(position),
         orders, now, tick: rules.tickSize, execution: executionFor(account.accountType, rules.exchange),
-        requested, reference: quote?.last ?? reference,
+        requested, quote: quote ?? undefined, reference: quote ? triggerPrice(position.side === 'LONG' ? 'SELL' : 'BUY', quote, isForex(rules.exchange)) : reference,
       });
       await ledger.commit();
     });
