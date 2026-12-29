@@ -33,3 +33,18 @@ export function stopOrderIssue(side, price, reference) {
   if (buy ? price > reference : price < reference) return null;
   return `A ${buy ? 'buy' : 'sell'} stop must be ${buy ? 'above' : 'below'} the current price.`;
 }
+
+/**
+ * Where the labels of close lines go: at least `gap` apart between `top` and `bottom`, in the same
+ * order as their lines, so a stop's label never sits on the target's side. Takes [key, y] pairs,
+ * returns key -> y; lines that do not fit at all are left out.
+ */
+export function stackLabels(lines, gap, top, bottom) {
+  const sorted = [...lines].sort((a, b) => a[1] - b[1]);
+  const room = Math.max(0, Math.floor((bottom - top) / gap) + 1);
+  const shown = sorted.slice(0, room);
+  const ys = [];
+  for (const [i, [, y]] of shown.entries()) ys[i] = Math.max(top, y, i ? ys[i - 1] + gap : top);
+  for (let i = ys.length - 1, limit = bottom; i >= 0; i--, limit = ys[i + 1] - gap) ys[i] = Math.min(ys[i], limit);
+  return new Map(shown.map(([key], i) => [key, ys[i]]));
+}

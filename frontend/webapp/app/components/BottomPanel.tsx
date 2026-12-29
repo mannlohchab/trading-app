@@ -204,7 +204,7 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
             <EmptyState tone="error" title="Couldn't load your paper account." description={accountError ?? undefined} />
           ) : tab === "positions" ? (
             <Table
-              headers={["Symbol", "Actions", "Side", "Size", "Entry", "Mark", "Margin (USDT)", "Leverage", "Stop loss", "Take profit", "Trail distance", "Overnight (USDT)", "P/L (USDT)"]}
+              headers={["Symbol", "Actions", "Side", "Size", "Entry", "Mark", "P/L (USDT)", "Stop loss", "Take profit", "Trail distance", "Margin (USDT)", "Leverage", "Overnight (USDT)"]}
               align={["l", "l", "l", "r", "r", "r", "r", "r", "r", "r", "r", "r", "r"]}
               loading={loading}
               empty={thisPair ? `No open ${symbol} position` : "No open positions"}
@@ -225,16 +225,16 @@ export function BottomPanel({ open, onToggle, height, tab, onTabChange, thisPair
                   formatPaperSize(p.size, p.symbol, p.exchange),
                   price(p, p.entryPrice),
                   price(p, p.markPrice),
-                  formatUsd(p.collateral, 2),
-                  p.leverage == null ? "—" : `${p.leverage}×`,
-                  price(p, p.stopLoss),
-                  price(p, p.takeProfit),
-                  price(p, p.trailingDistance),
-                  <Pnl key="swap" value={p.swap ?? null} />,
                   <span key="pnl">
                     <Pnl value={p.unrealizedPnl} />
                     {p.unrealizedPnlPct !== null && <span className="ml-1 text-ex-muted">({formatPct(p.unrealizedPnlPct)})</span>}
                   </span>,
+                  price(p, p.stopLoss),
+                  price(p, p.takeProfit),
+                  price(p, p.trailingDistance),
+                  formatUsd(p.collateral, 2),
+                  p.leverage == null ? "—" : `${p.leverage}×`,
+                  <Pnl key="swap" value={p.swap ?? null} />,
                 ],
               }))}
             />

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview } from '../../public/terminal/js/app/trade-line-math.js';
+import { protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview, stackLabels } from '../../public/terminal/js/app/trade-line-math.js';
 
 test('prices snap to the market tick without floating point tails', () => {
   expect(snapTradePrice(1.239876, 0.00005)).toBe(1.2399);
@@ -29,4 +29,11 @@ test('stop and target prices must be on the proper side of the reference', () =>
   expect(protectionIssue('tp', 'SELL', 100, 100, 'order price')).toContain('below the order price');
   expect(protectionIssue('tp', 'BUY', 101, 100)).toBeNull();
   expect(stopOrderIssue('SELL', 101, 100)).toContain('below');
+});
+
+test('labels of close lines stay apart and in price order, inside the chart', () => {
+  const at = (lines) => [...stackLabels(lines, 22, 10, 200)];
+  expect(at([['entry', 100], ['sl', 90], ['tp', 120]])).toEqual([['sl', 90], ['entry', 112], ['tp', 134]]);
+  expect(at([['sl', 185], ['entry', 195], ['tp', 199]])).toEqual([['sl', 156], ['entry', 178], ['tp', 200]]);
+  expect(at([['a', 20], ['b', 150]])).toEqual([['a', 20], ['b', 150]]);
 });

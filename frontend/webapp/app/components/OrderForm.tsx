@@ -373,7 +373,7 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
             {sized?.marginLimited && sized.units > 0 && <p className="text-label text-ex-muted">Size reduced to fit your free margin.</p>}
           </div>
 
-          {!reduceOnly && <fieldset className="space-y-2">
+          {!reduceOnly && <fieldset className="min-w-0 space-y-2">
             <legend className="text-control font-semibold text-ex-text">Stop loss and take profit</legend>
             <ProtectionField label="Stop loss" value={stopLoss} unit={stopUnit} setValue={setStopLoss} setUnit={setStopUnit}
               pip={pip} price={stop} currency={instrument?.quoteAsset} error={fieldError("stopLoss", attempted || !!stopLoss)} />

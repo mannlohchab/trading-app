@@ -2,7 +2,7 @@
 // working order lines and TP/SL bracket lines. Lines are dragged to change price, TP/SL handles are dragged out of a
 // position or entry-order line, the X closes / cancels. Drawn on the chart's base canvas through chart.trading hooks.
 import { pipSize } from '../drawings/tools.js';
-import { protectionIssue, snapTradePrice, stopOrderIssue, tradeDecimal, tradePreview } from './trade-line-math.js';
+import { protectionIssue, snapTradePrice, stackLabels, stopOrderIssue, tradeDecimal, tradePreview } from './trade-line-math.js';
 import { fmtPrice, decimalsFor } from '../core/util.js';
 import { pnl, projected, fmtMoney as fmtMoneyINR, fmtQty, typeLabel, orderPrice, roundTick } from './paper-math.js';
 
@@ -155,7 +155,8 @@ export class TradingOverlay {
       // An unfilled order is a hypothetical entry, so its P&L is marked back to the market.
       const opening = L.kind === 'order' && !L.reducing;
       const entry = opening ? L.price : L.reducing?.avg ?? L.entry;
-      const price = opening ? L.entry : L.price;
+      // The entry line shows what the position makes now; the other lines, what they would make when reached.
+      const price = opening ? L.entry : L.kind === 'pos' ? this._mark(L.side, L.p) : L.price;
       const side = L.reducing ? (L.reducing.qty > 0 ? 'BUY' : 'SELL') : L.side;
       const { distance, money } = tradePreview({ side, entry, price, quantity: L.qty, rate: L.reducing?.fx ?? L.rate,
         pip: this.data.meta?.pipSize ?? pipSize(this.cell.ins) });
@@ -189,27 +190,19 @@ export class TradingOverlay {
     if (ch.settings.tradeExecutions !== false && !ch.disp?.synthetic) this._renderFills(c, p);
     if (this.draft) this._renderZones(c, p);
     const lines = this.lines = this._build(), placed = [];
+    const onScreen = y => y >= p.top - 2 && y <= p.top + p.height + 2;
+    const labels = this.hosted
+      ? stackLabels(lines.map(L => [L, Math.round(ch.yOf(p, L.price)) + 0.5]).filter(([, y]) => onScreen(y)), H + 2, p.top + H / 2, p.top + p.height - H / 2) : null;
     for (const L of lines) {
       const y = Math.round(ch.yOf(p, L.price)) + 0.5; L.y = y;
-      if (y < p.top - 2 || y > p.top + p.height + 2) continue;
+      if (!onScreen(y)) continue;
       c.strokeStyle = L.color; c.lineWidth = 1; c.setLineDash(L.solid ? [] : [5, 4]); c.globalAlpha = L.kind.startsWith('n') ? 0.8 : 1;
       c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w, y); c.stroke(); c.setLineDash([]);
       if (this.hosted) {
-        // Stack nearby labels vertically so their actions stay visible even on narrow charts.
-        let labelY = Math.max(p.top + H / 2, y);
-        while (placed.some(q => Math.abs(q.y - labelY) < H + 2)) labelY += H + 2;
-        if (labelY > p.top + p.height - H / 2) {
-          labelY = Math.min(y, p.top + p.height - H / 2);
-          while (placed.some(q => Math.abs(q.y - labelY) < H + 2)) labelY -= H + 2;
-        }
-        if (labelY >= p.top + H / 2) {
-          const right = x0 + w - 6;
-          if (labelY !== y) {
-            c.beginPath(); c.moveTo(right, y); c.lineTo(right, labelY); c.stroke();
-          }
-          placed.push({ y: labelY });
-          this._label(c, L, right, labelY);
-        }
+        const right = x0 + w - 6, labelY = labels.get(L);
+        if (labelY == null) continue;
+        if (Math.abs(labelY - y) > 1) { c.beginPath(); c.moveTo(right, y); c.lineTo(right, labelY); c.stroke(); }
+        this._label(c, L, right, labelY);
         continue;
       }
       let right = x0 + w - 30;                                  // labels sit left of the price scale; overlapping ones step left
@@ -271,7 +264,7 @@ export class TradingOverlay {
       const x = Math.round(ch.xOf(i)), y = ch.yOf(p, f.price), buy = f.side === 'BUY', col = buy ? this.buyColor : C.sell, s = buy ? 1 : -1;
       c.fillStyle = col; c.beginPath();
       c.moveTo(x, y + s * 1); c.lineTo(x - 5, y + s * 8); c.lineTo(x - 1.5, y + s * 8); c.lineTo(x - 1.5, y + s * 14); c.lineTo(x + 1.5, y + s * 14); c.lineTo(x + 1.5, y + s * 8); c.lineTo(x + 5, y + s * 8); c.closePath(); c.fill();
-      c.textAlign = 'center'; c.font = '10px ' + FONT; c.fillText(`${buy ? 'Buy' : 'Sell'} ${fmtQty(f.qty)}`, x, y + s * 22);
+      c.textAlign = 'center'; c.font = '10px ' + FONT; c.fillText(`${buy ? 'Buy' : 'Sell'} ${this.hosted && this.data.meta?.contractSize ? `${fmtQty(f.qty / this.data.meta.contractSize)} lots` : fmtQty(f.qty)}`, x, y + s * 22);
     }
   }
   renderAxisLabels(c, p, x) {
