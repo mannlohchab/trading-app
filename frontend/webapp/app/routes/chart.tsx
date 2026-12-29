@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import type { Route } from "./+types/chart";
 import { AiPanel } from "../components/ai/AiPanel";
 import { TrackingEngine, TrackingToggle } from "../components/chart/ActiveTracking";
-import { TRADE_PILL_LABEL, TradeFocusPill, useFocusedTrade } from "../components/chart/TradeFocusPill";
+import { TradeFocusPill, useFocusedTrade } from "../components/chart/TradeFocusPill";
 import { ChartAiBubble } from "../components/shell/AiBubble";
 import { BottomPanel } from "../components/BottomPanel";
 import { OrderForm } from "../components/OrderForm";
@@ -385,14 +385,18 @@ function ChartFrame({
     const late = requestedTimeframe();
     clearRequestedTimeframe();
     if (late && late !== asked) t.openSymbol(toTerminalKey(symbolNow.current, exchangeOf(symbolNow.current)), late);
-    const pillRect = () => {
-      const pill = overlay.current?.querySelector(`[aria-label="${TRADE_PILL_LABEL}"]`)?.getBoundingClientRect();
+    /** Where the page's own controls (the trade bar, the assistant's button) lie over the terminal. */
+    const coverRects = () => {
       const at = frame.current?.getBoundingClientRect();
-      return pill && at ? { x: pill.x - at.x, y: pill.y - at.y, w: pill.width, h: pill.height } : null;
+      if (!at) return [];
+      return [...(overlay.current?.querySelectorAll("[data-chart-cover]") ?? [])].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x - at.x, y: r.y - at.y, w: r.width, h: r.height };
+      });
     };
     const hosted = (): HostTrading => {
       const { focus, ...rest } = trading.current;
-      return { ...rest, focus: focus && { ...focus, pill: pillRect() }, accountId: accountIdNow.current };
+      return { ...rest, focus: focus && { ...focus, covers: coverRects() }, accountId: accountIdNow.current };
     };
     const stops = [connectAssistant(t), feedLiquidity(t), connectHost(t, hosted)];
     return () => stops.forEach((stop) => stop());

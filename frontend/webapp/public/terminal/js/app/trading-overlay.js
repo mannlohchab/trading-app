@@ -311,10 +311,10 @@ export class TradingOverlay {
     }
     const area = { left: ch.plotX0 + 4, right: ch.plotX0 + ch.plotW - 6, top: p.top + 2, bottom: p.top + p.height - 2 };
     const entry = lines.find(L => L.kind === 'pos' || L.kind === 'order' || L.kind === 'past');
-    const pill = this._pillRect();
+    const covers = this._coverRects();
     const labels = shown.map(L => ({ L, y: L.y, out: entry && L.price < entry.price ? 1 : -1,
       w: this._segments(c, L, area.right - area.left).reduce((a, s) => a + s.w, 0) }));
-    const at = placeFocusLabels(labels, box, area, H, r => this._covered(p, r, pill));
+    const at = placeFocusLabels(labels, box, area, H, r => this._covered(p, r, covers));
     for (const [i, { L, y, w }] of labels.entries()) {
       const { x, y: ly } = at[i];
       // A short leader ties a label that had to move to its line.
@@ -323,16 +323,16 @@ export class TradingOverlay {
       this._label(c, L, x + w, ly, area.right - area.left);
     }
   }
-  /** The page's trade pill floats over the chart: where it is on this chart, or null. */
-  _pillRect() {
-    const pill = this.data.focus?.pill, at = pill && this.chart.cv?.getBoundingClientRect();
-    return at ? { x: pill.x - at.left, y: pill.y - at.top, w: pill.w, h: pill.h } : null;
+  /** The page's controls float over the chart (trade pill, assistant button): where they are on this chart. */
+  _coverRects() {
+    const covers = this.data.focus?.covers, at = covers?.length && this.chart.cv?.getBoundingClientRect();
+    return at ? covers.map(c => ({ x: c.x - at.left, y: c.y - at.top, w: c.w, h: c.h })) : [];
   }
-  /** How many candles and execution marks a rectangle would hide; behind the pill it could not be read at all. */
-  _covered(p, r, pill) {
+  /** How many candles and execution marks a rectangle would hide; behind a control it could not be read at all. */
+  _covered(p, r, covers = []) {
     const ch = this.chart, d = ch.disp, half = ch.view.spacing / 2;
     const a = Math.max(0, Math.ceil(ch.indexAtX(r.x - half))), b = Math.min(ch.n - 1, Math.floor(ch.indexAtX(r.x + r.w + half)));
-    let n = pill && r.x < pill.x + pill.w && pill.x < r.x + r.w && r.y < pill.y + pill.h && pill.y < r.y + r.h ? 200 : 0;
+    let n = 200 * covers.filter(c => r.x < c.x + c.w && c.x < r.x + r.w && r.y < c.y + c.h && c.y < r.y + r.h).length;
     for (let i = a; i <= b; i++) if (ch.yOf(p, d.high[i]) < r.y + r.h && ch.yOf(p, d.low[i]) > r.y) n++;
     for (const f of this._marks || []) if (f.x + 30 > r.x && f.x - 30 < r.x + r.w && f.top < r.y + r.h && f.bottom > r.y) n += 2;
     return n;

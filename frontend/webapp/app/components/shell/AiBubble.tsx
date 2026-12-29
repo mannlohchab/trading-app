@@ -217,7 +217,7 @@ export function ChartAiBubble({ docked, onToggle, children }: { docked: boolean;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-(--z-raised)">
-      <div className="pointer-events-auto absolute bottom-[4.5rem] left-3 flex items-center gap-2">
+      <div data-chart-cover className="pointer-events-auto absolute bottom-[4.5rem] left-3 flex items-center gap-2">
         <OrbButton open={docked} onClick={() => onToggle(!docked)} className="relative size-12" orb="size-9" />
         {children}
       </div>

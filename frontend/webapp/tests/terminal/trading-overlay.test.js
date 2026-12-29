@@ -133,3 +133,13 @@ test('a fresh trade sits left of its label room; one older than the candles says
   expect(old.errors[0]).toContain('longer timeframe');
   expect(old.overlay._focusBox()).toBeNull();
 });
+
+test('a label behind a page control counts as hidden', () => {
+  const { overlay } = setup();
+  Object.assign(overlay.chart, { n: 0, disp: {}, indexAtX: () => 0, cv: { getBoundingClientRect: () => ({ left: 100, top: 50 }) } });
+  overlay.data.focus = { id: 'x', covers: [{ x: 100, y: 550, w: 140, h: 48 }] };
+  const covers = overlay._coverRects();
+  expect(covers).toEqual([{ x: 0, y: 500, w: 140, h: 48 }]);
+  expect(overlay._covered({}, { x: 10, y: 510, w: 100, h: 20 }, covers)).toBe(200);
+  expect(overlay._covered({}, { x: 150, y: 510, w: 100, h: 20 }, covers)).toBe(0);
+});

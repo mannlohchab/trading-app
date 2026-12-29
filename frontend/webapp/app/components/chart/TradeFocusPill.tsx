@@ -11,8 +11,6 @@ import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuTitle } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
 
-export const TRADE_PILL_LABEL = "Trade on the chart";
-
 /** Longer than one account refresh: an order can show as filled just before its position does. */
 const GONE_AFTER_MS = 4000;
 
@@ -64,7 +62,8 @@ export function TradeFocusPill({ trade, hidden }: { trade: ChartTrade | null; hi
     <div
       ref={ref}
       role="group"
-      aria-label={TRADE_PILL_LABEL}
+      data-chart-cover
+      aria-label="Trade on the chart"
       className="pointer-events-auto absolute bottom-[8.25rem] left-3 z-(--z-raised) flex max-w-[calc(100%-6rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] border border-ex-border bg-ex-panel py-1 pl-3 pr-1 text-label text-ex-text shadow-lg"
     >
       <button
