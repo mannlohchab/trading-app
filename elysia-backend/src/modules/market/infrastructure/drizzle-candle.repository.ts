@@ -20,7 +20,7 @@ const toCandle = (r: Row): Candle => ({
 export class DrizzleCandleRepository implements CandleRepository {
   constructor(private readonly db: AppDatabase) {}
 
-  async saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options: { replace?: boolean; merge?: boolean } = {}) {
+  async saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options: { replace?: boolean; merge?: boolean; fillVolume?: boolean } = {}) {
     const closed = candles.filter(c => c.isClosed);
     for (let i = 0; i < closed.length; i += CHUNK) {
       const insert = this.db
@@ -36,14 +36,39 @@ export class DrizzleCandleRepository implements CandleRepository {
       if (options.replace) await insert.onConflictDoUpdate({ target, set: {
         closeTime: sql`excluded.close_time`, open: sql`excluded.open`, high: sql`excluded.high`,
         low: sql`excluded.low`, close: sql`excluded.close`, volume: sql`excluded.volume`,
-        quoteVolume: sql`excluded.quote_volume`, tradesCount: sql`excluded.trades_count`, isClosed: true,
+        quoteVolume: sql`excluded.quote_volume`, tradesCount: sql`coalesce(excluded.trades_count, ${marketCandles.tradesCount})`, isClosed: true,
       } });
       // The stored part came first: its open stays, and the later part brings the close.
       else if (options.merge) await insert.onConflictDoUpdate({ target, set: {
         high: sql`greatest(${marketCandles.high}, excluded.high)`, low: sql`least(${marketCandles.low}, excluded.low)`, close: sql`excluded.close`,
+        // The later part may already count the stored one (the feed reloads it), so they are not added.
+        volume: sql`greatest(${marketCandles.volume}, excluded.volume)`, tradesCount: sql`greatest(${marketCandles.tradesCount}, excluded.trades_count)`,
       } });
+      // A trade count marks an estimated volume (EODHD minutes recorded live); a row without one is official.
+      else if (options.fillVolume) await insert.onConflictDoUpdate({ target, set: { volume: sql`excluded.volume` }, setWhere: sql`excluded.volume > 0 and excluded.volume <> ${marketCandles.volume} and (${marketCandles.volume} = 0 or (${marketCandles.tradesCount} is not null and excluded.trades_count is null))` });
       else await insert.onConflictDoNothing({ target });
     }
+  }
+
+  /** Sets the volume of rows already stored, touching nothing else. Returns how many changed. */
+  async fillVolumes(symbolId: string, timeframe: Timeframe, volumes: { openTime: number; volume: string }[]) {
+    let changed = 0;
+    for (let i = 0; i < volumes.length; i += CHUNK) {
+      const rows = volumes.slice(i, i + CHUNK).filter(v => Number(v.volume) > 0);
+      if (!rows.length) continue;
+      const values = sql.join(rows.map(v => sql`(${v.openTime}::bigint, ${v.volume}::numeric)`), sql`, `);
+      const updated = await this.db.update(marketCandles).set({ volume: sql`v.volume` })
+        .from(sql`(values ${values}) as v(open_time, volume)`)
+        .where(and(
+          eq(marketCandles.symbolId, symbolId), eq(marketCandles.timeframe, timeframe),
+          sql`${marketCandles.openTime} = v.open_time`,
+          sql`(${marketCandles.volume} = 0 or ${marketCandles.tradesCount} is not null)`,
+          sql`${marketCandles.volume} <> v.volume`,
+        ))
+        .returning({ id: marketCandles.id });
+      changed += updated.length;
+    }
+    return changed;
   }
 
   async latest(symbolId: string, timeframe: Timeframe, { limit, endTime }: { limit: number; endTime?: number }) {

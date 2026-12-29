@@ -212,7 +212,9 @@ export class Feed extends Emitter {
     if (vol != null) this.lastVol = vol;
     if (initial) dv = 0;
     if (u === 'D' && parseInt(tf) === 1 && t.open && this.ins.exch !== 'KRAKEN') {   // Kraken day stats are rolling 24 h
-      const bar = { time: bt, open: t.open, high: Math.max(t.high, t.ltp), low: Math.min(t.low, t.ltp), close: t.ltp, volume: t.vol ?? (n ? B.volume[n - 1] : 0) };
+      const bar = { time: bt, open: t.open, high: Math.max(t.high, t.ltp), low: Math.min(t.low, t.ltp), close: t.ltp,
+        // a running counter (forex) only says how much was added; other markets send the day's total
+        volume: t.cvol != null ? (n && B.time[n - 1] === bt ? B.volume[n - 1] : 0) + dv : t.vol ?? (n ? B.volume[n - 1] : 0) };
       if (n && B.time[n - 1] === bt) { B.open[n - 1] = bar.open; B.high[n - 1] = bar.high; B.low[n - 1] = bar.low; B.close[n - 1] = bar.close; B.volume[n - 1] = bar.volume; }
       else if (!n || bt > B.time[n - 1]) push(B, bar);
       this.emit('bar', last(B)); return;

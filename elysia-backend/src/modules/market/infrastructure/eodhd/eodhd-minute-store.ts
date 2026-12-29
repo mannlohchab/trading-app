@@ -40,7 +40,7 @@ export class EodhdMinuteStore implements EodhdMinuteLog {
     const end = Date.now();
     const start = end - (this.deps.keepMinutes ?? EODHD_KEEP_MINUTES) * MINUTE;
     const candles = await this.deps.candles.range(id, '1m', { start, end });
-    return candles.map(c => ({ time: c.openTime, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) }));
+    return candles.map(toBar);
   }
 
   /** Recorded minutes for a history window; REST uses these only for missing timestamps. */
@@ -48,7 +48,7 @@ export class EodhdMinuteStore implements EodhdMinuteLog {
     const id = await this.symbolId(symbol);
     if (!id) return [];
     const candles = await this.deps.candles.range(id, '1m', { start: from, end: to });
-    return candles.map(c => ({ time: c.openTime, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) }));
+    return candles.map(toBar);
   }
 
   /** Inserts one closed minute. A minute that arrives before its symbol id exists is written on a later save. */
@@ -118,12 +118,18 @@ export class EodhdMinuteStore implements EodhdMinuteLog {
   }
 }
 
+/** `trades` holds how many prices the stream delivered in the minute; `volume` is the scaled count. */
+const toBar = (c: Candle): EodhdBar => ({
+  time: c.openTime, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close),
+  volume: Number(c.volume), ...(c.trades ? { ticks: c.trades } : {}),
+});
+
 function toCandle(listing: EodhdListing, bar: EodhdBar): Candle {
   const p = listing.precision;
   return {
     openTime: bar.time,
     closeTime: bar.time + MINUTE - 1,
     open: price(bar.open, p), high: price(bar.high, p), low: price(bar.low, p), close: price(bar.close, p),
-    volume: '0', quoteVolume: null, trades: null, isClosed: true,
+    volume: String(bar.volume ?? 0), quoteVolume: null, trades: bar.ticks ?? null, isClosed: true,
   };
 }

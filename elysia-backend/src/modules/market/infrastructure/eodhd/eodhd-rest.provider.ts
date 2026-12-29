@@ -13,6 +13,7 @@ import { aggregate, bucketStart, UTC_OFFSET_MS } from '../ist-time';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, listingToInstrument, type EodhdListing } from './eodhd-catalog';
 import { forexBarTraded, lastTraded, marketOpen } from '../../domain/trading-hours';
 import { INTERVAL_MS, MAX_RANGE_MS, type EodhdBar, type EodhdHttp, type EodhdInterval, type EodhdQuote } from './eodhd-http';
+import { EodhdVolumeScale } from './eodhd-volume';
 
 const DAY = 86_400_000;
 /** Most intraday requests per candle load (each costs 5 API calls). */
@@ -58,6 +59,9 @@ export class EodhdRestProvider implements MarketDataProvider {
   readonly exchange = FOREX_EXCHANGE;
   /** Built from minutes: stored candles from the old sampled bars are corrected as history loads. */
   readonly refreshClosedTimeframes = ['5m', '15m', '30m', '1h', '4h'] as const;
+  /** Bars stored before volume was kept hold 0; history fills it in as it loads. */
+  readonly fillsStoredVolume = true;
+  readonly volumeScale: EodhdVolumeScale;
   private readonly bySymbol: Map<string, EodhdListing>;
   private stats = new Map<string, { at: number; quote: EodhdQuote }>();
   private pendingStats = new Map<string, Promise<void>>();
@@ -70,9 +74,11 @@ export class EodhdRestProvider implements MarketDataProvider {
   constructor(private readonly options: {
     http: EodhdHttp;
     listings?: EodhdListing[];
+    volumeScale?: EodhdVolumeScale;
     now?: () => number;
     log?: (message: string, error?: unknown) => void;
   }) {
+    this.volumeScale = options.volumeScale ?? new EodhdVolumeScale();
     this.bySymbol = new Map((options.listings ?? EODHD_LISTINGS).map(l => [l.symbol, l]));
   }
 
@@ -174,6 +180,7 @@ export class EodhdRestProvider implements MarketDataProvider {
         // Keep the supplement within the live feed's three-day recording window. REST wins
         // wherever it has a minute; the store supplies only timestamps the provider omitted.
         const stored = await this.minuteHistory(symbol, Math.max(bars[0]!.time, now - LAG_MS), end);
+        this.volumeScale.learn(symbol, bars, stored);
         const present = new Set(bars.map(b => b.time));
         bars.push(...stored.filter(b => !present.has(b.time) && marketOpen(symbol, b.time)));
       } catch (error) {
@@ -189,7 +196,9 @@ export class EodhdRestProvider implements MarketDataProvider {
       .map(b => ({
         openTime: b.time, closeTime: b.time,
         open: price(b.open, p), high: price(b.high, p), low: price(b.low, p), close: price(b.close, p),
-        volume: '0', quoteVolume: null, trades: null, isClosed: b.time < now,
+        volume: String(this.volumeScale.volume(symbol, b)), quoteVolume: null,
+        // Marks a minute whose volume is our estimate, so EODHD's own figure can replace it later.
+        trades: timeframe === '1m' ? b.ticks ?? null : null, isClosed: b.time < now,
       }));
     return aggregate(candles, timeframe, now, 0, UTC_OFFSET_MS).slice(-limit);
   }
@@ -248,7 +257,8 @@ export class EodhdRestProvider implements MarketDataProvider {
     if (!quote || quote.time < today) return bars;
     const live = this.live?.prices([symbol]).get(symbol);
     const close = live && live.time >= quote.time ? live.bid : quote.close;
-    return [...bars, { time: today, open: quote.open, high: Math.max(quote.high, close), low: Math.min(quote.low, close), close }];
+    const volume = (this.live?.minuteBars(symbol, today, end) ?? []).reduce((sum, b) => sum + (b.volume ?? 0), 0);
+    return [...bars, { time: today, open: quote.open, high: Math.max(quote.high, close), low: Math.min(quote.low, close), close, volume }];
   }
 
   private now() { return (this.options.now ?? Date.now)(); }

@@ -32,6 +32,8 @@ export type Ticker = {
   quoteVolume: Decimal;
   bidPrice: Decimal | null;
   askPrice: Decimal | null;
+  /** Running volume count for sources without a 24h volume (forex): only its increase means anything. */
+  volumeCounter?: number;
   /** Unix ms of the statistics. */
   time: number;
 };

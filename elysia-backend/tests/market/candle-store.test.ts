@@ -39,6 +39,18 @@ describe('candle store range', () => {
     expect(await store.latest(symbolId, '1m', { limit: 5 })).toMatchObject([{ open: '1.05', high: '1.07', low: '1.02', close: '1.03' }]);
   });
 
+  test('fillVolume supplies a missing or estimated volume and leaves prices and official volume alone', async () => {
+    const at = (volume: string, close: string, trades: number | null, i = 0): Candle => ({ ...candle(START + i * 60_000, close, true, 1), volume, trades });
+    const read = async () => (await store.latest(symbolId, '1m', { limit: 5 })).map(c => [c.close, c.volume, c.trades]);
+    await store.saveClosed(symbolId, '1m', [at('0', '1.05', null, 0), at('300', '1.06', 8, 1), at('900', '1.07', null, 2)]);
+    await store.saveClosed(symbolId, '1m', [at('0', '2', null, 0), at('0', '2', null, 1), at('0', '2', null, 2)], { fillVolume: true });
+    expect(await read()).toEqual([['1.05', '0', null], ['1.06', '300', 8], ['1.07', '900', null]]);
+    await store.saveClosed(symbolId, '1m', [at('500', '2', null, 0), at('400', '2', null, 1), at('100', '2', 3, 2)], { fillVolume: true });
+    expect(await read()).toEqual([['1.05', '500', null], ['1.06', '400', 8], ['1.07', '900', null]]);
+    expect(await store.fillVolumes(symbolId, '1m', [{ openTime: START, volume: '1' }, { openTime: START + 60_000, volume: '450' }, { openTime: START + 9 * 60_000, volume: '5' }])).toBe(1);
+    expect(await read()).toEqual([['1.05', '500', null], ['1.06', '450', 8], ['1.07', '900', null]]);
+  });
+
   test('provider correction replaces a stored closed bar only when requested', async () => {
     await store.saveClosed(symbolId, '5m', [candle(START, '1.07', true, 5)]);
     await store.saveClosed(symbolId, '5m', [candle(START, '1.08', true, 5)]);

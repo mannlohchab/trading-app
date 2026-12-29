@@ -8,6 +8,8 @@ export interface MarketDataProvider {
   readonly exchange: string;
   /** Timeframes whose provider history corrects previously stored closed bars. */
   readonly refreshClosedTimeframes?: readonly Timeframe[];
+  /** Stored candles may lack volume, or hold an estimate, that this provider's history can supply. */
+  readonly fillsStoredVolume?: boolean;
   fetchInstruments(): Promise<Instrument[]>;
   /** Set by providers whose symbol list is fixed in code: a missing one is synced at once. */
   fixedSymbols?(): string[];
@@ -58,8 +60,9 @@ export interface CandleRepository {
   /**
    * Stores closed candles. An existing row is kept, unless `replace` lets authoritative provider
    * history correct it, or `merge` joins the later part of a candle to the part already stored.
+   * `fillVolume` keeps the stored prices but takes a volume the row lacks or only estimated.
    */
-  saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options?: { replace?: boolean; merge?: boolean }): Promise<void>;
+  saveClosed(symbolId: string, timeframe: Timeframe, candles: Candle[], options?: { replace?: boolean; merge?: boolean; fillVolume?: boolean }): Promise<void>;
   /** Newest `limit` stored candles ending at `endTime` (or the latest), oldest first. */
   latest(symbolId: string, timeframe: Timeframe, options: { limit: number; endTime?: number }): Promise<Candle[]>;
   /**

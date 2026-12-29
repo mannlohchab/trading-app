@@ -103,6 +103,8 @@ export function toTerminalTick(t: Ticker, receivedAtMs: number) {
     low: quote.low,
     close: quote.close,
     vol: quote.vol,
+    // Forex: a running count whose increase the chart adds to the forming bar.
+    ...(t.volumeCounter !== undefined ? { cvol: t.volumeCounter } : {}),
     chg: quote.chg,
     chgp: quote.chgp,
     ...(quote.depth.buy[0] ? { bid: quote.depth.buy[0].price } : {}),

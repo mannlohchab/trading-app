@@ -14,13 +14,18 @@ export const INTERVAL_MS: Record<EodhdInterval, number> = { '1m': 60_000, '5m': 
 /** Longest window one intraday request may span. */
 export const MAX_RANGE_MS: Record<EodhdInterval, number> = { '1m': 120 * 86_400_000, '5m': 600 * 86_400_000, '1h': 7200 * 86_400_000 };
 
-/** An OHLC bar: `time` is the bar's start (Unix ms). */
-export type EodhdBar = { time: number; open: number; high: number; low: number; close: number };
+/**
+ * An OHLC bar: `time` is the bar's start (Unix ms). Spot forex has no exchange volume: `volume` is
+ * EODHD's count of price updates. `ticks` is set on minutes the live feed recorded: how many prices
+ * our stream delivered, a small share of EODHD's count (see EodhdVolumeScale).
+ */
+export type EodhdBar = { time: number; open: number; high: number; low: number; close: number; volume?: number; ticks?: number };
 /** A delayed quote (about a minute behind) with today's session and the previous close. */
 export type EodhdQuote = { time: number; open: number; high: number; low: number; close: number; prevClose?: number };
 
 const GAP_MS = 50;
 const num = (value: unknown) => (value === null || value === undefined || value === '' || value === 'NA' ? NaN : Number(value));
+const volume = (value: unknown) => Math.max(0, num(value)) || 0;
 const validBar = (b: EodhdBar) => Number.isFinite(b.time) && [b.open, b.high, b.low, b.close].every(v => v > 0);
 
 export class EodhdHttp {
@@ -39,12 +44,12 @@ export class EodhdHttp {
 
   /** Intraday bars with a start in `[from, to]` (Unix ms), oldest first. */
   async intraday(symbol: string, interval: EodhdInterval, from: number, to: number): Promise<EodhdBar[]> {
-    const body = await this.get<{ timestamp?: number; open?: unknown; high?: unknown; low?: unknown; close?: unknown }[]>(
+    const body = await this.get<{ timestamp?: number; open?: unknown; high?: unknown; low?: unknown; close?: unknown; volume?: unknown }[]>(
       `/intraday/${restTicker(symbol)}`,
       { interval, from: String(Math.floor(from / 1000)), to: String(Math.floor(to / 1000)) },
     );
     return (Array.isArray(body) ? body : [])
-      .map(r => ({ time: num(r?.timestamp) * 1000, open: num(r?.open), high: num(r?.high), low: num(r?.low), close: num(r?.close) }))
+      .map(r => ({ time: num(r?.timestamp) * 1000, open: num(r?.open), high: num(r?.high), low: num(r?.low), close: num(r?.close), volume: volume(r?.volume) }))
       .filter(validBar)
       .sort((a, b) => a.time - b.time);
   }
@@ -52,12 +57,12 @@ export class EodhdHttp {
   /** Daily bars (UTC days) from `from` to `to` (Unix ms), oldest first. Today's bar is not there until the day ends. */
   async daily(symbol: string, from: number, to: number): Promise<EodhdBar[]> {
     const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-    const body = await this.get<{ date?: string; open?: unknown; high?: unknown; low?: unknown; close?: unknown }[]>(
+    const body = await this.get<{ date?: string; open?: unknown; high?: unknown; low?: unknown; close?: unknown; volume?: unknown }[]>(
       `/eod/${restTicker(symbol)}`,
       { period: 'd', from: day(from), to: day(to) },
     );
     return (Array.isArray(body) ? body : [])
-      .map(r => ({ time: Date.parse(`${r?.date}T00:00:00Z`), open: num(r?.open), high: num(r?.high), low: num(r?.low), close: num(r?.close) }))
+      .map(r => ({ time: Date.parse(`${r?.date}T00:00:00Z`), open: num(r?.open), high: num(r?.high), low: num(r?.low), close: num(r?.close), volume: volume(r?.volume) }))
       .filter(validBar)
       .sort((a, b) => a.time - b.time);
   }

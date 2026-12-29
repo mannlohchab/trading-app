@@ -93,6 +93,7 @@ export function eodhdAdapters(settings: EodhdSettings): ExchangeAdapters {
     url: settings.streamUrl,
     stats: { cached: s => provider.cachedStats(s), refresh: s => provider.refreshStats(s) },
     seed: (symbol, timeframe) => provider.fetchCandles(symbol, timeframe, { limit: 1 }).then(c => c.at(-1) ?? null),
+    volumeScale: provider.volumeScale,
     log,
     info,
   });

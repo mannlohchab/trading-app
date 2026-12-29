@@ -15,6 +15,7 @@ import { LiveCandleBuilder } from '../live-candles';
 import { EODHD_LISTINGS, FOREX_EXCHANGE, type EodhdListing } from './eodhd-catalog';
 import type { EodhdBar } from './eodhd-http';
 import type { EodhdLiveSource } from './eodhd-rest.provider';
+import { EodhdVolumeScale } from './eodhd-volume';
 
 /** The subset of the WebSocket API the feed uses (lets tests supply a fake). */
 export type EodhdSocket = {
@@ -47,6 +48,8 @@ type Options = {
   /** Daily stats for tickers: the cached value, and a refresh for symbols that need one. */
   stats?: { cached(symbol: string): DailyStats | undefined; refresh(symbols: string[]): Promise<void> };
   seed?: (symbol: string, timeframe: Timeframe) => Promise<Candle | null>;
+  /** Turns our price counts into volume; shared with the provider, which learns it. */
+  volumeScale?: EodhdVolumeScale;
   url?: string;
   createSocket?: (url: string) => EodhdSocket;
   now?: () => number;
@@ -74,6 +77,9 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   private topics: Topic[] = [];
   private quoteBook = new Map<string, ForexQuote>();
   private minutes = new Map<string, EodhdBar[]>();
+  /** Running volume per pair since the process started; charts add the increase to their forming bar. */
+  private volumeCounter = new Map<string, number>();
+  private readonly volumeScale: EodhdVolumeScale;
   private dirty = new Set<string>();
   private socket: EodhdSocket | null = null;
   private subscribed = false;
@@ -97,6 +103,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
   constructor(private readonly options: Options) {
     this.bySymbol = new Map((options.listings ?? EODHD_LISTINGS).map(l => [l.symbol, l]));
     this.minuteLog = options.minuteLog;
+    this.volumeScale = options.volumeScale ?? new EodhdVolumeScale();
     this.candles = new LiveCandleBuilder({
       bucketStart: (ms, tf) => bucketStart(ms, tf, 0, UTC_OFFSET_MS),
       nextBucketStart: (ms, tf) => nextBucketStart(ms, tf, 0, UTC_OFFSET_MS),
@@ -129,7 +136,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
 
   minuteBars(symbol: string, from: number, to: number): EodhdBar[] {
     // Minutes from a close recorded before prices were checked against the market's hours stay hidden.
-    return (this.minutes.get(symbol) ?? []).filter(b => b.time >= from && b.time <= to && marketOpen(symbol, b.time)).map(b => ({ ...b }));
+    return (this.minutes.get(symbol) ?? []).filter(b => b.time >= from && b.time <= to && marketOpen(symbol, b.time)).map(b => this.withVolume(symbol, b));
   }
 
   /**
@@ -239,13 +246,15 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
     if (!marketOpen(symbol, q.time)) return;
     this.quoteBook.set(symbol, q);
     this.record(symbol, q.bid, q.time);
+    const counter = (this.volumeCounter.get(symbol) ?? 0) + this.volumeScale.of(symbol);
+    this.volumeCounter.set(symbol, counter);
     const listing = this.bySymbol.get(symbol)!;
     const p = price(q.bid, listing.precision);
     let wanted = false;
     for (const topic of this.topics) {
       if (topic.symbol !== symbol) continue;
       wanted = true;
-      if (topic.kind === 'candles') this.candles.update(topic, p, q.time, undefined, { quiet: true });
+      if (topic.kind === 'candles') this.candles.update(topic, p, q.time, counter, { quiet: true });
     }
     if (!wanted) return;
     this.dirty.add(symbol);
@@ -263,7 +272,7 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
         if (topic.symbol !== symbol) continue;
         if (topic.kind === 'ticker') {
           const ticker = makeTicker(this.bySymbol.get(symbol)!, q, this.options.stats?.cached(symbol), now);
-          if (ticker) this.emit({ type: 'ticker', topic, ticker });
+          if (ticker) this.emit({ type: 'ticker', topic, ticker: { ...ticker, volumeCounter: Math.round(this.volumeCounter.get(symbol) ?? 0) } });
         } else if (topic.kind === 'candles') {
           const candle = this.candles.forming(topic);
           if (candle) this.emit({ type: 'candle', topic, candle });
@@ -284,11 +293,12 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
       if (bid > last.high) last.high = bid;
       if (bid < last.low) last.low = bid;
       last.close = bid;
+      last.ticks = (last.ticks ?? 0) + 1;
       return;
     }
     // The previous minute has had its last price. Hand off a copy; the forming minute stays here.
     if (last) void this.closedMinute(symbol, last);
-    bars.push({ time, open: bid, high: bid, low: bid, close: bid });
+    bars.push({ time, open: bid, high: bid, low: bid, close: bid, ticks: 1 });
     const keepFrom = time - this.keepMinutes() * MINUTE;
     if (bars[0]!.time < keepFrom) bars.splice(0, bars.findIndex(b => b.time >= keepFrom));
   }
@@ -299,10 +309,14 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
     const log = this.minuteLog;
     if (!log) return;
     try {
-      await log.save(symbol, { ...bar });
+      await log.save(symbol, this.withVolume(symbol, bar));
     } catch (error) {
       this.options.log?.(`Saving the ${symbol} minute at ${bar.time} failed`, error);
     }
+  }
+
+  private withVolume(symbol: string, bar: EodhdBar): EodhdBar {
+    return { ...bar, volume: this.volumeScale.volume(symbol, bar) };
   }
 
   /** Loads stored minutes once. A failed attempt is tried again from the watchdog. */
@@ -343,9 +357,14 @@ export class EodhdLiveFeed implements LiveFeed, EodhdLiveSource {
     if (!incoming.length) return;
     const byTime = new Map<number, EodhdBar>();
     for (const bar of incoming) byTime.set(bar.time, { ...bar });
-    for (const bar of this.minutes.get(symbol) ?? []) {
+    const live = this.minutes.get(symbol) ?? [];
+    for (const bar of live) {
       const earlier = byTime.get(bar.time);
-      byTime.set(bar.time, earlier ? { ...bar, open: earlier.open, high: Math.max(earlier.high, bar.high), low: Math.min(earlier.low, bar.low) } : bar);
+      // The forming minute's stored prices came from the previous process, so the counts add up. A
+      // minute that has closed here was already saved, and its stored count may include ours.
+      const before = earlier?.ticks ?? 0, now = bar.ticks ?? 0;
+      const ticks = bar === live.at(-1) ? before + now : Math.max(before, now);
+      byTime.set(bar.time, earlier ? { ...bar, open: earlier.open, high: Math.max(earlier.high, bar.high), low: Math.min(earlier.low, bar.low), ticks } : bar);
     }
     const merged = [...byTime.values()].sort((a, b) => a.time - b.time);
     const keepFrom = (merged.at(-1)?.time ?? 0) - this.keepMinutes() * MINUTE;

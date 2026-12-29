@@ -12,8 +12,10 @@ Conventions: Wilder smoothing = RMA (alpha 1/len, seeded with the SMA of the fir
 | wma | Weighted MA | Σ x·w / Σw, w = 1..N (newest = N) | none |
 | vwma | Volume-weighted MA | Σ(x·v)/Σv over N | none |
 | hma | Hull MA | WMA(2·WMA(x,N/2) − WMA(x,N), ⌊√N⌋) | none |
-| dema | Double EMA | 2·E1 − EMA(E1) | none |
-| tema | Triple EMA | 3·E1 − 3·E2 + E3 | none |
+| ema2 | Double EMA | two EMAs: fast 9, slow 21 | none |
+| ema3 | Triple EMA | three EMAs: fast 9, medium 21, slow 55 | none |
+| dema | DEMA (one line) | 2·E1 − EMA(E1) | none |
+| tema | TEMA (one line) | 3·E1 − 3·E2 + E3 | none |
 | rma | Wilder MA | e = e + (x − e)/N, SMA seed | none |
 | rsi | RSI | 100 − 100/(1 + RMA(gain)/RMA(loss)); loss 0 → 100; optional SMA signal | none |
 | stoch | Stochastic | %K = SMA(100·(C − LL)/(HH − LL), smooth), %D = SMA(%K, d); defaults 14/1/3 | none (flat window → NaN) |

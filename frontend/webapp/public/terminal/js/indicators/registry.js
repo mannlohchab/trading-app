@@ -60,6 +60,19 @@ function maDef(id, name, fn, extraNote) {
   };
 }
 
+/** Several EMAs in one indicator, each with its own length, colour and width: `lines` is [key, name, default length, colour]. */
+function multiEmaDef(id, name, lines) {
+  return {
+    id, name, group: 'Moving averages', overlay: true,
+    inputs: [...lines.map(([key, label, len]) => intIn(key, `${label} length`, len)), srcIn()],
+    plots: lines.map(([key, label, , color]) => line(key, `${label} EMA`, color)),
+    calc(bars, p) {
+      const s = source(bars, p.source);
+      return { plots: Object.fromEntries(lines.map(([key]) => [key, ema(s, p[key])])) };
+    },
+  };
+}
+
 // ---------------------------------------------------------------- momentum
 
 function rsiSeries(src, len) {
@@ -228,8 +241,11 @@ export const INDICATORS = {
   wma: maDef('wma', 'Weighted Moving Average', wma),
   vwma: maDef('vwma', 'Volume Weighted Moving Average', null),
   hma: maDef('hma', 'Hull Moving Average', hma),
-  dema: maDef('dema', 'Double EMA', dema),
-  tema: maDef('tema', 'Triple EMA', tema),
+  ema2: multiEmaDef('ema2', 'Double EMA', [['fast', 'Fast', 9, C.main], ['slow', 'Slow', 21, C.purple]]),
+  ema3: multiEmaDef('ema3', 'Triple EMA', [['fast', 'Fast', 9, C.main], ['medium', 'Medium', 21, C.purple], ['slow', 'Slow', 55, C.teal]]),
+  // The low-lag formulas, one line each. Charts saved with them keep the same line.
+  dema: maDef('dema', 'DEMA (low lag, one line)', dema),
+  tema: maDef('tema', 'TEMA (low lag, one line)', tema),
   rma: maDef('rma', "Wilder's Moving Average (RMA)", rma),
 
   // ------------------------------------------------ Momentum
