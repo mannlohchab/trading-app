@@ -1,4 +1,5 @@
 // Past trades of the paper account and their figures (GET /api/v1/paper/accounts/:id/analytics).
+import { moneyUnit } from "./paper";
 import type { Analytics } from "../backtests/insights";
 import { queryString } from "../backtests/history";
 import { apiFetch } from "./client";
@@ -49,4 +50,5 @@ export interface TradeAnalyticsFilter {
 }
 
 export const fetchTradeAnalytics = (accountId: string, filter: TradeAnalyticsFilter, signal?: AbortSignal) =>
-  apiFetch<TradeAnalytics>(`/api/v1/paper/accounts/${encodeURIComponent(accountId)}/analytics${queryString({ ...filter })}`, { signal });
+  apiFetch<TradeAnalytics>(`/api/v1/paper/accounts/${encodeURIComponent(accountId)}/analytics${queryString({ ...filter })}`, { signal })
+    .then((data) => ({ ...data, currency: moneyUnit(data.currency) }));

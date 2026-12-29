@@ -52,11 +52,11 @@ test("instrument and account requests are scoped to the selected paper account",
   }, { preconnect: originalFetch.preconnect });
 
   await fetchPaperInstrument("account", "USDJPY", "FOREX");
-  await createPaperAccount("Practice", { accountType: "RAW", forexLeverage: 25, cryptoLeverage: 2 });
+  await createPaperAccount("Practice", "2500", { accountType: "RAW", forexLeverage: 25, cryptoLeverage: 2 });
   await updatePaperAccount("account", { cryptoLeverage: 5 });
   expect(calls).toEqual([
     ["/api/v1/paper/instruments/USDJPY?accountId=account&exchange=FOREX", "GET", undefined],
-    ["/api/v1/paper/accounts", "POST", { name: "Practice", initialBalance: "100000", accountType: "RAW", forexLeverage: 25, cryptoLeverage: 2 }],
+    ["/api/v1/paper/accounts", "POST", { name: "Practice", initialBalance: "2500", accountType: "RAW", forexLeverage: 25, cryptoLeverage: 2 }],
     ["/api/v1/paper/accounts/account", "PATCH", { cryptoLeverage: 5 }],
   ]);
 });
@@ -75,7 +75,7 @@ test("portfolio preserves account-currency P&L and server margin on a forex shor
     }],
   }), { preconnect: originalFetch.preconnect });
   expect(await fetchAccount("portfolio-user")).toMatchObject({
-    currency: "USDT", available: 7900, equity: 10300, marginEquity: 8300,
+    currency: "USD", available: 7900, equity: 10300, marginEquity: 8300,
     usedMargin: 400, marginLevel: 2075, totalSwap: 5, totalPnl: 300,
     positions: [{ exchange: "FOREX", side: "short", size: 10000, unrealizedPnl: 300, swap: 5 }],
   });

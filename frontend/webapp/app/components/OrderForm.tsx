@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { humanizeApiError } from "../lib/api/client";
 import { exchangeOf, pairCaption } from "../lib/api/market";
-import { fetchPaperInstrument, MARKET_BUFFER, type PaperInstrument } from "../lib/api/paper";
+import { fetchPaperInstrument, MARKET_BUFFER, moneyUnit, type PaperInstrument } from "../lib/api/paper";
 import { formatPrice, formatQty, formatUsd } from "../lib/format";
 import { baseAsset } from "../lib/marketAssets";
 import { setOrderDraft, useOrderDraft } from "../lib/order-draft";
@@ -155,7 +155,8 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const quantityStep = instrument?.quantityStep ?? "1";
   const precision = instrument ? stepDecimals(tick) : ticker.pricePrecision;
   const base = instrument?.baseAsset ?? baseAsset(symbol);
-  const currency = instrument?.accountCurrency ?? account?.currency ?? "USDT";
+  const currency = moneyUnit(instrument?.accountCurrency ?? account?.currency);
+  const priceUnit = instrument ? moneyUnit(instrument.quoteAsset) : undefined;
   const contract = Number(instrument?.contractSize);
   const pip = Number(instrument?.pipSize);
   const rate = Number(instrument?.conversionRate);
@@ -247,7 +248,7 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   } else if (instrument?.maxQuantity != null && units > Number(instrument.maxQuantity)) {
     validation.quantity = `The maximum size is ${formatQty(Number(instrument.maxQuantity) / (contract || 1))} ${contract ? "lots" : base}.`;
   } else if (reference > 0 && units * reference < Number(instrument?.minNotional)) {
-    validation.quantity = `The order value must be at least ${instrument?.minNotional} ${instrument?.quoteAsset}.`;
+    validation.quantity = `The order value must be at least ${instrument?.minNotional} ${priceUnit}.`;
   } else if (needed > free + 1e-8 && account && instrument) {
     validation.quantity = "There is not enough free margin for this order.";
   }
@@ -354,8 +355,8 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
               options={type === "limit" ? TIF_LABEL : { GTC: TIF_LABEL.GTC, DAY: TIF_LABEL.DAY, GTD: TIF_LABEL.GTD }} />}
           </div>
           {type !== "market" && tif === "GTD" && <Field label="Expires (local time)" type="datetime-local" value={expiry} onChange={setExpiry} error={fieldError("expiresAt")} />}
-          {hasTrigger && <Field label="Trigger price" value={stopPrice} onChange={setStopPrice} suffix={instrument?.quoteAsset} error={fieldError("stopPrice", attempted || !!stopPrice)} />}
-          {hasLimit && <Field label="Limit price" value={limitPrice} onChange={setLimitPrice} suffix={instrument?.quoteAsset} error={fieldError("price", attempted || !!limitPrice)} />}
+          {hasTrigger && <Field label="Trigger price" value={stopPrice} onChange={setStopPrice} suffix={priceUnit} error={fieldError("stopPrice", attempted || !!stopPrice)} />}
+          {hasLimit && <Field label="Limit price" value={limitPrice} onChange={setLimitPrice} suffix={priceUnit} error={fieldError("price", attempted || !!limitPrice)} />}
 
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-body text-ex-text">
@@ -391,10 +392,10 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
           {!reduceOnly && <fieldset className="min-w-0 space-y-2">
             <legend className="text-control font-semibold text-ex-text">Stop loss and take profit</legend>
             <ProtectionField label="Stop loss" value={stopLoss} unit={stopUnit} setValue={setStopLoss} setUnit={setStopUnit}
-              pip={pip} price={stop} currency={instrument?.quoteAsset} error={fieldError("stopLoss", attempted || !!stopLoss)} />
+              pip={pip} price={stop} currency={priceUnit} error={fieldError("stopLoss", attempted || !!stopLoss)} />
             <ProtectionField label="Take profit" value={takeProfit} unit={targetUnit} setValue={setTakeProfit} setUnit={setTargetUnit}
-              pip={pip} price={target} currency={instrument?.quoteAsset} error={fieldError("takeProfit", attempted || !!takeProfit)} />
-            <Field label="Trailing distance (optional)" value={trailing} onChange={setTrailing} suffix={pip ? "pips" : instrument?.quoteAsset}
+              pip={pip} price={target} currency={priceUnit} error={fieldError("takeProfit", attempted || !!takeProfit)} />
+            <Field label="Trailing distance (optional)" value={trailing} onChange={setTrailing} suffix={pip ? "pips" : priceUnit}
               error={fieldError("trailingDistance", attempted || !!trailing)} />
             {(loss > 0 || reward > 0) && <dl className="space-y-1">
               {loss > 0 && <InfoRow label="Estimated loss at stop" value={showMoney(loss)} />}

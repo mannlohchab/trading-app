@@ -59,8 +59,13 @@ type BackendOrder = {
 /** Mirrors the backend's reservation: 0.1% commission, plus a 2% price buffer on market and stop-market orders. */
 export const COMMISSION_RATE = 0.001;
 export const MARKET_BUFFER = 0.02;
+/** Paper money is held in USDT and shown as USD (they count 1:1); other currencies keep their name. */
+export const moneyUnit = (currency: string | null | undefined) => (!currency || currency === "USDT" ? "USD" : currency);
 /** Starting virtual balance of the account created on first use (USDT). */
 export const STARTING_BALANCE = "100000";
+/** What the backend accepts for a new account's balance and for leverage. */
+export const BALANCE_LIMITS = { min: 500, max: 100_000 };
+export const LEVERAGE_LIMITS = { forex: 1000, crypto: 100 };
 
 const n = (value: Decimal | null | undefined) => (value == null ? null : Number(value));
 const time = (value: string | null | undefined) => (value ? new Date(value).getTime() : 0);
@@ -113,10 +118,10 @@ export async function listPaperAccounts(signal?: AbortSignal): Promise<PaperAcco
   return accounts;
 }
 
-export function createPaperAccount(name: string, settings: PaperAccountSettings): Promise<PaperAccount> {
+export function createPaperAccount(name: string, initialBalance: string, settings: PaperAccountSettings): Promise<PaperAccount> {
   return apiFetch("/api/v1/paper/accounts", {
     method: "POST",
-    body: { name, initialBalance: STARTING_BALANCE, ...settings },
+    body: { name, initialBalance, ...settings },
   });
 }
 
@@ -162,7 +167,7 @@ function toAccount(b: BackendPortfolio): Account {
   const priced = b.unpricedSymbols.length === 0;
   return {
     id: b.accountId,
-    currency: b.currency,
+    currency: moneyUnit(b.currency),
     accountType: b.accountType,
     forexLeverage: b.forexLeverage,
     cryptoLeverage: b.cryptoLeverage,

@@ -37,7 +37,7 @@ export function ToolbarSession({
     <div className="flex shrink-0 items-center gap-2">
       <span className="hidden items-baseline gap-1 font-mono text-body text-ex-muted lg:flex" title="Paper buying power">
         {account ? formatUsd(account.available, 2) : accountStatus === "loading" ? <Skeleton className="h-3 w-20" /> : "—"}
-        <span className="font-sans text-micro">USDT</span>
+        <span className="font-sans text-micro">USD</span>
       </span>
       <NotificationsBell />
       <button

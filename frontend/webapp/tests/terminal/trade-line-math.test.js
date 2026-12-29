@@ -38,6 +38,16 @@ test('labels of close lines stay apart and in price order, inside the chart', ()
   expect(at([['a', 20], ['b', 150]])).toEqual([['a', 20], ['b', 150]]);
 });
 
+test('gold and BTC sized prices print without float noise', () => {
+  const plan = { tool: 'long', pts: [{ t: 0, p: 3987.3386654908877 }, { t: 0, p: 3896.5400940623163 }, { t: 0, p: 4168.93580834803 }] };
+  expect(planOrder(plan, 0.01, 3616)).toMatchObject({ price: '3987.34', stopLoss: '3896.54', takeProfit: '4168.94' });
+  for (const [v, tick] of [[97123.456, 0.01], [118000.07, 0.01], [1.067149, 0.00001], [0.00001234, 0.00000001], [100, 1]]) {
+    const text = tradeDecimal(snapTradePrice(v, tick));
+    expect(text.replace(/^0\.0*|\./g, '').length).toBeLessThanOrEqual(9);
+    expect(Number(text)).toBeCloseTo(v, -Math.log10(tick) - 1);
+  }
+});
+
 test('a Long / Short position becomes an order with entry, stop loss and take profit on the tick', () => {
   const plan = (tool, ...prices) => ({ tool, pts: prices.map(p => ({ t: 0, p })) });
   expect(planOrder(plan('long', 1.067149, 1.066302, 1.069021), 0.00001, 1.06771))

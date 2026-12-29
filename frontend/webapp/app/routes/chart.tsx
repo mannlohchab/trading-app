@@ -493,7 +493,7 @@ function FillNotifier() {
       pushNotification({
         kind: "fill",
         title: `${fill.side === "buy" ? "Bought" : "Sold"} ${formatQty(fill.size)} ${fill.symbol}`,
-        body: `Filled at ${formatPrice(fill.price)} USDT`,
+        body: `Filled at ${formatPrice(fill.price)}`,
       });
     }
   }, [fills, accountStatus]);

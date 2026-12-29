@@ -217,7 +217,7 @@ export function BottomPanel({
             <EmptyState tone="error" title="Couldn't load your paper account." description={accountError ?? undefined} />
           ) : tab === "positions" ? (
             <Table
-              headers={["Symbol", "Actions", "Side", "Size", "Entry", "Mark", "P/L (USDT)", "Stop loss", "Take profit", "Trail distance", "Margin (USDT)", "Leverage", "Overnight (USDT)"]}
+              headers={["Symbol", "Actions", "Side", "Size", "Entry", "Mark", "P/L (USD)", "Stop loss", "Take profit", "Trail distance", "Margin (USD)", "Leverage", "Overnight (USD)"]}
               align={["l", "l", "l", "r", "r", "r", "r", "r", "r", "r", "r", "r", "r"]}
               loading={loading}
               empty={thisPair ? `No open ${symbol} position` : "No open positions"}

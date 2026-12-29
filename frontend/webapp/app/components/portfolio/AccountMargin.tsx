@@ -11,7 +11,7 @@ export function MarginCallNotice({ account }: { account: Account }) {
 }
 
 export function paperMoney(account: Account, amount: number | null | undefined): string {
-  return amount == null ? "—" : `${formatUsd(amount, 2)} ${account.currency ?? "USDT"}`;
+  return amount == null ? "—" : `${formatUsd(amount, 2)} ${account.currency ?? "USD"}`;
 }
 
 export function AccountMargin({ account }: { account: Account }) {

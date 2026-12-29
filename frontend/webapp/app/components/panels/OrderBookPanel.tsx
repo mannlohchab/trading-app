@@ -84,7 +84,7 @@ function Book({ symbol, precision }: { symbol: string; precision: number }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 pb-1 pt-2 text-micro text-ex-muted">
-        <span>Price (USDT)</span>
+        <span>Price (USD)</span>
         <span>Amount</span>
         <span className="w-16 text-right">Total</span>
       </div>
@@ -122,7 +122,7 @@ function TimeAndSales({ symbol, precision }: { symbol: string; precision: number
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 pb-1 pt-2 text-micro text-ex-muted">
-        <span>Price (USDT)</span>
+        <span>Price (USD)</span>
         <span>Amount</span>
         <span className="w-[4.5rem] text-right">Time</span>
       </div>

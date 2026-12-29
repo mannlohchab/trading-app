@@ -7,7 +7,9 @@ export function snapTradePrice(price, tick) {
 }
 
 export function tradeDecimal(value) {
-  return value.toFixed(12).replace(/\.?0+$/, '');
+  // 15 significant digits at most: more would print float noise (4168.940000000001) on gold and BTC.
+  const places = Math.max(1, Math.min(12, 14 - Math.floor(Math.log10(Math.abs(value) || 1))));
+  return value.toFixed(places).replace(/\.?0+$/, '');
 }
 
 export function tradePreview({ side, entry, price, quantity, rate, pip }) {

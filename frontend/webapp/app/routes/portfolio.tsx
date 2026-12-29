@@ -159,7 +159,7 @@ function PositionsTable() {
               <td className={`${TD} text-right`}>{formatPaperPrice(p.entryPrice, p.symbol, p.exchange)}</td>
               <td className={`${TD} text-right`}>{formatPaperPrice(p.markPrice, p.symbol, p.exchange)}</td>
               <td className={`${TD} text-right ${p.unrealizedPnl == null ? "" : p.unrealizedPnl >= 0 ? "text-ex-up" : "text-ex-down"}`}>
-                {p.unrealizedPnl == null ? "—" : `${signed(p.unrealizedPnl)} ${account?.currency ?? "USDT"}`}
+                {p.unrealizedPnl == null ? "—" : `${signed(p.unrealizedPnl)} ${account?.currency ?? "USD"}`}
                 {p.unrealizedPnlPct != null && <span className="ml-1.5 text-label opacity-80">({p.unrealizedPnlPct.toFixed(2)}%)</span>}
               </td>
               <td className={`${TD} text-right`}>{account ? paperMoney(account, p.swap) : "—"}</td>

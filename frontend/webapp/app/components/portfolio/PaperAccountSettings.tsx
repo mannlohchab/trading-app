@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { humanizeApiError } from "../../lib/api/client";
-import { createPaperAccount, listPaperAccounts, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
+import { BALANCE_LIMITS, createPaperAccount, LEVERAGE_LIMITS, listPaperAccounts, STARTING_BALANCE, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
 import { useTradingStore } from "../../lib/trading-store";
 import type { Account, PaperAccountSettings as Settings } from "../../lib/types";
 import { Panel } from "../shell/Page";
@@ -8,6 +8,8 @@ import { Panel } from "../shell/Page";
 const INPUT = "h-9 w-full rounded-lg border border-ex-field bg-ex-well px-2 text-body text-ex-text focus:border-ex-accent";
 const BUTTON = "press rounded-full border border-ex-border px-4 py-1.5 text-body font-medium text-ex-text hover:bg-ex-panel-2 disabled:opacity-50";
 const DEFAULTS: Settings = { accountType: "STANDARD", forexLeverage: 10, cryptoLeverage: 1 };
+const BALANCES = [500, 1_000, 5_000, 10_000, 50_000, 100_000];
+const whole = (value: number) => value.toLocaleString("en-US");
 
 export function PaperAccountSettings({ account }: { account: Account }) {
   return <AccountSettingsForm key={account.id} account={account} />;
@@ -19,6 +21,7 @@ function AccountSettingsForm({ account }: { account: Account }) {
   const [listingError, setListingError] = useState("");
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  const [balance, setBalance] = useState(STARTING_BALANCE);
   const [edits, setEdits] = useState<Partial<{ accountType: Settings["accountType"]; forexLeverage: string; cryptoLeverage: string }>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -43,9 +46,13 @@ function AccountSettingsForm({ account }: { account: Account }) {
     event.preventDefault();
     if (pending || (!creating && !changed)) return;
     if (creating && !name.trim()) { setError("Enter a name for the account."); return; }
-    const valid = (value: number) => Number.isInteger(value) && value >= 1 && value <= 100;
-    if (!valid(settings.forexLeverage) || !valid(settings.cryptoLeverage)) {
-      setError("Enter a whole number from 1 to 100 for leverage.");
+    const within = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
+    if (creating && !within(Number(balance), BALANCE_LIMITS.min, BALANCE_LIMITS.max)) {
+      setError(`Enter a whole starting balance from ${whole(BALANCE_LIMITS.min)} to ${whole(BALANCE_LIMITS.max)} USD.`);
+      return;
+    }
+    if (!within(settings.forexLeverage, 1, LEVERAGE_LIMITS.forex) || !within(settings.cryptoLeverage, 1, LEVERAGE_LIMITS.crypto)) {
+      setError(`Enter a whole number for leverage: up to ${LEVERAGE_LIMITS.forex} for forex and gold, up to ${LEVERAGE_LIMITS.crypto} for crypto.`);
       return;
     }
     setPending(true);
@@ -53,7 +60,7 @@ function AccountSettingsForm({ account }: { account: Account }) {
     setStatus("");
     try {
       if (creating) {
-        const created = await createPaperAccount(name.trim(), settings);
+        const created = await createPaperAccount(name.trim(), String(Number(balance)), settings);
         switchPaperAccount(created.id);
       } else {
         const changes: Partial<Settings> = {};
@@ -88,6 +95,22 @@ function AccountSettingsForm({ account }: { account: Account }) {
           <span>Account name</span>
           <input className={INPUT} value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
         </label>}
+        {creating && <div className="max-w-md space-y-2 text-body text-ex-muted">
+          <label className="block max-w-xs space-y-1">
+            <span>Starting balance (USD)</span>
+            <input className={INPUT} type="number" inputMode="numeric" min={BALANCE_LIMITS.min} max={BALANCE_LIMITS.max} step={1} required value={balance}
+              onChange={(e) => setBalance(e.target.value)} disabled={pending} aria-describedby="paper-balance-help" />
+          </label>
+          <div role="group" aria-label="Starting balance" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {BALANCES.map((amount) => (
+              <button key={amount} type="button" disabled={pending} aria-pressed={Number(balance) === amount} onClick={() => { setBalance(String(amount)); setError(""); }}
+                className="press rounded border border-ex-field px-2 py-1.5 text-label tabular-nums text-ex-text hover:bg-ex-panel-2 aria-pressed:border-ex-accent aria-pressed:font-semibold">
+                {whole(amount)}
+              </button>
+            ))}
+          </div>
+          <p id="paper-balance-help" className="text-label">Pick an amount or type your own, from {whole(BALANCE_LIMITS.min)} to {whole(BALANCE_LIMITS.max)}. You can't change it after the account is created.</p>
+        </div>}
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="space-y-1 text-body text-ex-muted">
             <span>Account type</span>
@@ -98,24 +121,25 @@ function AccountSettingsForm({ account }: { account: Account }) {
           </label>
           <label className="space-y-1 text-body text-ex-muted">
             <span>Forex and gold leverage</span>
-            <input className={INPUT} type="number" min={1} max={100} step={1} required value={forexLeverage}
+            <input className={INPUT} type="number" min={1} max={LEVERAGE_LIMITS.forex} step={1} required value={forexLeverage}
               onChange={(e) => setEdits({ ...edits, forexLeverage: e.target.value })} disabled={pending} aria-describedby="paper-leverage-help" />
           </label>
           <label className="space-y-1 text-body text-ex-muted">
             <span>Crypto leverage</span>
-            <input className={INPUT} type="number" min={1} max={100} step={1} required value={cryptoLeverage}
+            <input className={INPUT} type="number" min={1} max={LEVERAGE_LIMITS.crypto} step={1} required value={cryptoLeverage}
               onChange={(e) => setEdits({ ...edits, cryptoLeverage: e.target.value })} disabled={pending} aria-describedby="paper-leverage-help" />
           </label>
         </div>
         <p className="text-label text-ex-muted">For forex and gold, Standard includes trading costs in the spread. Raw offers a tighter spread and charges commission.</p>
         <p id="paper-leverage-help" className="text-label text-ex-muted">
-          Choose 1 for 1:1 up to 100 for 1:100. Higher leverage lets you open larger trades with less margin. A small price move can cause a large loss and force a position to close. Leverage changes apply to new positions.
+          100 means 1:100. Forex and gold go up to 1:{LEVERAGE_LIMITS.forex}, crypto up to 1:{LEVERAGE_LIMITS.crypto}. Higher leverage lets you open larger trades with less margin. A small price move can cause a large loss and force a position to close. Leverage changes apply to new positions.
         </p>
         <div className="flex flex-wrap gap-2">
           <button className={BUTTON} type="submit" disabled={pending || (!creating && !changed)}>{pending ? "Saving…" : creating ? "Create account" : "Save settings"}</button>
           <button className={BUTTON} type="button" disabled={pending} onClick={() => {
             setCreating(!creating);
             setName("");
+            setBalance(STARTING_BALANCE);
             setEdits({});
             setError("");
             setStatus("");

@@ -240,7 +240,7 @@ function Account({ collapsed }: { collapsed: boolean }) {
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body font-medium text-ex-text">{name}</span>
             <span className="block truncate font-mono text-micro text-ex-muted" title="Paper buying power">
-              {account ? `${formatUsd(account.available, 2)} USDT` : accountStatus === "loading" ? <Skeleton className="mt-1 h-2.5 w-20" /> : "Paper account"}
+              {account ? `${formatUsd(account.available, 2)} USD` : accountStatus === "loading" ? <Skeleton className="mt-1 h-2.5 w-20" /> : "Paper account"}
             </span>
           </span>
         )}

@@ -63,7 +63,7 @@ export type HostApi = (method: string, path: string, body?: unknown) => unknown;
 
 type AlertBody = { key?: string; kind?: string; status?: string; params?: { op?: string; value?: number } };
 
-const money = (v: number | null) => v == null ? "—" : `${v < 0 ? "-" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`;
+const money = (v: number | null) => v == null ? "—" : `${v < 0 ? "-" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
 
 export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): HostApi {
   const row = (a: PriceAlert) => ({
