@@ -44,6 +44,7 @@ export class PositionRepository {
       quantity: sql<string | null>`${paperTransactions.metadata}->>'quantity'`,
       cost: sql<string | null>`${paperTransactions.metadata}->>'cost'`,
       proceeds: sql<string | null>`${paperTransactions.metadata}->>'proceeds'`,
+      trailing: sql<boolean>`coalesce((${paperTransactions.metadata}->>'trailing')::boolean, false)`,
       reservedDelta: paperTransactions.reservedDelta, source: paperOrders.source, orderType: paperOrders.orderType,
     }).from(paperTransactions).leftJoin(paperOrders, eq(paperOrders.id, paperTransactions.orderId))
       .where(and(eq(paperTransactions.paperAccountId, accountId), eq(paperTransactions.transactionType, 'POSITION_MARGIN_RELEASE')))

@@ -1,10 +1,13 @@
 import type { z } from 'zod';
 
 /** Read the raw request once, retaining the existing API's validation response format. */
-export async function parseJson<S extends z.ZodType>(request: Request, schema: S): Promise<{ data: z.infer<S> } | { response: Response }> {
+export async function parseJson<S extends z.ZodType>(request: Request, schema: S, options?: { emptyObject: boolean }): Promise<{ data: z.infer<S> } | { response: Response }> {
   let body: unknown;
   try {
-    body = await request.json();
+    if (options?.emptyObject) {
+      const raw = await request.text();
+      body = raw.trim() ? JSON.parse(raw) : {};
+    } else body = await request.json();
   } catch {
     return { response: Response.json({ error: 'Request body must be JSON.', code: 'INVALID_JSON' }, { status: 400 }) };
   }
