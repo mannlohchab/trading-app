@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import type { Route } from "./+types/chart";
 import { AiPanel } from "../components/ai/AiPanel";
 import { TrackingEngine, TrackingToggle } from "../components/chart/ActiveTracking";
+import { TradeFocusPill, useFocusedTrade } from "../components/chart/TradeFocusPill";
 import { ChartAiBubble } from "../components/shell/AiBubble";
 import { BottomPanel } from "../components/BottomPanel";
 import { OrderForm } from "../components/OrderForm";
@@ -309,7 +310,8 @@ function ChartFrame({
   const handlers = useRef({ onHostPanel, onPanels, onTrade, onReplay, ticketOpen });
   handlers.current = { onHostPanel, onPanels, onTrade, onReplay, ticketOpen };
   const trading = useRef<HostTrading>(null!);
-  trading.current = { positions, working: [...openOrders, ...stopOrders], fills, closePosition, cancelOrder };
+  const { trade: focused, hidden: focusHidden } = useFocusedTrade();
+  trading.current = { positions, working: [...openOrders, ...stopOrders], fills, closePosition, cancelOrder, focus: focused && { trade: focused, hidden: focusHidden } };
 
   useEffect(() => {
     const el = frame.current;
@@ -387,7 +389,7 @@ function ChartFrame({
   }, [t, asked]);
 
   // Positions, orders and fills on the chart follow the paper account.
-  useEffect(() => t?.emit("paper", { event: "local" }), [t, positions, openOrders, stopOrders, fills]);
+  useEffect(() => t?.emit("paper", { event: "local" }), [t, positions, openOrders, stopOrders, fills, focused, focusHidden]);
 
   // The app → the terminal: a pair or interval chosen elsewhere (the watchlist, the blotter, the AI).
   useEffect(() => {
@@ -421,6 +423,7 @@ function ChartFrame({
           <ChartAiBubble docked={aiDocked} onToggle={onToggleAi}>
             {trackable && <TrackingToggle />}
           </ChartAiBubble>
+          {!replaying && <TradeFocusPill trade={focused} hidden={focusHidden} />}
         </div>
       )}
     </div>

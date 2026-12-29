@@ -34,6 +34,8 @@ export class TradingOverlay {
       const current = row?.[kind === 'handle' ? field : line.field];
       if (!row || (kind === 'click' ? current == null : Math.abs(current - price) < this.tick / 2)) this.pending = null;
     }
+    // A newly opened trade brings its levels into view, also on a price scale dragged by hand.
+    if (d.focus && d.focus.id !== this.data.focus?.id && this.chart.mainPane) this.chart.mainPane.auto = true;
     this.data = d;
     this.chart.invalidate();
   }
@@ -45,6 +47,16 @@ export class TradingOverlay {
   }
   get on() { const ch = this.chart; if (this.mode === 'replay') return ch.replayCut != null && ch.n > 0; return ch.replayCut == null && !!this.cell.ins && this.data.key === this.cell.ins.key && ch.n > 0; }
   get buyColor() { return this.mode === 'replay' ? REPLAY_BUY : C.buy; }
+  /** The one trade to show ("View on chart"): {id, hidden, past}. Null shows them all. */
+  get focus() { return this.on && this.hosted ? this.data.focus || null : null; }
+  /** Prices the automatic price scale has to keep on screen. */
+  scaleLevels() {
+    const F = this.focus;
+    if (!F || F.hidden) return [];
+    const { positions, orders } = this.data;
+    const x = F.past || positions.find(p => 'position:' + p.id === F.id) || orders.find(o => 'order:' + o.id === F.id);
+    return x ? [x.avg, x.price, x.trigger, x.sl, x.tp].filter(v => v > 0) : [];
+  }
   get hosted() { return this.mode !== 'replay' && !!this.data.hosted; }
   get tick() { return (this.hosted && this.data.meta?.tickSize) || this.cell.ins?.tick || 0.05; }
   get dec() { return this.hosted ? (tradeDecimal(this.tick).split('.')[1]?.length ?? 0) : this.chart.priceDec ?? decimalsFor(this.tick); }
@@ -53,8 +65,11 @@ export class TradingOverlay {
 
   // ---------------------------------------------------------------- model -> lines
   _buildHosted() {
-    const out = [], { positions, orders, meta } = this.data, S = this.chart.settings;
-    for (const p of S.tradePositions === false ? [] : positions) {
+    const out = [], { positions, orders, meta, focus: F } = this.data, S = this.chart.settings;
+    if (F?.hidden) return out;
+    const usdRate = meta?.conversionRate ?? (meta?.contractSize && !this.cell.ins.symbol.endsWith('USD') ? null : 1);
+    for (const p of positions) {
+      if (F ? F.id !== 'position:' + p.id : S.tradePositions === false) continue;
       const side = p.qty > 0 ? 'BUY' : 'SELL', qty = Math.abs(p.qty), ref = { side, qty, entry: p.avg, rate: p.fx, p };
       const base = 'position:' + p.id;
       out.push({ ...ref, id: base, kind: 'pos', price: p.avg, name: side === 'BUY' ? 'Long' : 'Short',
@@ -71,14 +86,15 @@ export class TradingOverlay {
           name: p.trail == null ? 'Trail est.' : 'Trail', drag: true, color: C.sl });
       }
     }
-    for (const o of S.tradeOrders === false ? [] : orders) {
+    for (const o of orders) {
+      if (F ? F.id !== 'order:' + o.id : S.tradeOrders === false) continue;
       if (!(o.qty > 0)) continue;
       const live = this.chart.live;
       const market = (o.side === 'BUY' ? live?.bid : live?.ask) ?? this.ltp();
       const orderMark = (o.side === 'BUY' ? live?.ask : live?.bid) ?? this.ltp();
       const entry = o.price ?? o.trigger ?? orderMark;
       const reducing = o.reduceOnly && positions.find(p => (p.qty > 0) !== (o.side === 'BUY'));
-      const rate = meta?.conversionRate ?? (meta?.contractSize && !this.cell.ins.symbol.endsWith('USD') ? null : 1);
+      const rate = usdRate;
       const type = { limit: 'limit', stop: 'stop', 'stop-limit': 'stop-limit', market: 'market' }[o.kind];
       const side = o.side === 'BUY' ? 'Buy' : 'Sell';
       const fields = o.kind === 'stop-limit' ? ['trigger', 'price'] : [o.kind === 'stop' ? 'trigger' : 'price'];
@@ -93,6 +109,13 @@ export class TradingOverlay {
       for (const field of ['sl', 'tp']) if (o[field] > 0) {
         out.push({ id: 'order:' + o.id + ':' + field, kind: field, field, o, side: o.side,
           entry, qty: o.qty, rate, price: o[field], name: field.toUpperCase(), drag: o.editable, color: C[field] });
+      }
+    }
+    if (F?.past) {
+      const { side, name, qty, price: entry, sl, tp } = F.past, ref = { side, qty, entry, rate: usdRate, fixed: true };
+      out.push({ ...ref, id: F.id, kind: 'past', price: entry, name, solid: true, color: side === 'BUY' ? C.buy : C.sell });
+      for (const [field, price] of [['sl', sl], ['tp', tp]]) if (price > 0) {
+        out.push({ ...ref, id: F.id + ':' + field, kind: field, field, price, name: field.toUpperCase(), color: C[field] });
       }
     }
     const preview = this.drag || this.pending?.drag;
@@ -150,8 +173,10 @@ export class TradingOverlay {
     if (L.kind === 'ntp' || L.kind === 'nsl') { const f = L.from; return f.kind === 'pos' ? { side: pos.qty > 0 ? 'BUY' : 'SELL', entry: pos.avg } : { side: f.o.side, entry: orderPrice(f.o) || this.ltp() }; }
     return null;
   }
+  _size(qty) { const contract = this.data.meta?.contractSize; return contract ? `${fmtQty(Math.abs(qty) / contract)} lots` : tradeDecimal(Math.abs(qty)); }
   _text(L) {
     const fmtMoney = this.data.fmtMoney || fmtMoneyINR;
+    if (L.kind === 'past') return { t: `${L.name} ${this._size(L.qty)} @ ${fmtPrice(L.price, this.dec)} · ${this.data.focus.past.status}` };
     if (this.hosted) {
       const dragging = (this.drag || this.pending?.drag);
       // An unfilled order is a hypothetical entry, so its P&L is marked back to the market.
@@ -163,6 +188,11 @@ export class TradingOverlay {
       const { distance, money } = tradePreview({ side, entry, price, quantity: L.qty, rate: L.reducing?.fx ?? L.rate,
         pip: this.data.meta?.pipSize ?? pipSize(this.cell.ins) });
       const active = L.id === 'new' || (dragging?.moved && dragging.line.id === L.id);
+      if (this.data.focus && !active) {
+        // An order that has not filled has made nothing yet, so its entry shows no money.
+        const entryLine = L.kind === 'pos' || L.kind === 'order';
+        return { t: `${L.name} ${entryLine ? this._size(L.qty) + ' @ ' : ''}${fmtPrice(L.price, this.dec)}${opening ? '' : ' · ' + fmtMoney(money)}`, col: opening ? null : money > 0 ? C.up : money < 0 ? C.down : null };
+      }
       const suffix = active ? ` · ${fmtPrice(L.price, this.dec)} · ${distance}` : '';
       return { t: `${L.name} ${fmtMoney(money)}${suffix}`, col: money > 0 ? C.up : money < 0 ? C.down : null };
     }
@@ -192,6 +222,7 @@ export class TradingOverlay {
     if (ch.settings.tradeExecutions !== false && !ch.disp?.synthetic) this._renderFills(c, p);
     if (this.draft) this._renderZones(c, p);
     const lines = this.lines = this._build(), placed = [];
+    if (this.focus) this._renderFocusZones(c, p, lines);
     const onScreen = y => y >= p.top - 2 && y <= p.top + p.height + 2;
     const labels = this.hosted
       ? stackLabels(lines.map(L => [L, Math.round(ch.yOf(p, L.price)) + 0.5]).filter(([, y]) => onScreen(y)), H + 2, p.top + H / 2, p.top + p.height - H / 2) : null;
@@ -225,15 +256,30 @@ export class TradingOverlay {
       c.fillStyle = fill; c.fillRect(x, Math.min(y, y2), w, Math.abs(y2 - y));
     }
   }
+  /** Risk (red) and reward (green) of the trade opened with "View on chart", across the chart. */
+  _renderFocusZones(c, p, lines) {
+    const ch = this.chart, entry = lines.findLast(L => L.kind === 'pos' || L.kind === 'order' || L.kind === 'past');
+    if (!entry) return;
+    const y = ch.yOf(p, entry.price);
+    for (const L of lines) {
+      const target = L.kind === 'tp' || L.kind === 'ntp';
+      if (!target && L.kind !== 'sl' && L.kind !== 'nsl') continue;
+      // A stop already past the entry locks in profit: there is no risk left to shade.
+      if ((L.price > entry.price) !== (target === (L.side === 'BUY'))) continue;
+      const y2 = ch.yOf(p, L.price);
+      c.fillStyle = target ? 'rgba(8, 153, 129, .10)' : 'rgba(242, 54, 69, .10)';
+      c.fillRect(ch.plotX0, Math.min(y, y2), ch.plotW, Math.abs(y2 - y));
+    }
+  }
   _label(c, L, right, y) {
-    const segs = [], tx = this._text(L), ro = !!this.data.readonly;   // readonly: a session review, nothing to edit
+    const segs = [], tx = this._text(L), ro = !!this.data.readonly || !!L.fixed;   // readonly: a session review, nothing to edit
     const fixed = ro || !!this.data.fixed || (this.hosted && !!this.pending);   // fixed: lines close and cancel, but orders cannot be changed
     if (L.canSL && !this.drag && !fixed) segs.push({ t: 'SL', act: 'sl', bg: null, fg: C.sl, border: C.sl });
     if (L.canTP && !this.drag && !fixed) segs.push({ t: 'TP', act: 'tp', bg: null, fg: C.tp, border: C.tp });
     const th = this.chart.theme;
     if (tx.t) segs.push({ t: tx.t, act: L.kind === 'pos' ? 'info' : 'body', bg: th.bg, fg: tx.col || th.textStrong, border: L.color });
-    const contract = this.hosted && this.data.meta?.contractSize;
-    segs.push({ t: contract ? `${fmtQty(L.qty / contract)} lots` : this.hosted ? tradeDecimal(Math.abs(L.qty)) : fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });
+    // A trade opened with "View on chart" has its size in the entry line's text.
+    if (!this.focus) segs.push({ t: this.hosted ? this._size(L.qty) : fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });
     if (L.kind === 'draft' && L.field === 'entry') segs.unshift({ t: 'Place order', act: 'place', bg: '#2962ff', fg: '#fff', border: '#2962ff' });
     if (!L.kind.startsWith('n') && !ro) segs.push({ t: '×', act: 'x', bg: th.bg, fg: L.color, border: L.color });
     for (const s of segs) s.w = Math.ceil(c.measureText(s.t).width) + (s.t === '×' ? 12 : 12);

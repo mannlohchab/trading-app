@@ -48,3 +48,32 @@ test('Escape and a wrong-side drag leave the account as it was', () => {
   expect(errors[0]).toContain('below the current price');
   expect(overlay._build().find(line => line.field === 'sl').price).toBe(1.09);
 });
+
+const meta = { tickSize: 0.00005, pipSize: 0.0001, contractSize: 100000 };
+const working = { id: 'o1', side: 'BUY', kind: 'limit', qty: 100000, price: 1.08, sl: 1.07, tp: 1.12, editable: true };
+const show = (overlay, focus) => overlay.setData({ hosted: true, key, meta, fills: [], focus, orders: [working],
+  positions: [{ id: 'p1', qty: 625000, avg: 1.10, sl: 1.09, fx: 1 }] });
+
+test('a trade opened from the portfolio is the only one drawn, and the price scale keeps its levels', () => {
+  const { overlay } = setup();
+  show(overlay, { id: 'position:p1' });
+  expect(overlay._build().map(l => l.id)).toEqual(['position:p1', 'position:p1:sl']);
+  expect(overlay._text(overlay._build()[0]).t).toStartWith('Long 6.25 lots @ 1.10');
+  expect(overlay.scaleLevels()).toEqual([1.10, 1.09]);
+  show(overlay, { id: 'order:o1' });
+  expect(overlay._build().map(l => l.price)).toEqual([1.08, 1.07, 1.12]);
+  show(overlay, { id: 'order:o1', hidden: true });
+  expect(overlay._build()).toEqual([]);
+  expect(overlay.scaleLevels()).toEqual([]);
+  show(overlay, null);
+  expect(overlay._build()).toHaveLength(5);
+});
+
+test('a past trade is drawn from its own levels and cannot be dragged or closed', () => {
+  const { overlay } = setup();
+  show(overlay, { id: 'order:old', past: { side: 'SELL', name: 'Sell limit', qty: 100000, price: 1.11, sl: 1.12, tp: null, status: 'Filled' } });
+  const lines = overlay._build();
+  expect(lines.map(l => l.price)).toEqual([1.11, 1.12]);
+  expect(lines.every(l => l.fixed && !l.drag)).toBe(true);
+  expect(overlay._text(lines[0]).t).toBe('Sell limit 1 lots @ 1.11000 · Filled');
+});

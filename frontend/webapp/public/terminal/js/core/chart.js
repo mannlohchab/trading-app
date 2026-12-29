@@ -390,6 +390,9 @@ export class Chart extends Emitter {
   paneAt(y) { return this.panes.find(p => y >= p.top && y < p.top + p.height + SEP) || this.panes[0]; }
   get mainPane() { return this.panes[0]; }
 
+  /** A trade opened with "View on chart" shows even with the trading layer switched off. */
+  get tradingShown() { return !!this.trading && (!this.hiddenTrading || !!this.trading.focus); }
+
   _autoscale() {
     const { from, to } = this.visibleRange();
     const a = clamp(from, 0, this.n - 1), b = clamp(to, 0, this.n - 1);
@@ -401,6 +404,7 @@ export class Chart extends Emitter {
       if (p.id === 'main' && this.n) {
         const [l, h] = seriesRange(this.disp, a, b, this.settings.type);
         upd(l); upd(h);
+        if (this.tradingShown) for (const v of this.trading.scaleLevels?.() || []) upd(v);
         for (const c of this.compares) {
           const al = alignCompare(this.disp.time, c.bars);
           const base = firstFinite(al, a);
@@ -484,7 +488,7 @@ export class Chart extends Emitter {
     if (!this.hiddenIndicators) for (const id of p.ind) { const inst = this.indicators.get(id); if (inst?.visible && inst.result && visibleOnTf(inst.vis, this.meta.tf)) this._renderIndicator(c, p, inst, a, b); }
     if (p.id === 'main' && this.drawings && !this.hiddenDrawings) this.drawings.render(c, p);
     if (p.id === 'main' && this.n) this._renderPriceLines(c, p);
-    if (p.id === 'main' && this.trading && !this.hiddenTrading) this.trading.render(c, p);
+    if (p.id === 'main' && this.tradingShown) this.trading.render(c, p);
     c.restore();
     // price axis
     this._renderPriceAxis(c, p);
@@ -552,7 +556,7 @@ export class Chart extends Emitter {
       if (L.sub) { c.font = '10px ' + FONT; c.fillText(L.sub, x + 6, y + 13); c.font = '12px ' + FONT; }
     }
     if (p.id === 'main' && this.drawings && !this.hiddenDrawings) this.drawings.renderAxisLabels(c, p, x);
-    if (p.id === 'main' && this.trading && !this.hiddenTrading) this.trading.renderAxisLabels(c, p, x);
+    if (p.id === 'main' && this.tradingShown) this.trading.renderAxisLabels(c, p, x);
   }
 
   _countdown() {
@@ -866,7 +870,7 @@ export class Chart extends Emitter {
     if (e.button === 0 && h.area === 'plot' && this.events?.pointerDown(h, e)) return;   // news & events icons (app/events-overlay.js)
     const drawing = this.trading?.hosted && this.drawings &&
       (!['cursor', 'cross', 'dot'].includes(this.drawings.tool) || this.drawings.hitTest?.(h.x, h.y));
-    if (e.button === 0 && h.area === 'plot' && !drawing && !this.hiddenTrading && this.trading?.pointerDown(h, e)) { this._drag = { kind: 'trading', pointerId: e.pointerId }; return; }   // paper-trading lines (app/trading-overlay.js)
+    if (e.button === 0 && h.area === 'plot' && !drawing && this.tradingShown && this.trading.pointerDown(h, e)) { this._drag = { kind: 'trading', pointerId: e.pointerId }; return; }   // paper-trading lines (app/trading-overlay.js)
     if (e.button === 0 && h.area === 'plot' && this.drawings?.pointerDown(h, e)) { this._drag = { kind: 'drawing' }; return; }
     if (e.button !== 0) return;
     if (h.sep >= 0) { this._drag = { kind: 'sep', k: h.sep, y: h.y, h0: this.panes[h.sep].h, h1: this.panes[h.sep + 1].h }; return; }
