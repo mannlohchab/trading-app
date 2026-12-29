@@ -7,6 +7,7 @@ import { PAGE_LABEL, useAiActions, useAiChat } from "../../lib/ai-chat";
 import { plainText } from "../../lib/plain-text";
 import { trackingLine } from "../../lib/tracking";
 import { ModeSwitch } from "./ModeSwitch";
+import { MicButton } from "./MicButton";
 import { AiBlocks, type BlockActions } from "./AiBlocks";
 import { AttachButton, DraftChips, pastedFiles, SentAttachments, useDraftFiles } from "./attachments";
 import { Markdown } from "./Markdown";
@@ -489,6 +490,13 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const canSend = (!!input.trim() || draft.ready.length > 0) && !draft.uploading;
 
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !input) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, hero ? 220 : 140)}px`;
+  }, [input, hero]);
+
   const submit = () => {
     if (!canSend || busy) return;
     void send(input, draft.ready.length ? { attachments: draft.ready } : undefined);
@@ -577,6 +585,13 @@ export function Composer({
         {!hero && contextLabel && <span className={`${CHIP} min-w-0 truncate`}>{contextLabel}</span>}
         <span className="ml-auto" />
         <ModeSwitch busy={busy} />
+        <MicButton
+          className={ROUND}
+          onText={(text) => {
+            setInput((now) => (now.trim() ? `${now.trimEnd()} ${text}` : text).slice(0, 4000));
+            ref.current?.focus();
+          }}
+        />
         {busy ? (
           <button
             type="button"

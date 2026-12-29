@@ -193,6 +193,17 @@ export const SPEECH_LIMIT = { count: 200, windowMs: 10 * 60_000 } as const;
 /** Reads assistant replies aloud. Absent when no text-to-speech provider is configured. */
 export type SpeechSynthesizer = { speak(text: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; contentType: string }> };
 
+/** Seconds of speech one recording may hold; the web app stops the microphone there. */
+export const TRANSCRIBE_MAX_SECONDS = 60;
+/** That much 16 kHz mono 16-bit WAV, as base64. */
+export const TRANSCRIBE_MAX_CHARS = Math.ceil((TRANSCRIBE_MAX_SECONDS * 32_000 + 44) / 3) * 4;
+const transcribeBody = z.strictObject({ audio: z.string().min(1).max(TRANSCRIBE_MAX_CHARS).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Send a WAV file as base64.') });
+/** Recordings per user in a rolling window (in this process); the free model's quota is shared by everyone. */
+export const TRANSCRIBE_LIMIT = { count: 30, windowMs: 10 * 60_000 } as const;
+
+/** Turns speech into text. Absent when no speech-to-text provider is configured. */
+export type SpeechTranscriber = { transcribe(wavBase64: string, signal?: AbortSignal): Promise<string> };
+
 export function aiRoutes(deps: {
   assistant: AssistantService;
   conversations: ConversationService;
@@ -205,11 +216,14 @@ export function aiRoutes(deps: {
   requireActiveUser: UserGuard;
   /** Voice chat: speaks a reply. Without it the app uses the browser's own voice. */
   speech?: SpeechSynthesizer;
+  /** Voice typing: writes down what the user said. Without it the app shows no microphone. */
+  transcriber?: SpeechTranscriber;
   now?: () => number;
 }) {
   const { assistant, conversations, morningDecode } = deps;
   const now = deps.now ?? Date.now;
   const spoken = new Map<string, number[]>();
+  const transcribed = new Map<string, number[]>();
   const routes = new Elysia({ prefix: '/api/v1/ai' })
     .resolve(({ request }) => deps.requireActiveUser(request));
   routes.onError(({ error, set }) => {
@@ -266,6 +280,24 @@ export function aiRoutes(deps: {
     spoken.set(c.user.id, [...recent, now()]);
     const audio = await deps.speech.speak(body.data.text, c.request.signal);
     return new Response(new Uint8Array(audio.bytes), { status: 200, headers: { 'Content-Type': audio.contentType, 'Cache-Control': 'no-store' } });
+  }, { parse: 'none' });
+
+  /** Voice typing: whether the chat box should offer a microphone. */
+  routes.get('/transcribe', () => ({ available: !!deps.transcriber }));
+
+  /** Voice typing: one recording as text. The text goes back to the chat box; nothing is sent or stored. */
+  routes.post('/transcribe', async c => {
+    if (!deps.transcriber) return Response.json({ error: 'Voice typing is not set up on this server.', code: 'STT_NOT_CONFIGURED' }, { status: 503 });
+    const body = await parseJson(await limitedRequestBody(c.request, TRANSCRIBE_MAX_CHARS + 1024), transcribeBody);
+    if ('response' in body) return body.response;
+    const since = now() - TRANSCRIBE_LIMIT.windowMs;
+    const recent = (transcribed.get(c.user.id) ?? []).filter(t => t > since);
+    if (recent.length >= TRANSCRIBE_LIMIT.count) {
+      transcribed.set(c.user.id, recent);
+      return Response.json({ error: 'Too many recordings. Try again in a few minutes.', code: 'TRANSCRIBE_RATE_LIMITED' }, { status: 429 });
+    }
+    transcribed.set(c.user.id, [...recent, now()]);
+    return { text: await deps.transcriber.transcribe(body.data.audio, c.request.signal) };
   }, { parse: 'none' });
 
   /** What the assistant remembers about the caller. Users can delete one fact or all of them. */

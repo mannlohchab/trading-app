@@ -138,6 +138,8 @@ export const config = {
         // A plan may not include the usual default; AI_DEFAULT_MODEL can name another MiMo profile.
         ? MIMO_MODELS.find(m => m.id === env.AI_DEFAULT_MODEL?.trim())?.id ?? MIMO_DEFAULT_MODEL
         : env.AI_DEFAULT_MODEL?.trim() || 'nemotron-free',
+    /** Voice typing in the chat box, on when OPENROUTER_API_KEY is set. The default model is free. */
+    sttModel: env.OPENROUTER_STT_MODEL?.trim() || 'fish-audio/transcribe-2-pro:free',
     openRouter: (() => {
       const apiKey = env.OPENROUTER_API_KEY?.trim();
       if (!apiKey) return undefined;

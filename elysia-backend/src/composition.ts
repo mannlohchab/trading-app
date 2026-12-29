@@ -143,6 +143,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     backtest: backtestGateway(backtesting.service),
     morningDecode: md,
     webResearch: config.ai.webResearch,
+    ...(config.ai.openRouter && { transcription: { ...config.ai.openRouter, model: config.ai.sttModel } }),
     mem0: config.ai.mem0,
     newsHeadlines: {
       latest: async (limit) => {

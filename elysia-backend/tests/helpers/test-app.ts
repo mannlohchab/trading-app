@@ -82,6 +82,8 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   now?: Date;
   /** Voice chat: a text-to-speech provider for POST /api/v1/ai/speech. */
   speech?: import('../../src/modules/ai/http/ai.routes').SpeechSynthesizer;
+  /** Voice typing: a speech-to-text provider for POST /api/v1/ai/transcribe. */
+  transcriber?: import('../../src/modules/ai/http/ai.routes').SpeechTranscriber;
 } = {}) {
   const database = await createTestDb();
   const sms = new FakeSms();
@@ -123,7 +125,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
     market: market.service, strategies: strategies.service, profiles: profiles.service, portfolio: portfolio.service,
     research: backtestResearchGateway({ backtests: backtesting.service, experiments: backtesting.experiments, strategies: strategies.service }),
     liveTesting: createLiveTestingGateway({ paper: paperTrading.services, strategies: strategies.service }),
-    backtest: backtestGateway(backtesting.service), clock, morningDecode: undefined, ...(options.speech && { speech: options.speech }),
+    backtest: backtestGateway(backtesting.service), clock, morningDecode: undefined, ...(options.speech && { speech: options.speech }), ...(options.transcriber && { transcriber: options.transcriber }),
   });
 
   const news = createNewsModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, sources: options.newsSources ?? [], clock });
