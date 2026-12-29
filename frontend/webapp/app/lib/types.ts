@@ -13,6 +13,21 @@ export interface PaperAccountSettings {
   cryptoLeverage: number;
 }
 
+export interface ChallengeRules {
+  profitTargetPct: number;
+  maxDailyLossPct: number;
+  maxTotalLossPct: number;
+}
+
+/** A prop firm challenge as the server judges it; money in the account's currency. */
+export interface Challenge extends ChallengeRules {
+  status: "ACTIVE" | "PASSED" | "FAILED";
+  reason?: "PROFIT_TARGET" | "DAILY_LOSS" | "MAX_LOSS";
+  targetBalance: string;
+  maxLossEquity: string;
+  dailyLossEquity: string;
+}
+
 export type OrderStatus = "open" | "filled" | "canceled" | "rejected" | "expired";
 
 export interface Candle {
@@ -117,6 +132,7 @@ export interface Account extends Partial<PaperAccountSettings> {
   marginLevel?: number | null;
   marginCallAt?: string | null;
   totalSwap?: number | null;
+  challenge?: Challenge | null;
   id: string;
   startingBalance: number;
   /** Free margin available for new orders. */

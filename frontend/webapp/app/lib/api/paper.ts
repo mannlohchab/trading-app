@@ -1,8 +1,8 @@
-import type { Account, Fill, Order, OrderStatus, OrderType, PaperAccountSettings, PaperExchange, PlaceOrderInput, Position, Side } from "../types";
+import type { Account, Challenge, ChallengeRules, Fill, Order, OrderStatus, OrderType, PaperAccountSettings, PaperExchange, PlaceOrderInput, Position, Side } from "../types";
 import { apiFetch } from "./client";
 import { closePosition as closePaperPosition } from "./paper-orders";
 
-export type PaperAccount = Partial<PaperAccountSettings> & { id: string; name: string; status: string; currency: string; cashBalance?: string; createdAt?: string };
+export type PaperAccount = Partial<PaperAccountSettings> & { id: string; name: string; status: string; currency: string; cashBalance?: string; createdAt?: string; challenge?: Challenge | null };
 
 type Decimal = string | number;
 
@@ -42,6 +42,7 @@ type BackendPosition = {
 type BackendPortfolio = Partial<PaperAccountSettings> & {
   currency?: string; usedMargin?: Decimal; marginEquity?: Decimal; marginLevel?: Decimal | null;
   marginCallAt?: string | null; totalSwap?: Decimal | null;
+  challenge?: Challenge | null;
   accountId: string; initialBalance: string; cashBalance: string; availableBalance: string;
   reservedBalance: string; totalEquity: string; realizedPnl: string; unrealizedPnl: string;
   totalFees: string; netPnl: string; returnPercent: string; openPositions: BackendPosition[];
@@ -129,10 +130,10 @@ export async function listPaperAccounts(signal?: AbortSignal): Promise<PaperAcco
   return openAccounts(accounts);
 }
 
-export function createPaperAccount(name: string, initialBalance: string, settings: PaperAccountSettings): Promise<PaperAccount> {
+export function createPaperAccount(name: string, initialBalance: string, settings: PaperAccountSettings, challenge?: ChallengeRules): Promise<PaperAccount> {
   return apiFetch("/api/v1/paper/accounts", {
     method: "POST",
-    body: { name, initialBalance, ...settings },
+    body: { name, initialBalance, ...settings, ...(challenge && { challenge }) },
   });
 }
 
@@ -192,6 +193,7 @@ function toAccount(b: BackendPortfolio): Account {
     marginEquity: n(b.marginEquity),
     marginLevel: n(b.marginLevel),
     marginCallAt: b.marginCallAt,
+    challenge: b.challenge,
     totalSwap: n(b.totalSwap),
     startingBalance: Number(b.initialBalance),
     available: Number(b.availableBalance),

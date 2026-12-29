@@ -3,7 +3,7 @@ import { humanizeApiError } from "../../lib/api/client";
 import { BALANCE_LIMITS, closePaperAccount, createPaperAccount, LEVERAGE_LIMITS, moneyUnit, STARTING_BALANCE, startingAccount, updatePaperAccount, type PaperAccount } from "../../lib/api/paper";
 import { useTradingStore } from "../../lib/trading-store";
 import { formatUsd } from "../../lib/format";
-import type { Account, PaperAccountSettings as Settings } from "../../lib/types";
+import type { Account, Challenge, ChallengeRules, PaperAccountSettings as Settings } from "../../lib/types";
 import { Button } from "../ui/Button";
 import { CloseIcon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
@@ -14,6 +14,15 @@ const INPUT = "h-9 w-full rounded-lg border border-ex-field bg-ex-well px-2 text
 const BUTTON = "press rounded-full border border-ex-border px-4 py-1.5 text-body font-medium text-ex-text hover:bg-ex-panel-2 disabled:opacity-50";
 const DEFAULTS: Settings = { accountType: "STANDARD", forexLeverage: 10, cryptoLeverage: 1 };
 const BALANCES = [500, 1_000, 5_000, 10_000, 50_000, 100_000];
+const CHALLENGE_FIELDS: { key: keyof ChallengeRules; label: string; min: number; max: number }[] = [
+  { key: "profitTargetPct", label: "Profit target %", min: 1, max: 100 },
+  { key: "maxDailyLossPct", label: "Daily loss limit %", min: 0.5, max: 50 },
+  { key: "maxTotalLossPct", label: "Maximum loss %", min: 1, max: 50 },
+];
+const CHALLENGE_DEFAULTS = { profitTargetPct: "10", maxDailyLossPct: "5", maxTotalLossPct: "10" };
+const CHALLENGE_LABEL = { ACTIVE: "Challenge", PASSED: "Passed", FAILED: "Failed" };
+const CHALLENGE_TONE = { ACTIVE: "text-ex-accent", PASSED: "text-ex-up", FAILED: "text-ex-down" };
+const ENDED_BECAUSE = { PROFIT_TARGET: "the profit target was reached", DAILY_LOSS: "the daily loss limit was hit", MAX_LOSS: "the maximum loss was hit" };
 const whole = (value: number) => value.toLocaleString("en-US");
 
 export type AccountsDialogMode = "settings" | "create";
@@ -47,6 +56,7 @@ export function PaperAccountsDialog({ mode, onClose }: { mode: AccountsDialogMod
                   className="press flex w-full items-center gap-3 rounded-lg border border-ex-border px-3 py-2 text-left hover:bg-ex-panel-2 aria-current:border-ex-accent aria-current:bg-ex-panel-2"
                 >
                   <span className="min-w-0 flex-1 truncate text-body font-medium text-ex-text">{item.name}</span>
+                  {item.challenge && <span className={`shrink-0 text-micro font-semibold uppercase tracking-wide ${CHALLENGE_TONE[item.challenge.status]}`}>{CHALLENGE_LABEL[item.challenge.status]}</span>}
                   {inUse && <span className="shrink-0 text-micro font-semibold uppercase tracking-wide text-ex-accent">In use</span>}
                   <span className="shrink-0 font-mono text-label text-ex-muted">
                     {item.status === "ACTIVE" ? `${formatUsd(Number(item.cashBalance ?? 0), 2)} ${moneyUnit(item.currency)}` : "Paused"}
@@ -86,6 +96,8 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
   const [deleting, setDeleting] = useState<PaperAccount | null>(null);
   const [name, setName] = useState("");
   const [balance, setBalance] = useState(STARTING_BALANCE);
+  const [isChallenge, setIsChallenge] = useState(false);
+  const [rules, setRules] = useState<Record<keyof ChallengeRules, string>>(CHALLENGE_DEFAULTS);
   const [edits, setEdits] = useState<Partial<{ accountType: Settings["accountType"]; forexLeverage: string; cryptoLeverage: string }>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -112,12 +124,21 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
       setError(`Enter a whole number for leverage: up to ${LEVERAGE_LIMITS.forex} for forex and gold, up to ${LEVERAGE_LIMITS.crypto} for crypto.`);
       return;
     }
+    let challenge: ChallengeRules | undefined;
+    if (creating && isChallenge) {
+      challenge = { profitTargetPct: Number(rules.profitTargetPct), maxDailyLossPct: Number(rules.maxDailyLossPct), maxTotalLossPct: Number(rules.maxTotalLossPct) };
+      if (CHALLENGE_FIELDS.some(({ key, min, max }) => !(challenge![key] >= min && challenge![key] <= max))) {
+        setError(`Enter ${CHALLENGE_FIELDS.map((f) => `${f.label.replace(" %", "").toLowerCase()} from ${f.min} to ${f.max}%`).join(", ")}.`);
+        return;
+      }
+      if (challenge.maxDailyLossPct > challenge.maxTotalLossPct) { setError("The daily loss limit can't be more than the maximum loss."); return; }
+    }
     setPending(true);
     setError("");
     setStatus("");
     try {
       if (!account) {
-        const created = await createPaperAccount(name.trim(), String(Number(balance)), settings);
+        const created = await createPaperAccount(name.trim(), String(Number(balance)), settings, challenge);
         switchPaperAccount(created.id);
         toast({ tone: "success", title: `${created.name} created` });
         onCreated();
@@ -142,6 +163,15 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
     <>
       <form onSubmit={onSubmit} onChange={() => { setError(""); setStatus(""); }} className="space-y-3">
         <h3 className="break-words text-body font-semibold text-ex-text">{account ? `Settings for ${inUse?.name ?? "this account"}` : "New paper account"}</h3>
+        {creating && <div role="group" aria-label="Demo or challenge" className="grid max-w-md grid-cols-2 gap-2">
+          {[false, true].map((value) => (
+            <button key={String(value)} type="button" disabled={pending} aria-pressed={isChallenge === value} onClick={() => { setIsChallenge(value); setError(""); }}
+              className="press rounded-lg border border-ex-field px-3 py-2 text-body text-ex-text hover:bg-ex-panel-2 aria-pressed:border-ex-accent aria-pressed:bg-ex-panel-2 aria-pressed:font-semibold">
+              {value ? "Prop firm challenge" : "Demo account"}
+            </button>
+          ))}
+        </div>}
+        {account?.challenge && <ChallengeSummary challenge={account.challenge} currency={account.currency} />}
         {creating && <label className="block max-w-xs space-y-1 text-body text-ex-muted">
           <span>Account name</span>
           <input className={INPUT} value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
@@ -161,6 +191,20 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
             ))}
           </div>
           <p id="paper-balance-help" className="text-label">Pick an amount or type your own, from {whole(BALANCE_LIMITS.min)} to {whole(BALANCE_LIMITS.max)}. You can't change it after the account is created.</p>
+        </div>}
+        {creating && isChallenge && <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {CHALLENGE_FIELDS.map(({ key, label, min, max }) => (
+              <label key={key} className="space-y-1 text-body text-ex-muted">
+                <span>{label}</span>
+                <input className={INPUT} type="number" inputMode="decimal" min={min} max={max} step="any" required value={rules[key]} disabled={pending}
+                  onChange={(e) => setRules({ ...rules, [key]: e.target.value })} aria-describedby="paper-challenge-help" />
+              </label>
+            ))}
+          </div>
+          <p id="paper-challenge-help" className="text-label text-ex-muted">
+            Percentages are of the starting balance. You pass when closed profit reaches the target with no open positions. You fail if equity, including open positions, hits a loss limit; positions are then closed. The daily limit restarts at 5 pm New York time. Rules can't be changed later.
+          </p>
         </div>}
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="space-y-1 text-body text-ex-muted">
@@ -186,7 +230,7 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
           100 means 1:100. Forex and gold go up to 1:{LEVERAGE_LIMITS.forex}, crypto up to 1:{LEVERAGE_LIMITS.crypto}. Higher leverage lets you open larger trades with less margin. A small price move can cause a large loss and force a position to close. Leverage changes apply to new positions.
         </p>
         <div className="flex flex-wrap gap-2">
-          <button className={BUTTON} type="submit" disabled={pending || (!creating && !changed)}>{pending ? "Saving…" : creating ? "Create account" : "Save settings"}</button>
+          <button className={BUTTON} type="submit" disabled={pending || (!creating && !changed)}>{pending ? "Saving…" : creating ? (isChallenge ? "Start challenge" : "Create account") : "Save settings"}</button>
           {creating && <button className={BUTTON} type="button" disabled={pending} onClick={onCancel}>Cancel</button>}
           {!creating && inUse && accounts.length > 1 && (
             <button className="press rounded-full px-4 py-1.5 text-body font-medium text-ex-down hover:bg-ex-panel-2 disabled:opacity-50" type="button" disabled={pending} onClick={() => setDeleting(inUse)}>
@@ -199,6 +243,30 @@ function AccountSettingsForm({ account, onCancel, onCreated }: { account: Accoun
       </form>
       {deleting && <DeleteDialog account={deleting} onClose={() => setDeleting(null)} />}
     </>
+  );
+}
+
+function ChallengeSummary({ challenge, currency }: { challenge: Challenge; currency?: string }) {
+  const money = (value: string) => `${formatUsd(Number(value), 2)} ${moneyUnit(currency ?? "USDT")}`;
+  const rows = [
+    ["Profit target", `Reach ${money(challenge.targetBalance)} (+${challenge.profitTargetPct}%)`],
+    ["Daily loss limit", `Equity above ${money(challenge.dailyLossEquity)} today (${challenge.maxDailyLossPct}%)`],
+    ["Maximum loss", `Equity above ${money(challenge.maxLossEquity)} (${challenge.maxTotalLossPct}%)`],
+  ];
+  return (
+    <div className="rounded-lg border border-ex-border p-3 text-body">
+      <p className={`font-semibold ${CHALLENGE_TONE[challenge.status]}`}>
+        Prop firm challenge: {challenge.status === "ACTIVE" ? "in progress" : `${challenge.status.toLowerCase()}${challenge.reason ? `, ${ENDED_BECAUSE[challenge.reason]}` : ""}`}
+      </p>
+      <dl className="mt-2 space-y-1">
+        {rows.map(([term, detail]) => (
+          <div key={term} className="flex flex-wrap justify-between gap-x-3">
+            <dt className="text-ex-muted">{term}</dt>
+            <dd className="tabular-nums text-ex-text">{detail}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
