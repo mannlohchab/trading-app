@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { timeScaleSpacing } from '../../public/terminal/js/core/chart.js';
 import { DrawingManager, DrawingStore } from '../../public/terminal/js/drawings/manager.js';
-import { TOOLS, FIB_LEVELS, distanceText, pipSize } from '../../public/terminal/js/drawings/tools.js';
+import { TOOLS, FIB_LEVELS, defaultStyle, distanceText, pipSize } from '../../public/terminal/js/drawings/tools.js';
 
 const EURUSD = { key: 'FX:EURUSD', symbol: 'EURUSD', type: 'FOREX', tick: 0.00001 };
 
@@ -101,4 +101,30 @@ test('double-clicking to place a drawing does not open its settings; double-clic
     press(last); press(last); dm.dblclick(hit(...last));
     expect([tool, opened]).toEqual([tool, 1]);
   }
+});
+
+test('a trend line carries its own text along the line, above it, whichever way it was drawn', () => {
+  const dm = setup();
+  const pts = [{ t: 0, p: 100 }, { t: 600, p: 200 }];             // (0,100) to (100,0): up at 45 degrees
+  expect(texts(dm, add(dm, 'trend', pts, { width: 2 }))).toEqual([]);
+  for (const p of [pts, [...pts].reverse()]) {
+    const [text] = dm.geom({ id: 'x', tool: 'trend', pts: p, style: { width: 2, text: 'Breakout' } }).filter((g) => g.k === 'text');
+    expect(text).toMatchObject({ text: 'Breakout', align: 'center', baseline: 'bottom' });
+    expect(text.rot).toBeCloseTo(-Math.PI / 4, 6);                // reads left to right, never upside down
+    expect(text.x).toBeLessThan(50); expect(text.y).toBeLessThan(50);   // above the middle of the line
+  }
+});
+
+test('a turned text is clicked where it is drawn', () => {
+  const dm = setup();
+  const d = add(dm, 'trend', [{ t: 0, p: 100 }, { t: 600, p: 200 }], { width: 2, text: 'Breakout level' });
+  expect(dm._hitOne(d, 60, 24)).toBe(true);     // on the slanted words, about 11px off the line
+  expect(dm._hitOne(d, 10, 35)).toBe(false);    // where the words would be if they were level
+  d.style.text = '';
+  expect(dm._hitOne(d, 60, 24)).toBe(false);
+});
+
+test('saving a style as default leaves out the text of a line, not of a text tool', () => {
+  expect(defaultStyle({ tool: 'trend', style: { color: '#fff', text: 'Mine' } })).toEqual({ color: '#fff' });
+  expect(defaultStyle({ tool: 'text', style: { text: 'Mine' } })).toEqual({ text: 'Mine' });
 });

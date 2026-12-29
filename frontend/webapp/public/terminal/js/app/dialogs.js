@@ -3,7 +3,7 @@ import { modal, form, toast, menu, promptText, confirm, toHex, ICON } from './ui
 import { get, post, put, del, api } from './api.js';
 import { INDICATORS, INDICATOR_GROUPS } from '../indicators/registry.js';
 import { CHART_TYPES } from '../core/series.js';
-import { TOOLS, FIB_LEVELS } from '../drawings/tools.js';
+import { TOOLS, FIB_LEVELS, defaultStyle } from '../drawings/tools.js';
 import { esc, fmtPrice, debounce, setTimezone, getTimezone, fmtDateTime } from '../core/util.js';
 import { TF_LIST, tfLabel, tfSeconds } from './feed.js';
 
@@ -263,7 +263,7 @@ export function makeDialogs(app) {
       else if (e.target.closest('[data-fib-add]')) { box.querySelector('.fib-rows').insertAdjacentHTML('beforeend', fibRow({ v: '', c: d.style.color })); box.querySelector('.fib-rows').lastElementChild.querySelector('[data-lv=v]').focus(); }
     });
     const v = await modal({ title: T.name, body: box, cls: 'tbd-modal', footLeft: `<button class="btn" data-tpl="1">Template ${ICON.chevron}</button>`,
-      onOpen: m => m.querySelector('[data-tpl]').onclick = e => menu(e.currentTarget, [{ label: 'Save as default for ' + T.name, action: () => { cell.drawings.styleDefaults[d.tool] = { ...d.style }; app.prefs.drawDefaults = cell.drawings.styleDefaults; app.savePrefs(); toast('Default saved', 'ok'); } },
+      onOpen: m => m.querySelector('[data-tpl]').onclick = e => menu(e.currentTarget, [{ label: 'Save as default for ' + T.name, action: () => { cell.drawings.styleDefaults[d.tool] = defaultStyle(d); app.prefs.drawDefaults = cell.drawings.styleDefaults; app.savePrefs(); toast('Default saved', 'ok'); } },
         { label: 'Reset to default', action: async () => { const def = cell.drawings.styleDefaults[d.tool]; if (def) { Object.assign(d.style, def); cell.chart.invalidate(); } } }]),
       buttons: [{ label: 'Cancel', value: null }, { label: 'Ok', contrast: true, value: 'ok' }] });
     if (!v) { const b0 = JSON.parse(before); d.style = b0.s; d.pts = b0.p; d.vis = b0.v; cell.chart.invalidate(); return; }

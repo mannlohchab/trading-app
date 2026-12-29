@@ -1,7 +1,7 @@
 // Drawing tool definitions. Each tool turns its anchor points (in pixels) into geometry primitives; the
 // manager draws and hit-tests those primitives, so every tool gets the same select/drag/resize behaviour.
 // Primitive kinds: line {a,b,ext:[l,r]}, poly {pts, closed, fill}, ellipse {cx,cy,rx,ry,rot,fill,start,end},
-// text {x,y,text,align,baseline,size,bg,color}, rect {x,y,w,h,fill}.
+// text {x,y,text,align,baseline,size,bg,color,rot (turned about x,y)}, rect {x,y,w,h,fill}.
 import { fmtPrice, fmtDateTime, hexA } from '../core/util.js';
 
 export const FIB_LEVELS = [
@@ -15,6 +15,13 @@ const T = (x, y, text, o = {}) => ({ k: 'text', x, y, text, ...o });
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
+/** The drawing's own text, centred above the line a-b and turned to its slope (never upside down). */
+function lineText(a, b, st) {
+  if (!st.text?.trim()) return [];
+  const [l, r] = a[0] <= b[0] ? [a, b] : [b, a], rot = Math.atan2(r[1] - l[1], r[0] - l[0]), gap = (st.width || 1) / 2 + 3, [x, y] = mid(a, b);
+  return [T(x + gap * Math.sin(rot), y - gap * Math.cos(rot), st.text, { align: 'center', baseline: 'bottom', rot })];
+}
+
 function fibLevels(d) { return (d.style.levels || FIB_LEVELS).filter(l => l.on !== false); }
 // prices of two pixel points on the main pane; fib levels are computed in PRICE space (correct on log scale too)
 const prOf = (ch, y) => ch.priceAt(ch.mainPane, y);
@@ -26,7 +33,7 @@ const ext2 = d => [!!d.style.extendL, !!d.style.extendR];
 
 export const TOOLS = {
   // ---------------------------------------------------------------- lines
-  trend: { name: 'Trend line', group: 'Lines', n: 2, key: 'Alt+T', lineLike: true, lineAlert: true, geom: (P, d) => [L(P[0], P[1], { ext: [d.style.extendL, d.style.extendR] })] },
+  trend: { name: 'Trend line', group: 'Lines', n: 2, key: 'Alt+T', lineLike: true, lineAlert: true, label: true, geom: (P, d) => [L(P[0], P[1], { ext: [d.style.extendL, d.style.extendR] }), ...lineText(P[0], P[1], d.style)] },
   ray: { name: 'Ray', group: 'Lines', n: 2, lineLike: true, lineAlert: true, geom: (P, d) => [L(P[0], P[1], { ext: [false, true] })] },
   extended: { name: 'Extended line', group: 'Lines', n: 2, lineLike: true, lineAlert: true, geom: P => [L(P[0], P[1], { ext: [true, true] })] },
   arrowline: { name: 'Arrow', group: 'Lines', n: 2, lineLike: true, geom: P => [L(P[0], P[1], { arrow: true })] },
@@ -411,3 +418,10 @@ export const TOOL_GROUPS = [
   ...TV_GROUPS.map(([g, ids]) => ({ id: g, name: g, items: ids.filter(id => TOOLS[id]).map(id => ({ id, name: TOOLS[id].name, key: TOOLS[id].key })) })),
 ];
 export { fmtDateTime };
+
+/** A drawing's style to save as its tool's default. A line's or box's own text belongs to that one drawing. */
+export function defaultStyle(d) {
+  const style = { ...d.style };
+  if (TOOLS[d.tool]?.label) delete style.text;
+  return style;
+}

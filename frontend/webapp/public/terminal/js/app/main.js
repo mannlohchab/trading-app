@@ -6,7 +6,7 @@ import { Cell } from './cell.js';
 import { makeDialogs } from './dialogs.js';
 import { DrawingStore } from '../drawings/manager.js';
 import { playAlertSound } from './sound.js';
-import { TOOL_GROUPS, TOOLS } from '../drawings/tools.js';
+import { TOOL_GROUPS, TOOLS, defaultStyle } from '../drawings/tools.js';
 import { INDICATORS, computeIndicator } from '../indicators/registry.js';
 import * as lib from '../indicators/lib.js';
 import * as util from '../core/util.js';
@@ -324,7 +324,7 @@ class App extends Emitter {
       ${dm.geom(d).some(p => p.fill === true) ? `<label class="db-btn" title="Fill color"><span class="db-sw fill" style="background:${esc(st.fill || st.color)}"></span><input type="color" data-k="fill" value="${toHexColor(st.fill || st.color)}"></label>` : ''}
       <button class="db-btn" data-a="width" title="Line width"><span class="db-line" style="height:${st.border === false ? 0 : st.width}px"></span><small>${st.border === false ? 'None' : st.width + 'px'}</small></button>
       <button class="db-btn" data-a="dash" title="Line style"><span class="db-dash ${st.dash}"></span></button>
-      ${T?.text || T?.label ? `<button class="db-btn" data-a="text" title="Edit text">T</button>` : ''}
+      ${T?.text || T?.label ? `<button class="db-btn" data-a="text" title="${st.text ? 'Edit text' : 'Add text'}">T</button>` : ''}
       <span class="db-sep"></span>
       <button class="db-btn" data-a="settings" title="Settings">${ICON.settings}</button>
       <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert || (T?.lineAlert && !this.embedded) ? '' : 'style="display:none"'}>${ICON.alert}</button>
@@ -342,7 +342,7 @@ class App extends Emitter {
       if (a === 'lock') { dm.toggleLock(d); return this.drawBar(cell, d); }
       if (a === 'delete') { this.history(cell); dm.sel = d.id; dm.deleteSelected(true); bar.remove(); return; }
       if (a === 'more') return menu(e.target.closest('button'), [{ label: 'Clone', action: () => { this.history(cell); dm.duplicate(d); } }, { label: d.hidden ? 'Show' : 'Hide', action: () => { dm.toggleHide(d); this.drawBar(cell, null); } },
-        { label: 'Bring to front', action: () => dm.bringToFront(d) }, { label: 'Send to back', action: () => dm.sendToBack(d) }, { label: 'Save style as default', action: () => { dm.styleDefaults[d.tool] = { ...d.style }; this.prefs.drawDefaults = dm.styleDefaults; this.savePrefs(); toast('Default style saved', 'ok'); } }]);
+        { label: 'Bring to front', action: () => dm.bringToFront(d) }, { label: 'Send to back', action: () => dm.sendToBack(d) }, { label: 'Save style as default', action: () => { dm.styleDefaults[d.tool] = defaultStyle(d); this.prefs.drawDefaults = dm.styleDefaults; this.savePrefs(); toast('Default style saved', 'ok'); } }]);
     };
     const grip = bar.querySelector('.db-grip');
     grip.onpointerdown = e => { const sx = e.clientX - bar.offsetLeft, sy = e.clientY - bar.offsetTop; const mv = ev => { bar.style.left = (ev.clientX - sx) + 'px'; bar.style.top = (ev.clientY - sy) + 'px'; }; const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); };
@@ -620,7 +620,7 @@ class App extends Emitter {
     const d = dm.hitTest(h.x, h.y);
     if (d) {
       dm.sel = d.id; ch.invalidate();
-      return menu(e, [{ head: TOOLS[d.tool].name }, { label: 'Settings…', action: () => this.dialogs.drawingSettings(cell, d) }, ...(TOOLS[d.tool].text ? [{ label: 'Edit text…', action: () => this.dialogs.drawingText(cell, d) }] : []),
+      return menu(e, [{ head: TOOLS[d.tool].name }, { label: 'Settings…', action: () => this.dialogs.drawingSettings(cell, d) }, ...(TOOLS[d.tool].text || TOOLS[d.tool].label ? [{ label: d.style.text || TOOLS[d.tool].text ? 'Edit text…' : 'Add text…', action: () => this.dialogs.drawingText(cell, d) }] : []),
         { label: d.locked ? 'Unlock' : 'Lock', action: () => dm.toggleLock(d) }, { label: d.hidden ? 'Show' : 'Hide', action: () => dm.toggleHide(d) }, { label: 'Duplicate', action: () => { this.history(cell); dm.duplicate(d); } },
         { label: 'Bring to front', action: () => dm.bringToFront(d) }, { label: 'Send to back', action: () => dm.sendToBack(d) },
         ...(TOOLS[d.tool].priceAlert || (TOOLS[d.tool].lineAlert && !this.embedded) ? [{ label: `Add alert on ${TOOLS[d.tool].name}…`, icon: 'alert', action: () => this.drawingAlert(cell, d) }] : []),

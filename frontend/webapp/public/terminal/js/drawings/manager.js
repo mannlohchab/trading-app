@@ -187,11 +187,13 @@ export class DrawingManager extends Emitter {
         if (textAlpha <= 0) continue;
         c.globalAlpha = (st.opacity ?? 1) * textAlpha;
         const b = textBox(pr, st), size = pr.size || st.fontSize, lh = size * 1.25;
+        if (pr.rot) { c.save(); c.translate(pr.x, pr.y); c.rotate(pr.rot); c.translate(-pr.x, -pr.y); }
         c.font = `${pr.bold ? '600 ' : ''}${size}px ${FONT}`;
         if (pr.bg) { c.fillStyle = typeof pr.bg === 'string' ? pr.bg : hexA(ch.theme.bg, 0.85); c.fillRect(b[0], b[1], b[2], b[3]); }
         c.fillStyle = pr.color || (typeof pr.bg === 'string' ? '#fff' : st.color); c.textBaseline = 'top'; c.textAlign = pr.align || 'left';
         const pad = pr.bg ? 5 : 0, tx = pr.align === 'center' ? b[0] + b[2] / 2 : pr.align === 'right' ? b[0] + b[2] - pad : b[0] + pad;
         String(pr.text).split('\n').forEach((l, k) => c.fillText(l, tx, b[1] + (pr.bg ? 3 : 0) + k * lh + size * 0.1));
+        if (pr.rot) c.restore();
         c.globalAlpha = st.opacity ?? 1;
       }
     }
@@ -218,7 +220,7 @@ export class DrawingManager extends Emitter {
         const nx = (x - pr.cx) / (pr.rx || 1), ny = (y - pr.cy) / (pr.ry || 1), r = Math.hypot(nx, ny);
         let inArc = true; if (pr.start != null || pr.end != null) { const a = ((Math.atan2(y - pr.cy, x - pr.cx) - (pr.start ?? 0)) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); inArc = a <= (pr.end ?? 2 * Math.PI) - (pr.start ?? 0) + 0.05; }
         if (inArc && ((pr.fill && !pr.noFill && r <= 1) || Math.abs(r - 1) * Math.min(pr.rx, pr.ry) < tol)) return true;
-      } else if (pr.k === 'text' && pr.hitBox !== false && String(pr.text).length) { const b = textBox(pr, st); if (x >= b[0] - 2 && x <= b[0] + b[2] + 2 && y >= b[1] - 2 && y <= b[1] + b[3] + 2) return true; }
+      } else if (pr.k === 'text' && pr.hitBox !== false && String(pr.text).length) { const b = textBox(pr, st), [tx, ty] = pr.rot ? unturn(x, y, pr) : [x, y]; if (tx >= b[0] - 2 && tx <= b[0] + b[2] + 2 && ty >= b[1] - 2 && ty <= b[1] + b[3] + 2) return true; }
     }
     return false;
   }
@@ -490,6 +492,11 @@ function rectX(pr, X0, X1) {
   const e = Array.isArray(pr.ext) ? pr.ext : [false, !!pr.ext];
   const l = e[0] ? X0 - 10 : pr.x, r = e[1] ? X1 + 10 : pr.x + pr.w;
   return [l, r - l];
+}
+/** A pointer position in the frame of a turned text, where its box is upright. */
+function unturn(x, y, pr) {
+  const s = Math.sin(pr.rot), k = Math.cos(pr.rot), dx = x - pr.x, dy = y - pr.y;
+  return [pr.x + dx * k + dy * s, pr.y - dx * s + dy * k];
 }
 function textBox(pr, st) {
   const size = pr.size || st.fontSize || 14, lh = size * 1.25, lines = String(pr.text).split('\n');
