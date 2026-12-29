@@ -206,7 +206,10 @@ export class Feed extends Emitter {
     if (!inSession(t.t, this.ins.exch)) return;
     const B = this.bars, n = B.time.length, tf = this.tf, u = tf.slice(-1);
     const bt = bucket(t.t, tf, this.ins.exch, this.tzoff);
-    const vol = t.cvol ?? t.vol;          // global markets send a running traded-quantity counter
+    if (n && bt < B.time[n - 1]) return;
+    // FX snapshots have vol=0. Only cvol is comparable with the running live counter.
+    const counterVolume = this.ins.exch === 'FX' || t.cvol != null;
+    const vol = counterVolume ? t.cvol : t.vol;
     let dv = 0;
     if (vol != null && this.lastVol != null && vol >= this.lastVol) dv = vol - this.lastVol;
     if (vol != null) this.lastVol = vol;
@@ -214,7 +217,7 @@ export class Feed extends Emitter {
     if (u === 'D' && parseInt(tf) === 1 && t.open && this.ins.exch !== 'KRAKEN') {   // Kraken day stats are rolling 24 h
       const bar = { time: bt, open: t.open, high: Math.max(t.high, t.ltp), low: Math.min(t.low, t.ltp), close: t.ltp,
         // a running counter (forex) only says how much was added; other markets send the day's total
-        volume: t.cvol != null ? (n && B.time[n - 1] === bt ? B.volume[n - 1] : 0) + dv : t.vol ?? (n ? B.volume[n - 1] : 0) };
+        volume: counterVolume ? (n && B.time[n - 1] === bt ? B.volume[n - 1] : 0) + dv : t.vol ?? (n ? B.volume[n - 1] : 0) };
       if (n && B.time[n - 1] === bt) { B.open[n - 1] = bar.open; B.high[n - 1] = bar.high; B.low[n - 1] = bar.low; B.close[n - 1] = bar.close; B.volume[n - 1] = bar.volume; }
       else if (!n || bt > B.time[n - 1]) push(B, bar);
       this.emit('bar', last(B)); return;
