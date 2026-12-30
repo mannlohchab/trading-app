@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { humanizeApiError } from "../lib/api/client";
-import { exchangeOf, pairCaption } from "../lib/api/market";
+import { exchangeOf } from "../lib/api/market";
 import { accountOrderIssue, fetchPaperInstrument, MARKET_BUFFER, moneyUnit, type PaperInstrument } from "../lib/api/paper";
 import { formatPrice, formatQty, formatUsd } from "../lib/format";
+import { defaultStopDistance, entryFor, entryMisplaced, mirrorPrice, movedLevel, protectionLevel } from "../lib/order-plan";
 import { baseAsset } from "../lib/marketAssets";
 import { setOrderDraft, useOrderDraft } from "../lib/order-draft";
 import {
@@ -13,10 +14,9 @@ import { stepDecimals } from "../lib/pricePrecision";
 import { useTerminal } from "../lib/terminal-bridge/bridge";
 import { useQuote, useTradingStore, type ActionResult } from "../lib/trading-store";
 import type { OrderType, PaperExchange, Side, TimeInForce } from "../lib/types";
-import { usePriceFlash } from "../lib/use-price-flash";
 import { AccountSelect } from "./AccountSelect";
-import { AccountMargin } from "./portfolio/AccountMargin";
-import { CloseIcon } from "./ui/Icon";
+import { AccountMargin, MarginCallNotice } from "./portfolio/AccountMargin";
+import { Caret, CloseIcon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
 import { useToast } from "./ui/Toast";
 
@@ -27,34 +27,12 @@ const TIF_LABEL: Record<TimeInForce, string> = {
   GTC: "Good till canceled (GTC)", DAY: "Day (5 p.m. New York)", GTD: "Until a date",
   IOC: "Fill now, cancel the rest (IOC)", FOK: "Fill all now or cancel (FOK)",
 };
-/** Percent of equity put at risk by one press. */
-const RISK_PRESETS = ["0.5", "0.75", "1", "2", "3"];
+/** Percent of the balance put at risk by one press. */
+const RISK_PRESETS = ["0.5", "0.75", "1", "2", "3", "5"];
 const SELECT = "h-9 w-full rounded border border-ex-field bg-ex-bg px-2 text-body text-ex-text focus:border-ex-accent";
+const SEGMENTS = "flex overflow-hidden rounded-lg border border-ex-border";
 const NOTICE = "rounded-lg border border-ex-border bg-ex-panel-2 px-3 py-2 text-body text-ex-text";
 const quoteMaxAge = (exchange: PaperExchange) => exchange === "FOREX" ? 60_000 : 15_000;
-
-const FALLBACK_CANDLES = { up: "var(--color-ex-candle-up)", down: "var(--color-ex-candle-down)" };
-
-/** Candle body colours from the active chart, including any the user picked in settings. */
-function useCandleColors() {
-  const terminal = useTerminal();
-  const chart = terminal?.activeCell?.chart;
-  const [colors, setColors] = useState(FALLBACK_CANDLES);
-  useEffect(() => {
-    if (!chart?.theme) {
-      setColors(FALLBACK_CANDLES);
-      return;
-    }
-    const read = () => {
-      const up = chart.theme.up || FALLBACK_CANDLES.up;
-      const down = chart.theme.down || FALLBACK_CANDLES.down;
-      setColors((prev) => (prev.up === up && prev.down === down ? prev : { up, down }));
-    };
-    read();
-    return chart.on("render", read);
-  }, [chart]);
-  return colors;
-}
 
 function usePaperInstrument(accountId: string | undefined, symbol: string, exchange: PaperExchange | null, settings: string) {
   const [snapshot, setSnapshot] = useState<{
@@ -104,7 +82,7 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const { symbol, account, accounts, accountId, accountError, accountStale, placeOrder, orderSideFocus, setOrderSideFocus } = useTradingStore();
   const { ticker } = useQuote();
   const { toast } = useToast();
-  const candles = useCandleColors();
+  const terminal = useTerminal();
   const exchange = market === "FOREX" || market === "BINANCE" ? market : null;
   const settings = `${account?.accountType}:${account?.forexLeverage}:${account?.cryptoLeverage}`;
   const { instrument, error: instrumentError, checkedAt = 0, reload } = usePaperInstrument(account?.id, symbol, exchange, settings);
@@ -114,13 +92,21 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const [limitPrice, setLimitPrice] = useState("");
   const [stopPrice, setStopPrice] = useState("");
   const [reduceOnly, setReduceOnly] = useState(false);
+  const [stopOn, setStopOn] = useState(false);
+  const [targetOn, setTargetOn] = useState(false);
+  const [trailOn, setTrailOn] = useState(false);
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
   const [stopUnit, setStopUnit] = useState<ProtectionUnit>("price");
   const [targetUnit, setTargetUnit] = useState<ProtectionUnit>("price");
   const [trailing, setTrailing] = useState("");
-  const [sizeMode, setSizeMode] = useState<"manual" | "percent" | "money">("manual");
+  /** Size worked out from the risk and the stop loss, instead of typed. */
+  const [byRisk, setByRisk] = useState(false);
   const [risk, setRisk] = useState("1");
+  const [riskUnit, setRiskUnit] = useState<"percent" | "money">("percent");
+  const [basis, setBasis] = useState<"initial" | "current">("initial");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [costsOpen, setCostsOpen] = useState(false);
   const [tif, setTif] = useState<TimeInForce>("GTC");
   const [expiry, setExpiry] = useState("");
   const [attempted, setAttempted] = useState(false);
@@ -131,7 +117,8 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const errorsId = useId();
   const draft = useOrderDraft();
 
-  useEffect(() => setSide(orderSideFocus), [orderSideFocus]);
+  // Buy / Sell pressed elsewhere, such as on the chart. A draft below sets both itself.
+  useEffect(() => { if (orderSideFocus !== side) changeSide(orderSideFocus); }, [orderSideFocus]);
   // What the server said was about the other account.
   useEffect(() => { setServerError(null); setClosedRequest(undefined); }, [accountId]);
   useEffect(() => {
@@ -144,12 +131,19 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
     if (draft.price && draft.type === "stop") setStopPrice(draft.price);
     if (draft.stopLoss && draft.takeProfit) {
       setReduceOnly(false);
+      setStopOn(true);
       setStopUnit("price");
       setStopLoss(draft.stopLoss);
+      setTargetOn(true);
       setTargetUnit("price");
       setTakeProfit(draft.takeProfit);
       // The stop makes sizing by risk possible; a size already typed stays.
-      if (!amount) setSizeMode((mode) => mode === "manual" ? "percent" : mode);
+      if (!amount) {
+        setByRisk(true);
+        if (!positiveDecimal(risk)) setRisk("1");
+      }
+    } else {
+      moveExits(draft.side, fillAt(draft.side, Number(draft.price) || undefined, draft.type === "limit"));
     }
     setServerError(null);
     setOrderDraft(null);
@@ -192,8 +186,12 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const reference = hasLimit ? limit : hasTrigger ? trigger : touch;
   const slippage = (instrument?.slippageBps ?? 0) / 10_000;
   const direction = side === "buy" ? 1 : -1;
-  const estimated = reference * (1 + (hasLimit ? 0 : slippage * direction));
-  const entry = hasLimit || !estimated ? estimated : Number(priceAtTick(estimated, tick, side));
+  /** The fill to expect at a price: a limit's own, else with slippage. Without a price, at the market. */
+  const fillAt = (of: Side, price = (of === "buy" ? ask : bid) || last, exact = false) => {
+    if (!(price > 0) || exact) return price;
+    return Number(priceAtTick(price * (1 + slippage * (of === "buy" ? 1 : -1)), tick, of));
+  };
+  const entry = fillAt(side, reference, hasLimit);
   const position = account?.positions.find((p) => p.symbol === symbol && (p.exchange ?? "BINANCE") === exchange);
   const { opposite } = orderEffect(side, 0, position, reduceOnly);
   const pricing = {
@@ -213,8 +211,9 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const stopWrong = !Number(stop) || Number(stop) <= 0 || direction * (entry - Number(stop)) <= 0;
   const targetWrong = !Number(target) || Number(target) <= 0 || direction * (Number(target) - entry) <= 0;
   const riskValue = positiveDecimal(risk);
-  const riskBudget = sizeMode === "percent" ? (account?.equity ?? 0) * riskValue / 100 : riskValue;
-  const automatic = sizeMode !== "manual" && !reduceOnly;
+  const balance = (basis === "initial" ? account?.startingBalance : account?.cashBalance) ?? 0;
+  const riskBudget = riskUnit === "percent" ? balance * riskValue / 100 : riskValue;
+  const automatic = byRisk && !reduceOnly;
   const sized = automatic && !stopWrong && rate > 0 && reference > 0
     ? sizeByRisk({
         ...pricing, price: reference * (hasLimit ? 1 : 1 + MARKET_BUFFER),
@@ -227,6 +226,7 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const effect = orderEffect(side, Number(quantity), position, reduceOnly);
   const estimatedFee = cost.commission * (effect.opening + effect.closing);
   const needed = reservation.margin * effect.opening + (reduceOnly ? 0 : reservation.commission * units);
+  const ratio = !stopWrong && !targetWrong ? Math.abs(Number(target) - entry) / Math.abs(entry - Number(stop)) : 0;
   const loss = !stopWrong ? moneyAtPrice(entry, Number(stop), effect.opening, rate) : 0;
   const reward = !targetWrong ? moneyAtPrice(entry, Number(target), effect.opening, rate) : 0;
 
@@ -237,11 +237,11 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   } else if (hasTrigger && !closed && fresh && direction * (trigger - last) <= 0) {
     validation.stopPrice = side === "buy" ? "A buy stop must be above the current price." : "A sell stop must be below the current price.";
   }
-  if (stopLoss && stopWrong) validation.stopLoss = `Use a stop loss ${side === "buy" ? "below" : "above"} the entry price.`;
-  if (takeProfit && targetWrong) validation.takeProfit = `Use a take profit ${side === "buy" ? "above" : "below"} the entry price.`;
-  if (trailing && !(Number(trail) > 0)) validation.trailingDistance = "Enter a distance of at least one price step.";
-  if (automatic && (!riskValue || (sizeMode === "percent" && (riskValue > 100 || !account?.equity)))) {
-    validation.risk = sizeMode === "percent" ? "Enter a percent above 0, up to 100. Equity must be available." : "Enter a positive risk amount.";
+  if (stopOn && stopWrong) validation.stopLoss = !stopLoss ? "Enter a stop loss, or switch it off." : `Use a stop loss ${side === "buy" ? "below" : "above"} the entry price.`;
+  if (targetOn && targetWrong) validation.takeProfit = !takeProfit ? "Enter a take profit, or switch it off." : `Use a take profit ${side === "buy" ? "above" : "below"} the entry price.`;
+  if (trailOn && !(Number(trail) > 0)) validation.trailingDistance = "Enter a distance of at least one price step.";
+  if (automatic && (!riskValue || (riskUnit === "percent" && (riskValue > 100 || !(balance > 0))))) {
+    validation.risk = riskUnit === "percent" ? "Enter a percent above 0, up to 100. The account needs a balance." : "Enter a positive risk amount.";
   }
   if (automatic && stopWrong) validation.stopLoss = validation.stopLoss ?? "Set a stop loss to calculate size.";
   if (reduceOnly && !opposite) validation.quantity = "Reduce only needs an opposite position.";
@@ -256,7 +256,7 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   } else if (needed > free + 1e-8 && account && instrument) {
     validation.quantity = "There is not enough free margin for this order.";
   }
-  if (!reduceOnly && (stopLoss || takeProfit || trailing) && units > 0 && effect.opening === 0) {
+  if (!reduceOnly && (stopOn || targetOn || trailOn) && units > 0 && effect.opening === 0) {
     validation.stopLoss = "Protection needs an order that opens or adds to a position.";
   }
   const expires = Date.parse(expiry);
@@ -290,6 +290,7 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
     setServerError(null);
     if (!exchange || blocked || sending.current) return;
     if (Object.keys(validation).length) {
+      if (validation.expiresAt || validation.risk) setMoreOpen(true);
       const form = event.currentTarget;
       requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus());
       return;
@@ -303,14 +304,15 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
         stopPrice: hasTrigger ? priceAtTick(trigger, tick) : undefined,
         timeInForce: type === "market" ? undefined : tif,
         expiresAt: type !== "market" && tif === "GTD" ? new Date(expires).toISOString() : undefined,
-        stopLoss: !reduceOnly && stopLoss ? stop : undefined,
-        takeProfit: !reduceOnly && takeProfit ? target : undefined,
-        trailingDistance: !reduceOnly && trailing ? trail : undefined,
+        stopLoss: !reduceOnly && stopOn ? stop : undefined,
+        takeProfit: !reduceOnly && targetOn ? target : undefined,
+        trailingDistance: !reduceOnly && trailOn ? trail : undefined,
       });
       const onAccount = accounts.length > 1 && accountName ? ` on ${accountName}` : "";
       if (!result.ok) {
         if (onAccount) toast({ tone: "error", title: `Order rejected${onAccount}`, description: result.error });
         setServerError(result);
+        if (result.fields?.timeInForce || result.fields?.expiresAt) setMoreOpen(true);
         if (result.code === "MARKET_CLOSED") {
           setClosedRequest({ at: Date.now(), nextOpen: result.nextOpen });
           reload();
@@ -320,7 +322,8 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
       toast({ tone: "success", title: (result.order?.status === "filled" ? "Order filled"
         : result.order?.rawStatus === "PARTIALLY_FILLED" ? "Order partly filled" : "Order placed") + onAccount });
       setAmount("");
-      setSizeMode("manual");
+      setByRisk(false);
+      clearExits();
       setAttempted(false);
     } finally {
       sending.current = false;
@@ -328,134 +331,221 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
     }
   }
 
-  const color = side === "buy" ? candles.up : candles.down;
-  const changeSide = (next: Side) => {
+  function clearExits() {
+    setStopOn(false); setStopLoss("");
+    setTargetOn(false); setTakeProfit("");
+    setTrailOn(false); setTrailing("");
+  }
+
+  /** Keeps stop loss and take profit as far from the entry as they were, on the right side of it. */
+  function moveExits(nextSide: Side, nextEntry: number) {
+    if (!(entry > 0 && nextEntry > 0)) return;
+    const move = (level: string) => movedLevel(level, entry, nextEntry, nextSide !== side, tick);
+    if (stopLoss && stopUnit === "price") setStopLoss(move(stopLoss));
+    if (takeProfit && targetUnit === "price") setTakeProfit(move(takeProfit));
+  }
+
+  function changeSide(next: Side) {
+    if (next === side) return;
+    let nextEntry = fillAt(next);
+    if (type !== "market") {
+      // An entry that waited on the right side of the price for the old side is on the wrong one for the new.
+      const flip = last > 0 && reference > 0 && entryMisplaced(next, hasTrigger ? trigger : limit, last, hasTrigger);
+      const turn = (price: number) => priceAtTick(mirrorPrice(price, last), tick);
+      if (flip && limit) setLimitPrice(turn(limit));
+      if (flip && trigger) setStopPrice(turn(trigger));
+      nextEntry = fillAt(next, flip ? Number(turn(reference)) : reference, hasLimit);
+    }
+    moveExits(next, nextEntry);
     setSide(next);
     setOrderSideFocus(next);
     setServerError(null);
-  };
+  }
+
+  /** The average candle range on the chart decides how far away a first stop or entry is put. */
+  function firstDistance() {
+    const cell = terminal?.activeCell;
+    const bars = cell?.ins?.symbol === symbol ? cell.chart.raw : null;
+    return defaultStopDistance(bars, Number(tick), last) + Math.max(0, ask - bid);
+  }
+
+  function changeType(next: OrderType) {
+    if (next === type) return;
+    setType(next);
+    if (next === "market" || (next !== "limit" && (tif === "IOC" || tif === "FOK"))) setTif("GTC");
+    setServerError(null);
+    if (!instrument || !last) return;
+    if (next === "market") return moveExits(side, fillAt(side));
+    const price = entryFor(side, next !== "limit", last, firstDistance() / 2, tick);
+    setLimitPrice(next === "stop" ? "" : price);
+    setStopPrice(next === "limit" ? "" : price);
+    moveExits(side, fillAt(side, Number(price), next !== "stop"));
+  }
+
+  function toggleStop(on: boolean) {
+    setStopOn(on);
+    setStopUnit("price");
+    setStopLoss(on && instrument && entry > 0 ? protectionLevel(side, "stop", entry, firstDistance(), tick) : "");
+    if (!on && byRisk) { setByRisk(false); setAmount(""); }
+    setServerError(null);
+  }
+
+  function toggleTarget(on: boolean) {
+    // Twice the stop's distance: a 1:2 plan to start from.
+    const distance = stopOn && !stopWrong ? Math.abs(entry - Number(stop)) : firstDistance();
+    setTargetOn(on);
+    setTargetUnit("price");
+    setTakeProfit(on && instrument && entry > 0 ? protectionLevel(side, "target", entry, distance * 2, tick) : "");
+    setServerError(null);
+  }
+
+  function riskPercent(percent: string) {
+    setByRisk(true);
+    setRiskUnit("percent");
+    setRisk(percent);
+    if (!stopOn) toggleStop(true);   // the size is worked out from the distance to the stop
+    setServerError(null);
+  }
+
+  const sizeText = units > 0 ? String(Number((units / (contract || 1)).toFixed(12))) : "";
 
   return (
     <form id="paper-order-ticket" onSubmit={onSubmit} onChange={() => setServerError(null)} noValidate className="flex h-full min-h-0 flex-col bg-ex-panel" aria-label="Order ticket">
       <header className="flex h-[38px] shrink-0 items-center gap-2.5 border-b border-ex-border pl-3 pr-1.5">
         <span className="text-control font-semibold text-ex-text">{symbol}</span>
-        <span className="truncate text-body text-ex-muted">{pairCaption(symbol)}</span>
+        <span className="font-mono text-body text-ex-muted">{last > 0 ? formatUsd(last, precision) : "—"}</span>
         <span className="ml-auto text-label text-ex-muted">Paper</span>
         {onClose && <IconButton label="Close trade panel" shortcut="Shift+T" onClick={onClose} autoFocus><CloseIcon /></IconButton>}
       </header>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        <div className="space-y-1 text-body text-ex-muted">
+      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3">
+        <div className="space-y-1 text-label text-ex-muted">
           <span aria-hidden>Account</span>
           <AccountSelect disabled={submitting} />
-          {account?.limits && (
-            <dl className="space-y-1">
-              <InfoRow label="Open positions" value={`${account.limits.openPositions} / ${account.limits.maxOpenPositions}`} />
-              <InfoRow label="Open orders" value={`${account.limits.openOrders} / ${account.limits.maxOpenOrders}`} />
-            </dl>
-          )}
         </div>
         {exchange && <>
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Order side">
-            <SideTile side="sell" active={side === "sell"} price={bid} precision={precision} symbol={symbol} color={candles.down} onClick={() => changeSide("sell")} />
-            <SideTile side="buy" active={side === "buy"} price={ask} precision={precision} symbol={symbol} color={candles.up} onClick={() => changeSide("buy")} />
+          <div className={SEGMENTS} role="group" aria-label="Order side">
+            <SideButton label="Sell" price={bid} precision={precision} active={side === "sell"} fill="bg-ex-down-strong" onClick={() => changeSide("sell")} />
+            <SideButton label="Buy" price={ask} precision={precision} active={side === "buy"} fill="bg-ex-buy" onClick={() => changeSide("buy")} />
           </div>
-          <dl className="space-y-1">
-            <InfoRow label={pip ? "Spread (pips)" : "Spread"} value={ask > 0 && bid > 0 && ask >= bid ? formatPrice((ask - bid) / (pip || 1), pip ? 1 : precision) : "—"} />
-            {pip > 0 && <InfoRow label="Value of 1 pip per lot" value={rate ? showMoney(pip * contract * rate) : "—"} />}
-            {pip > 0 && units > 0 && rate > 0 && <InfoRow label="Value of 1 pip at this size" value={showMoney(pip * units * rate)} />}
-          </dl>
-          {indicative && <p className="text-label text-ex-muted">Estimated ask uses the typical spread.</p>}
           {closed && <p className={NOTICE} role="status">Market closed. {reopening ? `Reopens ${reopening} (your local time).` : "Reopening time is unavailable."}</p>}
+          {!costsOpen && account && <MarginCallNotice account={account} />}
 
-          <div className="grid grid-cols-2 gap-2">
-            <Choice label="Order type" value={type} onChange={(next) => {
-              setType(next);
-              if (next === "market" || (next !== "limit" && (tif === "IOC" || tif === "FOK"))) setTif("GTC");
-            }} options={TYPE_LABEL} />
-            {type !== "market" && <Choice label="Time in force" value={tif} onChange={setTif} error={fieldError("timeInForce")}
-              options={type === "limit" ? TIF_LABEL : { GTC: TIF_LABEL.GTC, DAY: TIF_LABEL.DAY, GTD: TIF_LABEL.GTD }} />}
+          {!reduceOnly && <>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-body text-ex-text" role="radiogroup" aria-label="Balance the risk is a percentage of">
+              {(["initial", "current"] as const).map((value) => <label key={value} className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap">
+                <input type="radio" name={`${errorsId}-basis`} checked={basis === value} onChange={() => setBasis(value)} className="size-4 accent-ex-accent" />
+                {value === "initial" ? "Initial balance" : "Current balance"}
+              </label>)}
+            </div>
+            <div className="space-y-1">
+              <p className="text-label text-ex-muted">Set risk percentage</p>
+              <div className="flex gap-1.5" role="group" aria-label="Risk percentage">
+                {RISK_PRESETS.map((n) => <button key={n} type="button" aria-pressed={byRisk && riskUnit === "percent" && Number(risk) === Number(n)}
+                  onClick={() => riskPercent(n)}
+                  className="h-8 min-w-0 flex-1 rounded-md border border-ex-border text-label text-ex-text hover:bg-ex-panel-2 aria-pressed:border-ex-accent aria-pressed:font-semibold aria-pressed:text-ex-accent-soft">{n}%</button>)}
+              </div>
+            </div>
+            <dl className="flex justify-between gap-2 rounded-lg border border-ex-border bg-ex-bg px-3 py-2">
+              <Estimate label="Est. loss" value={loss > 0 ? showMoney(loss) : "—"} tone="text-ex-down" />
+              <Estimate label="Est. profit" value={reward > 0 ? showMoney(reward) : "—"} tone="text-ex-up" />
+              <Estimate label="R:R ratio" value={ratio > 0 ? `1:${ratio.toFixed(2)}` : "—"} tone="text-ex-text" end />
+            </dl>
+          </>}
+
+          <div className="space-y-1">
+            <p className="text-label text-ex-muted">Type</p>
+            <div className={SEGMENTS} role="group" aria-label="Order type">
+              {(Object.keys(TYPE_LABEL) as OrderType[]).map((value) => <button key={value} type="button" aria-pressed={type === value} onClick={() => changeType(value)}
+                className="h-8 min-w-0 flex-1 whitespace-nowrap text-label text-ex-muted hover:text-ex-text aria-pressed:bg-ex-hover aria-pressed:font-semibold aria-pressed:text-ex-text">{TYPE_LABEL[value]}</button>)}
+            </div>
           </div>
-          {type !== "market" && tif === "GTD" && <Field label="Expires (local time)" type="datetime-local" value={expiry} onChange={setExpiry} error={fieldError("expiresAt")} />}
-          {hasTrigger && <Field label="Trigger price" value={stopPrice} onChange={setStopPrice} suffix={priceUnit} error={fieldError("stopPrice", attempted || !!stopPrice)} />}
-          {hasLimit && <Field label="Limit price" value={limitPrice} onChange={setLimitPrice} suffix={priceUnit} error={fieldError("price", attempted || !!limitPrice)} />}
 
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 text-body text-ex-text">
-              <input type="checkbox" role="switch" checked={reduceOnly} onChange={(e) => {
-                setReduceOnly(e.target.checked);
-                if (e.target.checked) { setSizeMode("manual"); setStopLoss(""); setTakeProfit(""); setTrailing(""); }
-              }} className="size-4 accent-ex-accent" />
+          <div className="space-y-1">
+            <div className="grid grid-cols-2 items-start gap-2">
+              <Field label={contract ? "Lots" : `Units (${base})`} value={automatic ? sizeText : amount}
+                onChange={(value) => { setByRisk(false); setAmount(value); }} error={fieldError("quantity", attempted || (!automatic && !!amount))} />
+              {hasTrigger
+                ? <Field label={hasLimit ? "Trigger price" : "Entry price"} value={stopPrice} onChange={setStopPrice} error={fieldError("stopPrice", attempted || !!stopPrice)} />
+                : hasLimit
+                  ? <Field label="Entry price" value={limitPrice} onChange={setLimitPrice} error={fieldError("price", attempted || !!limitPrice)} />
+                  : <Field label="Entry price" value={touch > 0 ? priceAtTick(touch, tick) : ""} onChange={() => {}} disabled />}
+            </div>
+            {type === "stop-limit" && <Field label="Limit price" value={limitPrice} onChange={setLimitPrice} error={fieldError("price", attempted || !!limitPrice)} />}
+            {contract > 0 && units > 0 && <p className="text-label text-ex-muted">{formatQty(Number(quantity))} {base === "XAU" ? "oz of gold" : `${base} units`}</p>}
+            {sized?.marginLimited && sized.units > 0 && <p className="text-label text-ex-muted">Size reduced to fit your free margin.</p>}
+            {(position || reduceOnly) && <p className="text-label text-ex-text">{effect.label}</p>}
+          </div>
+
+          {!reduceOnly && <div className="space-y-1.5">
+            <p className="text-label text-ex-muted">Exits</p>
+            <ExitCard label="Stop loss" on={stopOn} onToggle={toggleStop} error={fieldError("stopLoss", attempted || !!stopLoss)}>
+              <ProtectionField label="Stop loss" value={stopLoss} unit={stopUnit} setValue={setStopLoss} setUnit={setStopUnit}
+                pip={pip} price={stop} currency={priceUnit} error={fieldError("stopLoss", attempted || !!stopLoss)} />
+            </ExitCard>
+            <ExitCard label="Take profit" on={targetOn} onToggle={toggleTarget} error={fieldError("takeProfit", attempted || !!takeProfit)}>
+              <ProtectionField label="Take profit" value={takeProfit} unit={targetUnit} setValue={setTakeProfit} setUnit={setTargetUnit}
+                pip={pip} price={target} currency={priceUnit} error={fieldError("takeProfit", attempted || !!takeProfit)} />
+            </ExitCard>
+            <ExitCard label="Trailing stop" on={trailOn} onToggle={(on) => { setTrailOn(on); setTrailing(""); setServerError(null); }} error={fieldError("trailingDistance")}>
+              <Field label={`Distance (${pip ? "pips" : priceUnit ?? "price"})`} value={trailing} onChange={setTrailing}
+                error={fieldError("trailingDistance", attempted || !!trailing)} />
+            </ExitCard>
+          </div>}
+
+          <Disclosure label="More options" open={moreOpen} onOpen={setMoreOpen}>
+            <label className="flex cursor-pointer items-center gap-2.5 text-body text-ex-text">
+              <Switch checked={reduceOnly} onChange={(on) => {
+                setReduceOnly(on);
+                if (on) { setByRisk(false); clearExits(); }
+              }} />
               Reduce only
             </label>
-            <p className="text-body text-ex-muted">{effect.label}</p>
-          </div>
+            {!reduceOnly && <div className="grid grid-cols-2 items-start gap-2">
+              <Field label="Custom risk" value={byRisk ? risk : ""} error={fieldError("risk", byRisk)}
+                onChange={(value) => { setRisk(value); setByRisk(!!value); if (value && !stopOn) toggleStop(true); }} />
+              <Choice label="Risk in" value={riskUnit} onChange={setRiskUnit} options={{ percent: "% of balance", money: currency }} />
+            </div>}
+            {type !== "market" && <Choice label="Time in force" value={tif} onChange={setTif} error={fieldError("timeInForce")}
+              options={type === "limit" ? TIF_LABEL : { GTC: TIF_LABEL.GTC, DAY: TIF_LABEL.DAY, GTD: TIF_LABEL.GTD }} />}
+            {type !== "market" && tif === "GTD" && <Field label="Expires (local time)" type="datetime-local" value={expiry} onChange={setExpiry} error={fieldError("expiresAt")} />}
+          </Disclosure>
 
-          {!reduceOnly && <div className="space-y-1">
-            <p className="text-body text-ex-muted">Risk per trade (% of equity)</p>
-            <div className="flex gap-1.5" role="group" aria-label="Risk per trade">
-              {RISK_PRESETS.map((n) => <button key={n} type="button" aria-pressed={sizeMode === "percent" && Number(risk) === Number(n)}
-                onClick={() => { setSizeMode("percent"); setRisk(n); setServerError(null); }}
-                className="min-w-0 flex-1 rounded border border-ex-field py-1 text-label text-ex-text aria-pressed:border-ex-accent aria-pressed:bg-ex-panel-2 aria-pressed:font-semibold">{n}%</button>)}
-            </div>
-          </div>}
-          {!reduceOnly && <Choice label="Size by" value={sizeMode} onChange={setSizeMode}
-            options={{ manual: "Quantity", percent: "Percent of equity at risk", money: `Amount at risk (${currency})` }} />}
-          {automatic && <Field label={sizeMode === "percent" ? "Equity at risk" : "Risk amount"} value={risk} onChange={setRisk}
-            suffix={sizeMode === "percent" ? "%" : currency} error={fieldError("risk", !!risk || attempted)} />}
-          <div className="space-y-1">
-            <Field label={contract ? "Size in lots" : `Size in ${base}`} value={automatic ? (units > 0 ? String(Number((units / (contract || 1)).toFixed(12))) : "") : amount}
-              onChange={setAmount} disabled={automatic} suffix={contract ? "lots" : base} error={fieldError("quantity", attempted || !!amount)} />
-            {contract > 0 && <p className="font-mono text-label text-ex-muted">{formatQty(Number(quantity))} {base === "XAU" ? "oz of gold" : `${base} units`} · 0.01 lot step</p>}
-            {automatic && !stopLoss && !attempted && <p className="text-label text-ex-muted">Set a stop loss to calculate the size.</p>}
-            {sized?.marginLimited && sized.units > 0 && <p className="text-label text-ex-muted">Size reduced to fit your free margin.</p>}
-          </div>
-
-          {!reduceOnly && <fieldset className="min-w-0 space-y-2">
-            <legend className="text-control font-semibold text-ex-text">Stop loss and take profit</legend>
-            <ProtectionField label="Stop loss" value={stopLoss} unit={stopUnit} setValue={setStopLoss} setUnit={setStopUnit}
-              pip={pip} price={stop} currency={priceUnit} error={fieldError("stopLoss", attempted || !!stopLoss)} />
-            <ProtectionField label="Take profit" value={takeProfit} unit={targetUnit} setValue={setTakeProfit} setUnit={setTargetUnit}
-              pip={pip} price={target} currency={priceUnit} error={fieldError("takeProfit", attempted || !!takeProfit)} />
-            <Field label="Trailing distance (optional)" value={trailing} onChange={setTrailing} suffix={pip ? "pips" : priceUnit}
-              error={fieldError("trailingDistance", attempted || !!trailing)} />
-            {(loss > 0 || reward > 0) && <dl className="space-y-1">
-              {loss > 0 && <InfoRow label="Estimated loss at stop" value={showMoney(loss)} />}
-              {reward > 0 && <InfoRow label="Estimated profit at target" value={showMoney(reward)} />}
-              {loss > 0 && reward > 0 && <InfoRow label="Reward to risk" value={`${formatUsd(reward / loss, 2)} to 1`} />}
-            </dl>}
-            {(loss > 0 || reward > 0) && <p className="text-label text-ex-muted">Before fees. The actual fill price can change the result.</p>}
-          </fieldset>}
-
-          <section aria-label="Estimated order costs" className="space-y-2">
-            <h3 className="text-control font-semibold text-ex-text">Estimated order costs</h3>
+          <Disclosure label="Costs and margin" open={costsOpen} onOpen={setCostsOpen}>
             <dl className="space-y-1">
+              <InfoRow label={pip ? "Spread (pips)" : "Spread"} value={ask > 0 && bid > 0 && ask >= bid ? formatPrice((ask - bid) / (pip || 1), pip ? 1 : precision) : "—"} />
+              {pip > 0 && <InfoRow label="Value of 1 pip per lot" value={rate ? showMoney(pip * contract * rate) : "—"} />}
+              {pip > 0 && units > 0 && rate > 0 && <InfoRow label="Value of 1 pip at this size" value={showMoney(pip * units * rate)} />}
               <InfoRow label="Margin needed" value={units > 0 && rate && reference ? showMoney(cost.margin * effect.opening) : "—"} />
               <InfoRow label="Commission" value={units > 0 && rate && reference ? showMoney(estimatedFee) : "—"} />
               {type === "market" || type === "stop" ? <InfoRow label="Reserved on placement" value={units > 0 && rate && reference ? showMoney(needed) : "—"} /> : null}
+              {account?.limits && <>
+                <InfoRow label="Open positions" value={`${account.limits.openPositions} / ${account.limits.maxOpenPositions}`} />
+                <InfoRow label="Open orders" value={`${account.limits.openOrders} / ${account.limits.maxOpenOrders}`} />
+              </>}
             </dl>
-          </section>
-          {account && <AccountMargin account={account} />}
+            <p className="text-label text-ex-muted">{indicative ? "Estimated ask uses the typical spread. " : ""}Estimated loss and profit are before fees. The actual fill price can change them.</p>
+            {account && <AccountMargin account={account} />}
+          </Disclosure>
         </>}
+      </div>
+
+      <div className="shrink-0 space-y-2 border-t border-ex-border p-3">
         {blocked && <p id={errorsId} className="text-body text-ex-muted" role="status">{blocked}</p>}
         {instrumentError && <button type="button" onClick={reload} className="text-body text-ex-accent-soft underline">Retry trading rules</button>}
         {serverMessage && <div role="alert" className="rounded border border-ex-down/40 px-3 py-2 text-body text-ex-down">
           <p>{serverMessage}</p>
           {otherErrors.map(([name, message]) => message !== serverMessage && <p key={name}>{message}</p>)}
         </div>}
-      </div>
-
-      {exchange && <div className="shrink-0 border-t border-ex-border p-4">
-        <button
+        {exchange && <button
           type="submit"
           disabled={submitting || !!blocked}
           aria-describedby={blocked ? errorsId : undefined}
-          className="lg press flex w-full flex-col items-center rounded-lg py-2.5 disabled:opacity-60"
-          style={{ color, ["--lg-tint" as string]: `color-mix(in srgb, ${color} 22%, transparent)` }}
+          className={`press h-10 w-full truncate rounded-lg px-3 text-control font-semibold text-white disabled:opacity-50 ${side === "buy" ? "bg-ex-buy" : "bg-ex-down-strong"}`}
         >
-          <span className="text-price font-bold">{submitting ? "Submitting…" : `${side === "buy" ? "Buy" : "Sell"} ${base}`}</span>
-        </button>
-      </div>}
+          {submitting ? "Submitting…" : `${side === "buy" ? "Buy" : "Sell"} ${sizeText && `${sizeText}${contract ? " lots" : ""} `}${symbol}`}
+        </button>}
+      </div>
     </form>
   );
 }
@@ -464,7 +554,7 @@ function Choice<T extends string>({ label, shortLabel, value, options, onChange,
   label: string; shortLabel?: string; value: T; options: Partial<Record<T, string>>; onChange: (value: T) => void; error?: string;
 }) {
   const id = useId();
-  return <label className="block min-w-0 space-y-1 text-body text-ex-muted">
+  return <label className="block min-w-0 space-y-1 text-label text-ex-muted">
     <span>{shortLabel ?? label}</span>
     <select aria-label={shortLabel ? label : undefined} value={value} onChange={(e) => onChange(e.target.value as T)} className={SELECT} aria-invalid={!!error}
       aria-describedby={error ? id : undefined}>
@@ -481,44 +571,58 @@ function ProtectionField({ label, value, unit, setValue, setUnit, pip, price, cu
   const options: Partial<Record<ProtectionUnit, string>> = pip ? { price: "Price", pips: "Pips" } : { price: "Price", percent: "Percent" };
   return <div>
     <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-start gap-2">
-      <Field label={label} value={value} onChange={setValue} error={error} />
+      <Field label={`${label} ${unit}`} value={value} onChange={setValue} error={error} />
       <Choice label={`${label} unit`} shortLabel="Unit" value={unit} onChange={(next) => { setUnit(next); setValue(""); }} options={options} />
     </div>
     {unit !== "price" && price && Number(price) > 0 && !error && <p className="text-label text-ex-muted">Price {price} {currency}</p>}
   </div>;
 }
 
-function SideTile({
-  side,
-  active,
-  price,
-  precision,
-  symbol,
-  color,
-  onClick,
-}: {
-  side: Side;
-  active: boolean;
-  price: number;
-  precision: number;
-  symbol: string;
-  color: string;
-  onClick: () => void;
+function SideButton({ label, price, precision, active, fill, onClick }: {
+  label: string; price: number; precision: number; active: boolean; fill: string; onClick: () => void;
 }) {
-  const buy = side === "buy";
-  const flash = usePriceFlash(price, symbol);
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`press press--soft flex flex-col rounded-lg px-3 py-2.5 ${buy ? "items-end text-right" : "items-start text-left"} ${active ? "lg" : "border border-ex-border bg-ex-bg text-ex-text hover:bg-ex-panel-2"}`}
-      style={active ? { color, ["--lg-tint" as string]: `color-mix(in srgb, ${color} 20%, transparent)` } : undefined}
-    >
-      <span className="text-control font-semibold">{buy ? "Buy · Ask" : "Sell · Bid"}</span>
-      <span className={`rounded-sm font-mono text-body font-medium ${flash}`}>{price > 0 ? formatUsd(price, precision) : "—"}</span>
+    <button type="button" aria-pressed={active} onClick={onClick}
+      className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 text-body ${active ? `${fill} font-semibold text-white` : "text-ex-muted hover:text-ex-text"}`}>
+      {label}
+      <span className="truncate font-mono text-label font-normal">{price > 0 ? formatUsd(price, precision) : "—"}</span>
     </button>
   );
+}
+
+function Estimate({ label, value, tone, end }: { label: string; value: string; tone: string; end?: boolean }) {
+  return <div className={`min-w-0 ${end ? "text-right" : ""}`}>
+    <dt className="text-label text-ex-muted">{label}</dt>
+    <dd className={`text-label font-semibold tabular-nums ${value === "—" ? "text-ex-muted" : tone}`}>{value}</dd>
+  </div>;
+}
+
+function Switch({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+  return <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)}
+    className="relative h-[18px] w-[34px] shrink-0 cursor-pointer appearance-none rounded-full bg-ex-field transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-3.5 after:rounded-full after:bg-white after:transition-transform checked:bg-ex-accent checked:after:translate-x-4" />;
+}
+
+/** One way out of the trade: a switch, and its price once on. An error with the switch off still shows. */
+function ExitCard({ label, on, onToggle, error, children }: {
+  label: string; on: boolean; onToggle: (on: boolean) => void; error?: string; children: ReactNode;
+}) {
+  return <div className="rounded-lg border border-ex-border px-3 py-2">
+    <label className="flex cursor-pointer items-center gap-2.5 text-body text-ex-text">
+      <Switch checked={on} onChange={onToggle} />
+      {label}
+    </label>
+    {on ? <div className="mt-2">{children}</div> : error && <p className="mt-1 text-label text-ex-down">{error}</p>}
+  </div>;
+}
+
+function Disclosure({ label, open, onOpen, children }: { label: string; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
+  return <section className="border-t border-ex-border pt-2.5">
+    <button type="button" aria-expanded={open} onClick={() => onOpen(!open)} className="flex w-full items-center justify-between text-body text-ex-muted hover:text-ex-text">
+      {label}
+      <span className={open ? "rotate-180" : ""}><Caret /></span>
+    </button>
+    {open && <div className="mt-2.5 space-y-3">{children}</div>}
+  </section>;
 }
 
 function Field({
@@ -544,11 +648,11 @@ function Field({
 }) {
   const id = useId();
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-body text-ex-muted">
+    <div className="min-w-0 space-y-1">
+      <label htmlFor={id} className="block text-label text-ex-muted">
         {label}
       </label>
-      <div className={`flex h-10 overflow-hidden rounded border focus-within:border-ex-accent ${error ? "border-ex-down" : "border-ex-field"}`}>
+      <div className={`flex h-9 overflow-hidden rounded-md border focus-within:border-ex-accent ${error ? "border-ex-down" : "border-ex-field"}`}>
         <input
           id={id}
           value={value}
