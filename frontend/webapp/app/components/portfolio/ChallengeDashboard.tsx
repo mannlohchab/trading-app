@@ -35,8 +35,6 @@ export function ChallengeDashboard({ account, challenge }: { account: Account; c
   const record = challenge.record;
   const paused = active && challenge.pausedUntil !== undefined && Date.now() < challenge.pausedUntil;
   const today = active && account.equity != null ? account.equity - Number(challenge.dayStartEquity) : null;
-  // The record is read every two seconds on the server, so the figure on screen can be ahead of it.
-  const worst = (seen: string | undefined, now: number | null) => (seen === undefined ? null : Math.max(Number(seen), now ?? 0));
   const days = history.data && dailyResults(history.data.trades);
 
   return (
@@ -63,28 +61,14 @@ export function ChallengeDashboard({ account, challenge }: { account: Account; c
             loss={f.daily}
             money={money}
             badge={<Countdown dayEnd={challenge.dayEnd} />}
-            items={[
-              ["Lost today", money(f.daily.used)],
-              ["Worst today", money(worst(record?.dayWorstLoss, f.daily.used))],
-              ["Worst on any day", money(worst(record?.worstDailyLoss, f.daily.used))],
-              ["Allowed per day", money(f.daily.limit)],
-              ["Today started at", money(Number(challenge.dayStartEquity))],
-              [challenge.dailyLimitAction === "PAUSE" ? "Pauses if equity reaches" : "Fails if equity reaches", money(f.daily.floor)],
-            ]}
           />
         ) : (
-          <Objective title="Maximum daily loss" label="Challenge ended" value="—" share={0} bar="bg-ex-accent"
-            items={[["Worst on any day", money(worst(record?.worstDailyLoss, null))], ["Allowed per day", money((account.startingBalance * challenge.maxDailyLossPct) / 100)]]} />
+          <Objective title="Maximum daily loss" label="Challenge ended" value="—" share={0} bar="bg-ex-accent" />
         )}
         <LossObjective
           title="Maximum loss"
           loss={f.total}
           money={money}
-          items={[
-            ["Lost from start", money(f.total.used)],
-            ["Allowed in total", money(f.total.limit)],
-            ["Fails if equity reaches", money(f.total.floor)],
-          ]}
         />
         <Objective
           title="Profit target"
@@ -93,16 +77,7 @@ export function ChallengeDashboard({ account, challenge }: { account: Account; c
           tone={f.targetShare > 0 ? "text-ex-up" : "text-ex-text"}
           share={f.targetShare}
           bar="bg-ex-up"
-          items={[
-            ["Achieved", money(Math.max(0, f.profit))],
-            ["Target", money(f.targetProfit)],
-            ["Still needed", money(f.toTarget)],
-            ["Closed profit or loss", signed(f.profit)],
-            ["Open positions", f.openPnl == null ? "—" : signed(f.openPnl)],
-          ]}
-          note="Counts closed profit only, and passes once every position is closed."
         />
-
       </div>
 
       <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
@@ -168,9 +143,8 @@ function Bar({ label, share, color, size = "h-2" }: { label: string; share: numb
   );
 }
 
-/** One rule of the challenge: the figure that matters, how far along it is, and the detail. */
-function Objective({ title, badge, label, value, tone = "text-ex-text", items, share, used, bar, note }: {
-  title: string; badge?: ReactNode; label: string; value: string; tone?: string; items: [string, string][]; share: number; used?: string; bar: string; note?: string;
+function Objective({ title, badge, label, value, tone = "text-ex-text", share, used, bar }: {
+  title: string; badge?: ReactNode; label: string; value: string; tone?: string; share: number; used?: string; bar: string;
 }) {
   return (
     <Panel className="h-full">
@@ -185,21 +159,12 @@ function Objective({ title, badge, label, value, tone = "text-ex-text", items, s
         </p>
         <Bar label={title} share={share} color={bar} size="h-3" />
         <p className="mt-1 min-h-5 text-label text-ex-muted">{used}</p>
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-fg/[0.07] pt-3">
-          {items.map(([term, detail]) => (
-            <div key={term}>
-              <dt className="text-label text-ex-muted">{term}</dt>
-              <dd className="font-mono text-control font-semibold text-ex-text">{detail}</dd>
-            </div>
-          ))}
-        </dl>
-        {note && <p className="mt-3 text-micro text-ex-muted">{note}</p>}
       </div>
     </Panel>
   );
 }
 
-function LossObjective({ loss, money, ...rest }: { title: string; badge?: ReactNode; loss: LossLimit; money: (n: number | null) => string; items: [string, string][] }) {
+function LossObjective({ loss, money, ...rest }: { title: string; badge?: ReactNode; loss: LossLimit; money: (n: number | null) => string }) {
   const close = loss.share >= 0.8;
   return (
     <Objective
