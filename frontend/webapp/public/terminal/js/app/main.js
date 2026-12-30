@@ -162,7 +162,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="interval" title="Interval" style="padding:0 2px">${ICON.chevron}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="type" title="${esc(CHART_TYPES.find(t => t.id === s?.type)?.name || 'Chart type')}">${typeIcon}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="indicators" title="Indicators, metrics, and strategies (/)">${ICON.indicators}<span>Indicators</span></button>
-      <button class="tb-btn" data-a="templates" title="Save and apply drawing, indicator and chart templates">${ICON.templates}<span>Templates</span></button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
+      <button class="tb-btn" data-a="templates" title="Save and apply drawing templates">${ICON.templates}<span>Templates</span></button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
       ${this.canAlert() ? `<button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button>` : ''}<div class="tb-sep"></div>
       <button class="tb-btn" data-a="undo" title="Undo (Ctrl+Z)" ${this.undo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.undo}</button><button class="tb-btn" data-a="redo" title="Redo (Ctrl+Shift+Z)" ${this.redo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.redo}</button>
       <div style="flex:1"></div>
@@ -652,7 +652,6 @@ class App extends Emitter {
       ...(price ? [        ...this.tradeMenuItems(cell, h.price),
         { label: `Draw horizontal line at ${P}`, icon: 'Lines', key: '⌥ H', action: () => { this.history(cell); dm.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: h.t, p: price }], style: dm.newStyle('hline', { width: 1 }), locked: false, hidden: false }); dm.emit('commit'); } }, { sep: 1 }] : []),
       { label: 'Object tree', icon: 'objects', action: () => this.openRight('objects') },
-      { label: 'Chart template', icon: 'palette', action: () => this.templatesMenu(e) },
       { sep: 1 },
       { label: `Remove ${nInd} indicator${nInd === 1 ? '' : 's'}`, icon: 'trash', disabled: !nInd, action: () => { this.history(cell); for (const id of [...ch.indicators.keys()]) ch.removeIndicator(id); } },
       { label: `Remove ${nDr} drawing${nDr === 1 ? '' : 's'}`, icon: 'trash', disabled: !nDr, action: () => { this.history(cell); dm.removeAll(); } },
@@ -911,31 +910,9 @@ class App extends Emitter {
     download(`${cell.ins.display}-${cell.tf}.csv`, s, 'text/csv');
   }
   async templatesMenu(anchor) {
-    const c = this.activeCell, D = this.dialogs, api = '/api/docs/indicator_template';
-    let list, drawn; try { [list, drawn] = await Promise.all([get(api), listTemplates()]); } catch (e) { return toast('Could not load your templates: ' + e.message, 'error'); }
-    const apply = async t => {
-      const d = await get(`${api}/${t.id}`);
-      this.history(c);
-      for (const id of [...c.chart.indicators.keys()]) c.chart.removeIndicator(id);
-      for (const x of d.data.indicators || []) this.restoreIndicator(c, x);
-      this.dirty(c); toast(`${t.name} applied`, 'ok');
-    };
-    const save = async () => {
-      const name = (await promptText('Indicator template', 'Name', 'My indicators'))?.trim(); if (!name) return;
-      const same = list.find(t => t.name === name), body = { name, data: { indicators: c.chart.getState().indicators } };
-      if (same && !await confirm('Replace template', `You already have a template named “${name}”. Replace it?`)) return;
-      await (same ? put(`${api}/${same.id}`, body) : post(api, body)); toast('Template saved', 'ok');
-    };
-    const remove = async t => {
-      if (!await confirm('Delete template', `Delete the template “${t.name}”?`, true)) return;
-      await del(`${api}/${t.id}`); toast('Template deleted', 'ok');
-    };
-    const run = f => (...a) => f(...a).catch(e => toast(e.message, 'error'));
-    const none = !c.chart.indicators.size;
-    menu(anchor, [...templateMenuItems(this, c, drawn), { sep: 1 }, { head: 'Indicator templates' },
-      ...(list.length ? list.map(t => ({ label: t.name, action: () => run(apply)(t), onDel: () => run(remove)(t) })) : [{ label: 'No templates yet', disabled: true }]),
-      { label: 'Save current indicators as template…', icon: 'plus', disabled: none, title: none ? 'Add an indicator to the chart first' : '', action: run(save) },
-      { sep: 1 }, { head: 'Chart templates' }, { label: 'Apply chart template…', action: () => D.templates(c) }, { label: 'Save chart style as template…', action: () => D.chartSettings(c) }]);
+    const c = this.activeCell;
+    let saved; try { saved = await listTemplates(); } catch (e) { return toast('Could not load your templates: ' + e.message, 'error'); }
+    menu(anchor, templateMenuItems(this, c, saved));
   }
   onAlert(m) {
     // TradingView-style popup + repeating sound until acknowledged (or the alert's sound duration runs out)
