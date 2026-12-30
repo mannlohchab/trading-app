@@ -57,8 +57,8 @@ export function AnalyticsView({
     ...extraTiles,
   ];
   return (
-    <div className="mt-4 grid gap-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className="mono-cells mono-bleed mt-4 grid gap-4">
+      <div className="mono-cells grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map(([k, v, t]) => (
           <div key={k} className="lg lg-rim relative rounded-2xl p-4">
             <div className="text-micro uppercase tracking-wide text-ex-muted">{k}</div>
@@ -72,7 +72,7 @@ export function AnalyticsView({
           <EquityChart points={curve} currency={currency} baseline={startingBalance} height={220} />
         </div>
       </section>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="mono-cells grid gap-4 lg:grid-cols-2">
         <CalendarPnl daily={a.daily} currency={currency} />
         <Breakdowns analytics={a} currency={currency} playbookNames={playbookNames} timezone={timezone} />
       </div>

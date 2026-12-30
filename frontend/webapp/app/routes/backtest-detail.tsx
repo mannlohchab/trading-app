@@ -137,7 +137,7 @@ export default function SessionPage() {
       </div>
       {actionError && <p role="alert" className="mt-2 text-label text-ex-down">{actionError}</p>}
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+      <div className="mono-cells mono-bleed mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <section className={`${card} z-10 p-5 max-sm:p-3`}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
@@ -255,7 +255,7 @@ function Overview({ session, analytics, rows, onJournal }: { session: ReplaySess
     <div className="mt-4 space-y-4">
       {practice && <SessionDashboard session={session} analytics={analytics} trades={rows} />}
       <SessionCharts analytics={analytics} currency={c} startingBalance={session.starting_balance} equity={!practice} />
-      <div className={`grid gap-3 md:grid-cols-3 ${practice ? "" : "grid-cols-2 xl:grid-cols-6"}`}>
+      <div className={`mono-cells mono-bleed grid gap-3 md:grid-cols-3 ${practice ? "" : "grid-cols-2 xl:grid-cols-6"}`}>
         {/* The dashboard above already has the first three. */}
         {tiles.slice(practice ? 3 : 0).map(([name, [value, tone], help]) => (
           <div key={name} title={help} className={`${card} p-4`}>
@@ -276,7 +276,7 @@ function Overview({ session, analytics, rows, onJournal }: { session: ReplaySess
           <p className="mt-2 text-label text-ex-muted">Daily loss limit {session.prop_rules.maxDailyLossPct}% · total loss limit {session.prop_rules.maxTotalLossPct}%</p>
         </section>
       )}
-      <section className={`${card} p-5`}>
+      <section className={`${card} mono-flat mono-bleed p-5`}>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-auto text-control font-semibold text-ex-text">Recent trades</h2>
           {rows.length > 0 && (

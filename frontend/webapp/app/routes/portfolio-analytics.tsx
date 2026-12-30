@@ -6,7 +6,7 @@ import type { Route } from "./+types/portfolio-analytics";
 import { AnalyticsView } from "../components/backtests/AnalyticsView";
 import { Badge, card, Checks, Empty, ErrorNote, FilterPill, Heading, Pager, primary, when } from "../components/backtests/ui";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
-import { MonoFrame } from "../components/portfolio/MonoPortfolio";
+import { MonoFrame } from "../components/shell/MonoFrame";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
 import { Page, Segmented } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
@@ -165,8 +165,8 @@ export default function PortfolioAnalyticsPage() {
 
   if (mono) {
     return (
-      <MonoFrame tabs={tabs}>
-        <div className="px-5 py-4 max-md:px-3">{content}</div>
+      <MonoFrame title="Portfolio" icon="portfolio" tabs={tabs}>
+        <div className="mono-body">{content}</div>
       </MonoFrame>
     );
   }
@@ -186,7 +186,7 @@ const RIGHT = new Set(["Size", "Entry", "Exit", "Fees", "Overnight costs", "Net 
 
 function TradesTable({ data, onPage, onSize }: { data: TradeAnalytics; onPage: (p: number) => void; onSize: (n: number) => void }) {
   return (
-    <section className={`${card} mt-4 overflow-hidden`}>
+    <section className={`${card} mono-flat mono-bleed mt-4 overflow-hidden`}>
       <div className="px-5 pt-5"><Heading>Past trades</Heading></div>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[1000px] text-body tabular-nums">

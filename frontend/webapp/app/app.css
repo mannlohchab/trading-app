@@ -1812,12 +1812,122 @@ html[data-nav="ai"]::view-transition-new(root) {
   }
 }
 
-/* Mono portfolio: the pages run edge to edge in the frame, figures and rows are split by hairlines,
-   and numbers are set in Inter. */
-:root[data-style="mono"] .mono-portfolio {
+/* Mono data pages (Market, Portfolio, Backtest): they run edge to edge in the frame, figures and
+   rows are split by hairlines, and numbers are set in Inter. */
+:root[data-style="mono"] .mono-page {
   .font-mono {
     font-family: inherit;
     font-variant-numeric: tabular-nums;
+  }
+  .font-semibold {
+    font-weight: 440;
+  }
+  .mono-body {
+    padding: 16px 20px;
+  }
+
+  /* Cards are flat, controls are small and squarish. */
+  :is(.lg, .surface):not(.pop-in) {
+    border-radius: 8px;
+    background: var(--color-ex-card);
+    box-shadow: none;
+  }
+  :is(a, button, select, label):is(.rounded-full, .lg):not([role="switch"]) {
+    border-radius: 6px;
+  }
+  :is(a, button, select).h-9 {
+    height: 28px;
+    font-size: 13px;
+  }
+
+  /* A row (or grid) of cards becomes cells split by hairlines. */
+  .mono-cells {
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-ex-border);
+    border-radius: 8px;
+  }
+  .mono-cells > * {
+    margin: 0 -1px -1px 0;
+  }
+  .mono-cells > :not(.mono-cells) {
+    border: 0;
+    border-right: 1px solid var(--color-ex-border);
+    border-bottom: 1px solid var(--color-ex-border);
+    border-radius: 0;
+    background: none;
+  }
+  .mono-cells .mono-cells {
+    border: 0;
+    border-radius: 0;
+  }
+  /* Edge to edge, past the body's padding. */
+  .mono-bleed {
+    margin-inline: -20px;
+  }
+  .mono-cells.mono-bleed {
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+  /* Stacked rows of cells share one hairline. */
+  .mono-cells.mono-bleed:has(+ .mono-cells.mono-bleed) {
+    margin-bottom: 0;
+  }
+  .mono-cells.mono-bleed + .mono-cells.mono-bleed {
+    margin-top: 0;
+    border-top: 0;
+  }
+  .mono-flat.mono-flat {
+    border: 0;
+    border-top: 1px solid var(--color-ex-border);
+    border-radius: 0;
+    background: none;
+  }
+  .mono-body > .mono-bleed:first-child {
+    margin-top: -16px;
+    border-top: 0;
+  }
+  .mono-list {
+    border-top: 1px solid var(--color-ex-border);
+  }
+  .mono-list > * {
+    margin-block: 0;
+  }
+  .mono-list > article {
+    border: 0;
+    border-bottom: 1px solid var(--color-ex-border);
+    border-radius: 0;
+    background: none;
+    padding-inline: 20px;
+  }
+  @media (max-width: 767px) {
+    .mono-body {
+      padding-inline: 12px;
+    }
+    .mono-bleed {
+      margin-inline: -12px;
+    }
+  }
+
+  /* Tabs made of links. */
+  .mono-tab {
+    display: flex;
+    height: 28px;
+    flex-shrink: 0;
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding-inline: 10px;
+    font-size: 13px;
+    color: var(--color-ex-muted);
+  }
+  .mono-tab:hover {
+    color: var(--color-ex-text);
+  }
+  .mono-tab[aria-current="page"] {
+    border-color: var(--color-ex-border);
+    background: var(--mono-active);
+    color: var(--color-ex-text);
   }
 
   /* Tabs: flat, with a quiet bordered thumb. */
@@ -1844,8 +1954,8 @@ html[data-nav="ai"]::view-transition-new(root) {
     font-weight: 400;
   }
 
-  header [aria-haspopup="menu"],
-  header > div > button {
+  .mono-head [aria-haspopup="menu"],
+  .mono-head > div > button {
     height: 28px;
     border: 1px solid var(--color-ex-border);
     border-radius: 6px;
@@ -1853,19 +1963,9 @@ html[data-nav="ai"]::view-transition-new(root) {
     font-size: 13px;
     font-weight: 400;
   }
-  header [aria-haspopup="menu"]:hover,
-  header > div > button:hover {
+  .mono-head [aria-haspopup="menu"]:hover,
+  .mono-head > div > button:hover {
     background: var(--color-ex-hover);
-  }
-
-  /* A prop challenge's cards: the frame's corner and lighter figures. */
-  section[aria-label="Prop firm challenge"] {
-    .surface {
-      border-radius: 8px;
-    }
-    .font-semibold {
-      font-weight: 440;
-    }
   }
 
   /* The figures: one row of cells, no cards. */
@@ -1885,15 +1985,15 @@ html[data-nav="ai"]::view-transition-new(root) {
     box-shadow: none;
     padding: 14px 20px;
   }
-  .mono-strip .surface > div:nth-child(2) {
+  :is(.mono-strip, .mono-cells) div.surface > div:nth-child(2) {
     font-size: 18px;
     font-weight: 400;
     letter-spacing: normal;
   }
-  .mono-strip .surface > div:nth-child(n + 2) {
+  :is(.mono-strip, .mono-cells) div.surface > div:nth-child(n + 2) {
     margin-top: 4px;
   }
-  .mono-strip .surface > div:nth-child(3) {
+  :is(.mono-strip, .mono-cells) div.surface > div:nth-child(3) {
     font-size: 12px;
   }
 
@@ -1930,6 +2030,17 @@ html[data-nav="ai"]::view-transition-new(root) {
   }
   table button.rounded-full {
     border-radius: 6px;
+  }
+  /* The replay trades list turns into cards on narrow screens; keep those free of grid lines. */
+  @media (max-width: 1023px) {
+    .replay-trades :is(tr, th, td) {
+      height: auto;
+      border-right: 0;
+    }
+    .replay-trades td {
+      border-bottom: 0;
+      padding: 0;
+    }
   }
 }
 

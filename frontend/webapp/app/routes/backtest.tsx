@@ -20,6 +20,7 @@ import {
   type BuilderState,
   type SettingsState,
 } from "../components/backtest/StrategyBuilder";
+import { MonoFrame } from "../components/shell/MonoFrame";
 import { Segmented } from "../components/shell/Page";
 import { Aurora } from "../components/ui/Aurora";
 import { AiAvatar } from "../components/ui/AiAvatar";
@@ -44,6 +45,7 @@ import {
 import { humanizeApiError } from "../lib/api/client";
 import { useBacktestEvents } from "../lib/backtest-bus";
 import { formatAgo, formatPct } from "../lib/format";
+import { useStyle } from "../lib/theme";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Strategy lab — TradingGurukul" }, { name: "description", content: "Build trading strategies, backtest them on real history and read the full analysis" }];
@@ -426,44 +428,10 @@ export default function BacktestPage() {
 
   const loadRunRules = run?.strategy.id ? () => void loadStrategy(run.strategy.id!) : undefined;
 
+  const mono = useStyle() === "mono";
   const completedRuns = useMemo(() => (runs ?? []).filter((r) => r.status === "COMPLETED").length, [runs]);
 
-  return (
-    <div className="flex h-full min-h-0">
-      <div className="relative min-w-0 flex-1 overflow-y-auto">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[260px]">
-          <Aurora intensity="soft" />
-        </div>
-        <div className="@container relative z-10 mx-auto max-w-[1560px] px-6 pb-24 pt-8 max-md:px-4">
-          <header className="mb-4 flex flex-wrap items-end gap-4">
-            <div className="min-w-0">
-              <h1 className="reveal text-shine font-display text-title font-semibold tracking-[-0.018em]">Backtest</h1>
-              <p className="reveal mt-1 text-body text-ex-muted" style={{ "--i": 1 } as React.CSSProperties}>
-                {mode === "replay" ? (
-                  "Replay real history candle by candle and practise trading it by hand."
-                ) : (
-                  <>
-                    Build a strategy, test it on real history, and see exactly how robust it is.
-                    {completedRuns > 0 && ` ${completedRuns} completed run${completedRuns === 1 ? "" : "s"}.`}
-                  </>
-                )}
-              </p>
-            </div>
-
-            {!aiOpen && (
-              <button
-                type="button"
-                onClick={() => toggleAi(true)}
-                className="reveal press sheen ml-auto flex items-center gap-2 rounded-full bg-fg/[0.08] px-4 py-1.5 text-label font-medium text-ex-text hover:bg-fg/[0.12]"
-                style={{ "--i": 2 } as React.CSSProperties}
-              >
-                <AiAvatar className="size-5" />
-                Build with TradingGurukul AI
-              </button>
-            )}
-          </header>
-
-          <div className="reveal mb-5" style={{ "--i": 2 } as React.CSSProperties}>
+  const modeSwitch = (
             <Segmented
               label="Backtest mode"
               value={mode}
@@ -473,7 +441,19 @@ export default function BacktestPage() {
               ]}
               onChange={setMode}
             />
-          </div>
+  );
+  const askButton = !aiOpen && (
+              <button
+                type="button"
+                onClick={() => toggleAi(true)}
+                className="reveal press sheen ml-auto flex items-center gap-2 rounded-full bg-fg/[0.08] px-4 py-1.5 text-label font-medium text-ex-text hover:bg-fg/[0.12]"
+                style={{ "--i": 2 } as React.CSSProperties}
+              >
+                <AiAvatar className="size-5" />
+                Build with TradingGurukul AI
+              </button>
+  );
+  const workspace = (
           <div className={`items-start gap-5 @4xl:grid-cols-[minmax(320px,370px)_minmax(0,1fr)] ${mode === "replay" ? "hidden" : "grid"}`}>
             <aside className="surface spotlight spotlight--edge min-w-0 rounded-2xl @4xl:sticky @4xl:top-4">
               <div className="flex items-center gap-2 px-4 pt-4">
@@ -568,8 +548,45 @@ export default function BacktestPage() {
               )}
             </section>
           </div>
+  );
+
+  return (
+    <div className="flex h-full min-h-0">
+      {mono ? (
+        <MonoFrame title="Backtest" icon="backtest" className="min-w-0 flex-1" actions={askButton} tabs={modeSwitch}>
+          <div className="mono-body @container">{workspace}</div>
+        </MonoFrame>
+      ) : (
+        <div className="relative min-w-0 flex-1 overflow-y-auto">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[260px]">
+            <Aurora intensity="soft" />
+          </div>
+          <div className="@container relative z-10 mx-auto max-w-[1560px] px-6 pb-24 pt-8 max-md:px-4">
+            <header className="mb-4 flex flex-wrap items-end gap-4">
+              <div className="min-w-0">
+                <h1 className="reveal text-shine font-display text-title font-semibold tracking-[-0.018em]">Backtest</h1>
+                <p className="reveal mt-1 text-body text-ex-muted" style={{ "--i": 1 } as React.CSSProperties}>
+                  {mode === "replay" ? (
+                    "Replay real history candle by candle and practise trading it by hand."
+                  ) : (
+                    <>
+                      Build a strategy, test it on real history, and see exactly how robust it is.
+                      {completedRuns > 0 && ` ${completedRuns} completed run${completedRuns === 1 ? "" : "s"}.`}
+                    </>
+                  )}
+                </p>
+              </div>
+
+              {askButton}
+            </header>
+
+            <div className="reveal mb-5" style={{ "--i": 2 } as React.CSSProperties}>
+              {modeSwitch}
+            </div>
+            {workspace}
+          </div>
         </div>
-      </div>
+      )}
 
       {aiOpen && (
         <aside className="reveal-fade w-[380px] shrink-0 border-l border-ex-border max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:w-[min(380px,100%)] max-lg:shadow-2xl">

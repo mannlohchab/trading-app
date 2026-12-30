@@ -8,11 +8,12 @@ import { PortfolioWaves } from "../components/bg/PortfolioWaves";
 import { ChallengeDashboard } from "../components/portfolio/ChallengeDashboard";
 import { ViewOnChartButton, useViewOnChart } from "../components/portfolio/ViewOnChart";
 import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
-import { MarginBar, MonoFrame } from "../components/portfolio/MonoPortfolio";
+import { MarginBar } from "../components/portfolio/MonoPortfolio";
 import type { AccountsDialogMode } from "../components/portfolio/PaperAccountSettings";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
 import { ProtectionCell } from "../components/portfolio/ProtectionCell";
 import { TradeNotes } from "../components/portfolio/TradeNotes";
+import { MonoFrame } from "../components/shell/MonoFrame";
 import { EmptyNote, Page, Panel, Segmented, Stat } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
@@ -113,7 +114,7 @@ export default function PortfolioPage() {
 
   if (mono) {
     return (
-      <MonoFrame actions={<>{accountSelect}{review}</>} tabs={tabs}>
+      <MonoFrame title="Portfolio" icon="portfolio" actions={<>{accountSelect}{review}</>} tabs={tabs}>
         {accountStale && <p role="status" className="border-b border-ex-border px-5 py-2 text-label text-ex-muted">{subtitle}</p>}
         {challenge && <div className="border-b border-ex-border px-5 pt-5 max-md:px-3">{challenge}</div>}
         <div className="mono-strip">{stats}</div>

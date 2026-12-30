@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/market";
+import { MonoFrame } from "../components/shell/MonoFrame";
 import { EmptyNote, Page, Panel, Segmented } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
 import { Sparkline } from "../components/ui/Sparkline";
@@ -10,6 +11,7 @@ import { useAiActions } from "../lib/ai-chat";
 import { humanizeApiError } from "../lib/api/client";
 import { fetchSparklines, fetchTickerList, pairCaption, pairTicker, registerExchange } from "../lib/api/market";
 import { formatCompact, formatPrice } from "../lib/format";
+import { useStyle } from "../lib/theme";
 import { useTradingStore } from "../lib/trading-store";
 import type { Ticker } from "../lib/types";
 
@@ -65,56 +67,83 @@ export default function MarketPage() {
   );
   const [movers] = usePolled((signal) => fetchTickerList({ exchange: "BINANCE", quote: "USDT", sort: "gainers", limit: 4 }, signal), 30_000, []);
 
+  const mono = useStyle() === "mono";
+
+  const viewSwitch = (
+    <Segmented
+      label="Markets"
+      value={view}
+      onChange={setView}
+      options={[
+        { id: "all", label: "All" },
+        { id: "forex", label: "Forex" },
+        { id: "crypto", label: "Crypto" },
+      ]}
+    />
+  );
+  const sortSwitch = (
+    <Segmented
+      label="Crypto list"
+      value={cryptoSort}
+      onChange={setCryptoSort}
+      options={[
+        { id: "volume", label: "Most traded" },
+        { id: "gainers", label: "Gainers" },
+        { id: "losers", label: "Losers" },
+      ]}
+    />
+  );
+  const moverCards = view !== "forex" && (
+    <div className={`mono-cells mono-bleed stagger ${mono ? "!border-t-0" : "mb-6"} grid grid-cols-4 gap-3 max-lg:grid-cols-2`}>
+      {movers.status === "ready"
+        ? movers.data.map((t) => <MoverCard key={t.symbol} t={t} />)
+        : [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[92px] rounded-2xl" />)}
+    </div>
+  );
+  const forexTable = <TickerTable mono={mono} state={forex} onRetry={retryForex} kind="forex" empty="Forex prices aren't available yet. They appear as soon as the forex feed sends its first prices." />;
+  const cryptoTable = <TickerTable mono={mono} state={crypto} onRetry={retryCrypto} kind="crypto" empty="No crypto prices right now." />;
+
+  if (mono) {
+    const head = "flex min-h-11 flex-wrap items-center gap-3 border-b border-ex-border px-5 py-2 max-md:px-3";
+    return (
+      <MonoFrame title="Market" icon="market" tabs={viewSwitch}>
+        <div className="px-5 max-md:px-3">{moverCards}</div>
+        {view !== "crypto" && (
+          <section aria-label="Forex">
+            <div className={head}>
+              <h2 className="text-[13px] text-ex-text">Forex</h2>
+              <span className="text-label text-ex-muted">Spot · live</span>
+            </div>
+            {forexTable}
+          </section>
+        )}
+        {view !== "forex" && (
+          <section aria-label="Crypto">
+            <div className={head}>
+              <h2 className="text-[13px] text-ex-text">Crypto</h2>
+              <div className="ml-auto">{sortSwitch}</div>
+            </div>
+            {cryptoTable}
+          </section>
+        )}
+      </MonoFrame>
+    );
+  }
+
   return (
-    <Page
-      title="Market"
-      subtitle="Live forex and crypto. Click any row to open its chart."
-      actions={
-        <Segmented
-          label="Markets"
-          value={view}
-          onChange={setView}
-          options={[
-            { id: "all", label: "All" },
-            { id: "forex", label: "Forex" },
-            { id: "crypto", label: "Crypto" },
-          ]}
-        />
-      }
-    >
-      {view !== "forex" && (
-        <div className="stagger mb-6 grid grid-cols-4 gap-3 max-lg:grid-cols-2">
-          {movers.status === "ready"
-            ? movers.data.map((t) => <MoverCard key={t.symbol} t={t} />)
-            : [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[92px] rounded-2xl" />)}
-        </div>
-      )}
+    <Page title="Market" subtitle="Live forex and crypto. Click any row to open its chart." actions={viewSwitch}>
+      {moverCards}
 
       {/* The lists rise in just after the movers row. */}
       <div className={`stagger grid gap-6 [--reveal-delay:110ms] ${view === "all" ? "grid-cols-[minmax(0,5fr)_minmax(0,6fr)] max-xl:grid-cols-1" : "grid-cols-1"}`}>
         {view !== "crypto" && (
           <Panel title="Forex" action={<span className="text-micro text-ex-muted">Spot · live</span>} padded={false}>
-            <TickerTable state={forex} onRetry={retryForex} kind="forex" empty="Forex prices aren't available yet. They appear as soon as the forex feed sends its first prices." />
+            {forexTable}
           </Panel>
         )}
         {view !== "forex" && (
-          <Panel
-            title="Crypto"
-            padded={false}
-            action={
-              <Segmented
-                label="Crypto list"
-                value={cryptoSort}
-                onChange={setCryptoSort}
-                options={[
-                  { id: "volume", label: "Most traded" },
-                  { id: "gainers", label: "Gainers" },
-                  { id: "losers", label: "Losers" },
-                ]}
-              />
-            }
-          >
-            <TickerTable state={crypto} onRetry={retryCrypto} kind="crypto" empty="No crypto prices right now." />
+          <Panel title="Crypto" padded={false} action={sortSwitch}>
+            {cryptoTable}
           </Panel>
         )}
       </div>
@@ -222,7 +251,7 @@ function PairBadge({ t, kind }: { t: Row; kind: "forex" | "crypto" }) {
   );
 }
 
-function TickerTable({ state, onRetry, kind, empty }: { state: Load<Row[]>; onRetry: () => void; kind: "forex" | "crypto"; empty: string }) {
+function TickerTable({ state, onRetry, kind, empty, mono }: { mono: boolean; state: Load<Row[]>; onRetry: () => void; kind: "forex" | "crypto"; empty: string }) {
   const open = useOpenChart();
   const navigate = useNavigate();
   const { send } = useAiActions();
@@ -249,6 +278,80 @@ function TickerTable({ state, onRetry, kind, empty }: { state: Load<Row[]>; onRe
   }
   if (!state.data.length) return <EmptyNote>{empty}</EmptyNote>;
 
+  const ask = (symbol: string) => {
+    navigate("/home");
+    void send(`Analyze ${symbol} on the 1h chart: open it, add the indicators that matter and mark the key levels.`, { page: "home" });
+  };
+  const askIcon = (
+    <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>
+      <path d="M12 2.5c.5 4.6 2.9 7 7.5 7.5-4.6.5-7 2.9-7.5 7.5-.5-4.6-2.9-7-7.5-7.5 4.6-.5 7-2.9 7.5-7.5Z" />
+    </svg>
+  );
+
+  if (mono) {
+    const th = "text-left text-ex-muted";
+    return (
+      <div className="overflow-x-auto">
+        {/* Fixed widths, so the forex and crypto columns line up. */}
+        <table className="w-full min-w-[760px] table-fixed tabular-nums max-sm:min-w-0">
+          <thead>
+            <tr>
+              <th aria-label="Row" className="w-11" />
+              <th className={th}>Pair</th>
+              <th className={`${th} max-sm:hidden`}>{kind === "crypto" ? "Name · 24h volume" : "Name"}</th>
+              <th className={`${th} w-[160px] max-sm:hidden`}>Last 24 hours</th>
+              <th className={`${th} w-[140px] !text-right max-sm:w-[100px]`}>Price</th>
+              <th className={`${th} w-[120px] !text-right max-sm:w-[80px]`}>Change</th>
+              <th aria-label="Ask AI" className="w-12" />
+            </tr>
+          </thead>
+          <tbody>
+            {state.data.map((t, i) => {
+              const change = Math.abs(t.changePct24h) < 0.005 ? 0 : t.changePct24h;
+              return (
+                <tr key={t.symbol} onClick={() => open(t)} className="cursor-pointer text-ex-text transition-colors hover:bg-fg/[0.02]">
+                  <td className="row-no">{i + 1}</td>
+                  <td className="overflow-hidden text-ellipsis">
+                    <button type="button" className="text-left">
+                      {pairTicker(t.symbol)}
+                    </button>
+                  </td>
+                  <td className="overflow-hidden text-ellipsis text-ex-muted max-sm:hidden">
+                    {kind === "crypto" ? `${pairCaption(t.symbol) ?? pairTicker(t.symbol)} · Vol ${formatCompact(t.quoteVolume24h)}` : (pairCaption(t.symbol) ?? "")}
+                  </td>
+                  <td className="max-sm:hidden">
+                    <span className="block w-[120px]">
+                      <RowSparkline t={t} closes={sparklines[t.symbol]} name={pairTicker(t.symbol)} />
+                    </span>
+                  </td>
+                  <td className="text-right">{formatPrice(t.last, t.pricePrecision)}</td>
+                  <td className={`text-right ${change >= 0 ? "text-ex-up" : "text-ex-down"}`}>
+                    {change >= 0 ? "+" : ""}
+                    {change.toFixed(2)}%
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      title={`Ask TradingGurukul AI about ${t.symbol}`}
+                      aria-label={`Ask TradingGurukul AI about ${t.symbol}`}
+                      onClick={(e) => {
+                        e.stopPropagation(); // The row itself opens the chart.
+                        ask(t.symbol);
+                      }}
+                      className="grid size-6 place-items-center rounded-md text-ex-muted hover:bg-fg/[0.08] hover:text-ex-text"
+                    >
+                      {askIcon}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
   return (
     <ul className="@container divide-y divide-fg/[0.05] pb-2">
       {state.data.map((t) => (
@@ -272,15 +375,10 @@ function TickerTable({ state, onRetry, kind, empty }: { state: Load<Row[]>; onRe
             type="button"
             title={`Ask TradingGurukul AI about ${t.symbol}`}
             aria-label={`Ask TradingGurukul AI about ${t.symbol}`}
-            onClick={() => {
-              navigate("/home");
-              void send(`Analyze ${t.symbol} on the 1h chart: open it, add the indicators that matter and mark the key levels.`, { page: "home" });
-            }}
+            onClick={() => ask(t.symbol)}
             className="press icon-nudge grid size-8 shrink-0 place-items-center rounded-full text-ex-muted opacity-0 hover:bg-fg/[0.08] hover:text-ex-text focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
           >
-            <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>
-              <path d="M12 2.5c.5 4.6 2.9 7 7.5 7.5-4.6.5-7 2.9-7.5 7.5-.5-4.6-2.9-7-7.5-7.5 4.6-.5 7-2.9 7.5-7.5Z" />
-            </svg>
+            {askIcon}
           </button>
         </li>
       ))}

@@ -26,7 +26,7 @@ export function SessionDashboard({ session, analytics, trades }: { session: Repl
 
   return (
     <section aria-label="Session results" className="space-y-3">
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="mono-cells mono-bleed grid gap-3 lg:grid-cols-3">
         <Objective
           title="Worst daily loss"
           label="Closed loss"
@@ -50,7 +50,7 @@ export function SessionDashboard({ session, analytics, trades }: { session: Repl
         />
       </div>
 
-      <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
+      <div className="mono-cells mono-bleed grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
         <Stat label="Account size" value={amount(start)} />
         <Stat
           label="Latest day's profit"
@@ -62,7 +62,7 @@ export function SessionDashboard({ session, analytics, trades }: { session: Repl
         <Stat label="End date" value={shortDate(session.range_end)} hint={`Replay is at ${shortDate(session.clock_time)}`} />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="mono-cells mono-bleed grid gap-3 lg:grid-cols-2">
         <Panel>
           <div className="space-y-5 pt-2">
             <Level label="Balance" value={start + s.net} highest={f.highestBalance} money={amount} />
@@ -97,7 +97,7 @@ export function SessionDashboard({ session, analytics, trades }: { session: Repl
         </Panel>
       </div>
 
-      <Panel title="Balance after each closed trade">
+      <Panel title="Balance after each closed trade" className="mono-flat mono-bleed">
         <EquityChart points={analytics.equity.map((p) => ({ time: p.t, equity: p.balance }))} currency={session.currency} baseline={start} height={220} />
       </Panel>
       <ChallengeCalendar days={f.days} signed={signed} home={f.home} note="Closed trades only, on the replay's dates. A day runs from 5 pm to 5 pm New York time." />

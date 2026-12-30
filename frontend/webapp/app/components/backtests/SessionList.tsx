@@ -80,7 +80,7 @@ export function SessionList({ sessions, onChanged }: { sessions: ReplaySession[]
           ))}
         </select>
       </div>
-      <div className="mt-3 space-y-3">
+      <div className="mono-list mono-bleed mt-3 space-y-3">
         {!rows.length && <Empty title={sessions.length ? "No session matches" : "No backtesting sessions yet"}>{sessions.length ? "Change the search or filters." : "Choose symbols, a date range and a balance, then replay the market bar by bar."}</Empty>}
         {rows.slice(0, shown).map((s) => (
           <SessionRow key={s.id} session={s} onChanged={onChanged} />

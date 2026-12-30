@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { MonoFrame } from "../components/shell/MonoFrame";
 import { Frame } from "../components/shell/Page";
+import { useStyle } from "../lib/theme";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/backtest-new";
 import { ApiError } from "../lib/api/client";
@@ -19,6 +21,25 @@ const iso = (ms: number) => {
 };
 
 type Sym = { key: string; display: string; ins: Instrument };
+
+/** The page's frame in either look. */
+function Wrap({ children }: { children: React.ReactNode }) {
+  if (useStyle() !== "mono") return <Frame width="max-w-3xl backtests">{children}</Frame>;
+  return (
+    <MonoFrame
+      title="Backtest"
+      icon="backtest"
+      className="backtests h-full"
+      tabs={
+        <Link to="/backtests" className="mono-tab">
+          ← Back to dashboard
+        </Link>
+      }
+    >
+      <div className="mono-body mx-auto max-w-3xl [&_form>section]:rounded-lg [&_form>section]:shadow-none">{children}</div>
+    </MonoFrame>
+  );
+}
 
 export default function NewBacktestPage() {
   const navigate = useNavigate();
@@ -95,8 +116,8 @@ export default function NewBacktestPage() {
   const err = (k: string) => errors[k] && <p className="mt-1 text-label text-ex-down">{errors[k]}</p>;
 
   return (
-    <Frame width="max-w-3xl backtests">
-      <div className="text-label text-ex-muted">
+    <Wrap>
+      <div className="text-label text-ex-muted mono:hidden">
         <Link to="/backtests" className="hover:text-ex-text">
           Backtest
         </Link>{" "}
@@ -217,7 +238,7 @@ export default function NewBacktestPage() {
           </button>
         </div>
       </form>
-    </Frame>
+    </Wrap>
   );
 }
 

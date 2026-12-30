@@ -17,7 +17,7 @@ export function SessionCharts({ analytics, currency, startingBalance, equity = t
   ).map((m) => ({ label: monthLabel(m.month), value: m.profit, minus: m.loss, detail: `${monthLabel(m.month)}: ${money(m.net, currency, true)}` }));
   const days = analytics.breakdowns.weekday.map((d) => ({ label: d.key.slice(0, 3), value: d.net, detail: `${d.key}: ${money(d.net, currency, true)} · ${d.trades} trades` }));
   return (
-    <div className={`grid gap-4 ${equity ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
+    <div className={`mono-cells grid gap-4 ${equity ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
       {equity && (
         <section className={`${card} p-5`}>
           <Heading>Equity</Heading>

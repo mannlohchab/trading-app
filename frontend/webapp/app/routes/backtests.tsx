@@ -38,7 +38,7 @@ export default function DashboardPage() {
 
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mono-cells mono-bleed grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <ActionCard to="/backtests/new" icon="plus" title="Backtesting session" text="Start a session" highlight />
         <ActionCard to="/backtests/new?mode=prop" icon="trophy" title="Prop firm session" text="Start a challenge" />
         <ActionCard to="/backtest" icon="flask" title="Strategy lab" text="Test rules on history" />
@@ -68,7 +68,7 @@ export default function DashboardPage() {
 
 function ActionCard({ to, icon, title, text, highlight = false }: { to: string; icon: "plus" | "trophy" | "flask"; title: string; text: string; highlight?: boolean }) {
   return (
-    <Link to={to} className={`${card} press lg-hover flex items-center gap-4 p-4 ${highlight ? "!border-ex-accent-soft" : ""}`}>
+    <Link to={to} className={`${card} press lg-hover flex items-center gap-4 p-4 ${highlight ? "!border-ex-accent-soft mono:!border-ex-border" : ""}`}>
       <span className="text-ex-accent-soft"><Glyph name={icon} size={22} /></span>
       <span>
         <span className="block text-control font-semibold text-ex-text">{title}</span>
@@ -105,8 +105,8 @@ function Performance({ o }: { o: Overview }) {
   const unit = longest >= 3 * 3_600_000 ? { ms: 3_600_000, name: "h" } : { ms: 60_000, name: "m" };
   const buys = o.trades ? (o.buys / o.trades) * 100 : 0;
   return (
-    <div className="mt-3 grid gap-4 lg:grid-cols-4">
-      <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
+    <div className="mono-cells mono-bleed mt-3 grid gap-4 lg:grid-cols-4">
+      <div className="mono-cells grid gap-4 sm:grid-cols-2 lg:col-span-2">
         <Figure title="Time invested" note={o.tracked_since ? `Recorded since ${new Date(`${o.tracked_since}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : "Recorded from your next replay"}>
           <Duration ms={o.time_invested_ms} />
         </Figure>

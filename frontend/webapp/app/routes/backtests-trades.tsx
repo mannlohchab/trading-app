@@ -138,7 +138,7 @@ export default function TradesPage() {
           </Empty>
         )}
         {data && data.total > 0 && (
-          <div className={`${card} overflow-hidden`}>
+          <div className={`${card} mono-flat mono-bleed overflow-hidden`}>
             <div className="overflow-x-auto">
               <table className="replay-trades w-full min-w-[1080px] text-body tabular-nums">
                 <thead>

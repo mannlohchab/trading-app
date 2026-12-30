@@ -55,7 +55,7 @@ export function ChallengeDashboard({ account, challenge }: { account: Account; c
       </header>
 
       <h3 className="sr-only">Trading objectives</h3>
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="mono-cells mono-bleed grid gap-3 lg:grid-cols-3">
         {active ? (
           <LossObjective
             title="Maximum daily loss"
@@ -82,14 +82,14 @@ export function ChallengeDashboard({ account, challenge }: { account: Account; c
         />
       </div>
 
-      <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
+      <div className="mono-cells mono-bleed grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
         <Stat label="Account size" value={money(account.startingBalance)} />
         <Stat label="Today's profit" value={today == null ? "—" : signed(today)} tone={today ? (today > 0 ? "up" : "down") : undefined} hint={active ? "Including open positions" : "The challenge has ended"} />
         <Stat label="Start date" value={date(listed?.createdAt)} />
         <Stat label="End date" value={date(challenge.endedAt)} hint={challenge.endedAt ? undefined : "When you pass or fail"} />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="mono-cells mono-bleed grid gap-3 lg:grid-cols-2">
         <Panel>
           <div className="space-y-5 pt-2">
             <Level label="Balance" value={account.cashBalance} highest={record && Math.max(Number(record.peakBalance), account.cashBalance)} money={money} />
@@ -105,7 +105,7 @@ export function ChallengeDashboard({ account, challenge }: { account: Account; c
       {history.error && <p role="alert" className="text-body text-ex-down">Your trades couldn't be loaded: {history.error}</p>}
       {history.data && days && (
         <>
-          <Panel title="Balance after each closed trade">
+          <Panel title="Balance after each closed trade" className="mono-flat mono-bleed">
             <EquityChart
               points={history.data.data.analytics.equity.map((p) => ({ time: p.t, equity: p.balance }))}
               currency={account.currency}
