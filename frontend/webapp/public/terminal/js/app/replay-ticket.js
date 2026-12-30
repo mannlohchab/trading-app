@@ -190,6 +190,14 @@ export class ReplayTicket {
       if (b.dataset.a === 'close') return this.show(false);
       if (b.dataset.a === 'place' && !(e.detail > 1)) { b.blur(); return this.place(); }   // not twice from a double click, nor again from Space
     };
+    this.el.onkeydown = e => {
+      // A held Enter must not press Place again and again.
+      if (e.key === 'Enter' && e.repeat) return e.preventDefault();
+      // Enter / Escape finish a field and give the arrows back to the chart. Neither places the order.
+      if ((e.key === 'Enter' || e.key === 'Escape') && e.target.matches('input[type="number"]')) {
+        e.preventDefault(); e.target.blur(); this.refresh();
+      }
+    };
     this.el.onchange = e => {
       const { name, value, checked } = e.target;
       if (name === 'basis') return this.set({ basis: value });

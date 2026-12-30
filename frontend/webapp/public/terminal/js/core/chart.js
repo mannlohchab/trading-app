@@ -343,6 +343,8 @@ export class Chart extends Emitter {
     this.view.end += anchor - this.indexAtX(x);
     this._viewportChanged();
   }
+  /** Scroll by whole bars (arrow keys), within the same bounds as the wheel. */
+  panBy(bars) { this.view.end += bars; this._viewportChanged(); }
   _viewportChanged() {
     this.view.end = this._boundEnd(this.view.end);
     this._userView();

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { humanizeApiError } from "../lib/api/client";
 import { exchangeOf } from "../lib/api/market";
 import { accountOrderIssue, fetchPaperInstrument, MARKET_BUFFER, moneyUnit, type PaperInstrument } from "../lib/api/paper";
@@ -413,7 +413,7 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
   const sizeText = units > 0 ? String(Number((units / (contract || 1)).toFixed(12))) : "";
 
   return (
-    <form id="paper-order-ticket" onSubmit={onSubmit} onChange={() => setServerError(null)} noValidate className="flex h-full min-h-0 flex-col bg-ex-panel" aria-label="Order ticket">
+    <form id="paper-order-ticket" onSubmit={onSubmit} onKeyDown={keepEnterFromSubmitting} onClickCapture={releaseFocus} onChange={() => setServerError(null)} noValidate className="flex h-full min-h-0 flex-col bg-ex-panel" aria-label="Order ticket">
       <header className="flex h-[38px] shrink-0 items-center gap-2.5 border-b border-ex-border pl-3 pr-1.5">
         <span className="text-control font-semibold text-ex-text">{symbol}</span>
         <span className="font-mono text-body text-ex-muted">{last > 0 ? formatUsd(last, precision) : "—"}</span>
@@ -551,6 +551,20 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
       </div>
     </form>
   );
+}
+
+/** Only the order button places the order: Enter in a field must not submit, and a held Enter presses once. */
+function keepEnterFromSubmitting(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key === "Enter" && (event.repeat || (event.target as HTMLElement).tagName === "INPUT")) event.preventDefault();
+}
+
+/** A clicked toggle or radio lets go of the keyboard, so a later arrow or Space can't change the order. */
+function releaseFocus(event: MouseEvent<HTMLFormElement>) {
+  if (!event.detail) return;   // pressed from the keyboard: focus stays
+  setTimeout(() => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.matches('button, input[type="checkbox"], input[type="radio"]')) el.blur();
+  });
 }
 
 function Choice<T extends string>({ label, shortLabel, value, options, onChange, error }: {

@@ -16,6 +16,7 @@ import { tfSeconds, toArrays, tfLabel } from './feed.js';
 const toHexColor = c => { if (!c) return '#ff9800'; if (c.startsWith('#')) return c.slice(0, 7); const m = c.match(/[\d.]+/g); return m ? '#' + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join('') : '#2962ff'; };
 const tfShort = tf => { const n = parseInt(tf), u = tf.slice(-1); return u === 'm' ? n + 'm' : u === 'H' ? n + 'h' : u === 's' ? n + 's' : n === 1 ? u : n + u; };
 import { PANELS } from './panels/index.js';
+import { bindKeys } from './keys.js';
 import { leg as chargeLeg } from './charges.js';
 import { planOrder, protectionIssue } from './trade-line-math.js';
 import { defaultStopDistance, levelFor } from './ticket-math.js';
@@ -983,42 +984,7 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- keyboard
-  bindKeys() {
-    document.addEventListener('keydown', e => {
-      if (e.target.closest?.('input,textarea,select,[contenteditable]') || document.querySelector('.modal-back')) return;
-      const c = this.activeCell; if (!c) return;
-      if (e.key === 'Escape' && c.chart.cancelHostedTradeDrag()) { e.preventDefault(); return; }
-      const mod = e.ctrlKey || e.metaKey, k = e.key;
-      if (mod && k.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? this.doRedo() : this.doUndo(); }
-      if (mod && k.toLowerCase() === 'y') { e.preventDefault(); return this.doRedo(); }
-      if (mod && e.shiftKey && k.toLowerCase() === 's') { e.preventDefault(); return this.snapshotAction('copy'); }
-      if (mod && k.toLowerCase() === 's') { e.preventDefault(); this._dirty = true; this.saveNow().then(() => toast('Workspace saved', 'ok')); return; }
-      if (mod && k.toLowerCase() === 'k') { e.preventDefault(); return this.dialogs.palette(); }
-      if (e.altKey) {
-        const code = e.code;
-        if (code === 'KeyT') return this.setTool('trend'); if (code === 'KeyH') return this.setTool('hline'); if (code === 'KeyV') return this.setTool('vline'); if (code === 'KeyF') return this.setTool('fibret');
-        if (code === 'KeyR' && e.shiftKey) return this.setTool('rect'); if (code === 'KeyR') return c.chart.fit(); if (code === 'KeyA') return this.dialogs.alert(c);
-        if (code === 'KeyS') { e.preventDefault(); return this.snapshotAction('download'); }
-        if (code === 'KeyI') { c.chart.settings.inverted = !c.chart.settings.inverted; return c.chart.invalidate(); }
-        if (code === 'KeyL') { c.chart.settings.scaleMode = c.chart.settings.scaleMode === 'log' ? 'normal' : 'log'; return c.chart.invalidate(); }
-        return;
-      }
-      if (mod && k.toLowerCase() === 'c' && !e.shiftKey && !String(getSelection?.() || '')) { if (c.drawings.copy()) { e.preventDefault(); toast('Drawing copied', 'ok', 1200); } return; }
-      if (mod && k.toLowerCase() === 'v' && !e.shiftKey) { if (c.drawings.paste()) e.preventDefault(); return; }
-      if (k === 'Enter' && c.drawings.creating) { e.preventDefault(); c.drawings.finishPoly(); return; }
-      if (k === 'Escape') { const busy = c.drawings.cancel(); if (!busy && c.drawings.tool === 'cursor') c.drawings.deselect(); this.setTool('cursor'); closePop(); return; }
-      if (k === 'Delete' || k === 'Backspace') { if (c.drawings.selected()) { this.history(c); c.drawings.deleteSelected(); } return; }
-      if (this.replay && (k === ' ' || (e.shiftKey && k === 'ArrowDown'))) { e.preventDefault(); return this.replay.togglePlay(); }
-      if (this.replay && e.shiftKey && k === 'ArrowRight') { e.preventDefault(); return this.replay.stepForward(); }
-      if (this.replay?.session && e.shiftKey && k === 'ArrowLeft') { e.preventDefault(); return this.replay.rewindBar(); }
-      if (k === 'ArrowLeft' || k === 'ArrowRight') { c.chart.view.end += (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1); c.chart._userView?.(); c.chart.invalidate(); return; }
-      if (k === 'ArrowUp' || k === 'ArrowDown') { c.chart.zoomBy(k === 'ArrowUp' ? 1.15 : 1 / 1.15); e.preventDefault(); return; }
-      if (k === '/') { e.preventDefault(); return this.dialogs.indicators(c); }
-      if (k.toLowerCase() === 'f' && e.shiftKey && !mod) { e.preventDefault(); return this.toggleFullscreen(); }   // Shift+F (TradingView); plain F opens symbol search
-      if (/^[0-9]$/.test(k) && !mod) { e.preventDefault(); return this.dialogs.customTf(c, k); }
-      if (/^[a-zA-Z]$/.test(k) && !mod) { e.preventDefault(); this.dialogs.symbolSearch(k).then(i => i && this.openSymbol(i)); }
-    });
-  }
+  bindKeys() { bindKeys(this); }
 }
 
 const app = new App();
