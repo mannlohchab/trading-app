@@ -5,6 +5,8 @@
 // panel shortcuts work while the chart has the keyboard. Opened on its own (/terminal/, replay
 // sessions) the terminal is unchanged: nothing here runs.
 
+import { latinKey, isTextEntry } from '../core/keyboard.js';
+
 /** Read once at start-up: openFromUrl strips the query string afterwards. */
 export const EMBEDDED = (() => {
   try { return window.top !== window && new URLSearchParams(location.search).get('embed') === '1'; } catch (_) { return false; }
@@ -26,8 +28,9 @@ export function setupEmbed(app) {
   document.getElementById('toasts')?.setAttribute('aria-live', 'polite');
   // Capture phase: runs before the terminal's own keys (where a letter opens symbol search).
   document.addEventListener('keydown', e => {
-    if (typing(e.target) || document.querySelector('.modal-back') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-    const panelKey = e.shiftKey && e.key.length === 1 && HOST_KEYS.has(e.key.toUpperCase());
+    if (typing(e.target) || document.querySelector('.modal-back') || e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTextEntry(e)) return;
+    const letter = latinKey(e).toUpperCase();
+    const panelKey = e.shiftKey && HOST_KEYS.has(letter);
     if (!panelKey && e.key !== '?') return;
     e.preventDefault(); e.stopImmediatePropagation();
     app.emit('hostkey', { key: e.key, code: e.code, shiftKey: e.shiftKey });

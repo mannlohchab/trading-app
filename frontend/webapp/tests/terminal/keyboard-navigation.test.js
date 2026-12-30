@@ -54,7 +54,7 @@ function setup(side = 'SELL') {
       preventDefault: () => { prevented = true; }, ...more });
     return prevented;
   };
-  return { chart, ticket, calls, press };
+  return { chart, ticket, calls, press, app };
 }
 
 for (const side of ['SELL', 'BUY']) {
@@ -136,4 +136,18 @@ test('a mouse click gives the keyboard back to the chart; Tab activation and dia
   releaseFocus({ detail: 1 }, { activeElement: field });
   await later();
   expect([tabbed.blurred, inDialog.blurred, field.blurred]).toEqual([0, 0, 0]);
+});
+
+test('undo works on a Russian layout; AltGr and IME typing do nothing', () => {
+  const { chart, press, app } = setup();
+  let undos = 0;
+  app.doUndo = () => undos++;
+  press('я', { code: 'KeyZ', ctrlKey: true });
+  expect(undos).toBe(1);
+  press('z', { code: 'KeyW', ctrlKey: true, altKey: true, getModifierState: k => k === 'AltGraph' });
+  const view = { ...chart.view };
+  press('ArrowLeft', { isComposing: true });
+  press(' ', { keyCode: 229 });
+  expect(undos).toBe(1);
+  expect(chart.view).toEqual(view);
 });

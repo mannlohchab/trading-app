@@ -4,6 +4,11 @@ import type { Position, Side } from "./types";
 
 export type ProtectionUnit = "price" | "pips" | "percent";
 
+/** A typed price or size. A decimal comma becomes a point only where the locale writes it that way, so "65,000" is never read as 65 elsewhere. */
+export function typedDecimal(text: string, locale?: string): string {
+  return new Intl.NumberFormat(locale).format(1.5).includes(",") ? text.replace(",", ".") : text;
+}
+
 export function positiveDecimal(text: string): number {
   const value = Number(text);
   return /^(?:\d+\.?\d{0,12}|\.\d{1,12})$/.test(text.trim()) && Number.isFinite(value) && value > 0 ? value : 0;

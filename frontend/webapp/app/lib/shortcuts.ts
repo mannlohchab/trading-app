@@ -27,9 +27,20 @@ export interface KeyLike {
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
+ * The Latin letter a shortcut means, or "". The typed letter wins (AZERTY, Dvorak); layouts that type no
+ * Latin letter (Hindi, Russian, Greek…, or ⌥ on a Mac) fall back to the key's place on the board.
+ * The chart frame has the same rule in public/terminal/js/core/keyboard.js.
+ */
+export function latinKey(e: Pick<KeyLike, "key" | "code" | "altKey">): string {
+  if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
+  const other = e.key.charCodeAt(0) > 127 || (e.key === "Dead" && e.altKey);
+  return (other && /^Key([A-Z])$/.exec(e.code ?? "")?.[1].toLowerCase()) || "";
+}
+
+/**
  * True when the event is exactly `combo` ("Alt+T", "Mod+Z", "Shift+?", "Escape"). "Mod" is ⌘ on
- * macOS and Ctrl elsewhere. Letters and digits match by physical key, so Alt+T works on macOS
- * (where Option+T types "†"). Shift is ignored for symbols that need it ("?").
+ * macOS and Ctrl elsewhere. Letters follow the keyboard's layout (see latinKey), so Alt+T works on
+ * macOS (where Option+T types "†"); digits match the key on the top row or the number pad. Shift is ignored for symbols that need it ("?").
  */
 export function matchesCombo(combo: string, e: KeyLike, mac = isMac()): boolean {
   const parts = combo.split("+");
@@ -40,8 +51,8 @@ export function matchesCombo(combo: string, e: KeyLike, mac = isMac()): boolean 
   if (e.ctrlKey !== wantCtrl || e.metaKey !== wantMeta || e.altKey !== mods.has("alt")) return false;
   if (/^[a-z0-9]$/i.test(key)) {
     if (e.shiftKey !== mods.has("shift")) return false;
-    const code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : `Digit${key}`;
-    return e.code ? e.code === code : e.key.toLowerCase() === key.toLowerCase();
+    if (/^[a-z]$/i.test(key)) return latinKey(e) === key.toLowerCase();
+    return e.key === key || e.code === `Digit${key}`;
   }
   return e.key === key;
 }
@@ -68,7 +79,7 @@ function changed() {
 }
 
 function onKeyDown(e: KeyboardEvent) {
-  if (e.defaultPrevented || e.isComposing || e.repeat || isTypingTarget(e.target) || hasOpenLayer()) return;
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.getModifierState?.("AltGraph") || e.repeat || isTypingTarget(e.target) || hasOpenLayer()) return;
   for (const shortcut of registry.values()) {
     const hit = shortcut.match ? shortcut.match(e) : matchesCombo(shortcut.keys, e);
     if (!hit) continue;

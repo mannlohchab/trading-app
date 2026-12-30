@@ -5,7 +5,7 @@ import { requestAccountRefresh } from "../../lib/account-refresh";
 import { humanizeApiError } from "../../lib/api/client";
 import { setProtection } from "../../lib/api/paper-orders";
 import { decimalText } from "../../lib/paper-blotter";
-import { formatPaperPrice, positiveDecimal } from "../../lib/paper-sizing";
+import { formatPaperPrice, positiveDecimal, typedDecimal } from "../../lib/paper-sizing";
 import type { Order, Position } from "../../lib/types";
 import { useToast } from "../ui/Toast";
 
@@ -77,7 +77,7 @@ export function ProtectionCell({ field, value, order, position }: { field: keyof
         value={draft}
         disabled={saving}
         onFocus={(e) => e.target.select()}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setDraft(typedDecimal(e.target.value))}
         className="h-7 w-24 rounded-md border border-ex-border-strong bg-ex-well px-2 text-right text-body text-ex-text outline-none focus:border-ex-accent-soft"
       />
       <button type="submit" disabled={saving} className="press h-7 rounded-md px-2 font-sans text-label font-medium text-ex-accent-soft hover:bg-fg/[0.06] disabled:opacity-50">

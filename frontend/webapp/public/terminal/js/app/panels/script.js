@@ -1,6 +1,7 @@
 // Script editor for the terminal's own Script language (see js/quant/script/). Validation and
 // "Run" execute in a dedicated module Worker with a 2-second hard timeout; chart recalculation runs the same
 // interpreter synchronously with the same operation budget. Never uses eval / new Function.
+import { latinKey } from '../../core/keyboard.js';
 import { h, put, sel, download, pickFile, fmt, QI, panelHead, textBtn, iconBtn, tvTabs, TI } from '../../quant/ui.js';
 import { BUILTINS, BUILTIN_VARS, KEYWORD_LIST, scriptToIndicatorDef, compileScript } from '../../quant/script/interp.js';
 import { runInWorker } from '../../quant/script/client.js';
@@ -200,7 +201,7 @@ export default {
       }
       if (e.key === ' ' && e.ctrlKey) { e.preventDefault(); return openAc(true); }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return validate(true); }
-      if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return save(false); }
+      if (latinKey(e) === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return save(false); }
       if (e.key === 'Tab') { e.preventDefault(); ta.setRangeText('    ', ta.selectionStart, ta.selectionEnd, 'end'); return refresh(); }
       if (e.key === 'Enter') {
         const pos = ta.selectionStart, lineStart = ta.value.lastIndexOf('\n', pos - 1) + 1, line = ta.value.slice(lineStart, pos);

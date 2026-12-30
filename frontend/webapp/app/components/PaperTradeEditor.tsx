@@ -4,7 +4,7 @@ import { humanizeApiError } from "../lib/api/client";
 import { exchangeOf } from "../lib/api/market";
 import { closePosition, editOrder, setProtection, type OrderEdit } from "../lib/api/paper-orders";
 import { decimalText, paperTradeRules, snapQuantity, triggerPriceOf, type PaperTradeRules } from "../lib/paper-blotter";
-import { paperContractSize, positiveDecimal } from "../lib/paper-sizing";
+import { paperContractSize, positiveDecimal, typedDecimal } from "../lib/paper-sizing";
 import type { Order, Position } from "../lib/types";
 import { Button } from "./ui/Button";
 
@@ -162,7 +162,7 @@ function Field({ label, value, change }: { label: string; value: string; change:
   return (
     <label className="flex w-28 flex-col gap-1 text-label text-ex-muted">
       {label}
-      <input className={fieldClass} inputMode="decimal" value={value} onChange={(event) => change(event.target.value)} />
+      <input className={fieldClass} inputMode="decimal" value={value} onChange={(event) => change(typedDecimal(event.target.value))} />
     </label>
   );
 }
