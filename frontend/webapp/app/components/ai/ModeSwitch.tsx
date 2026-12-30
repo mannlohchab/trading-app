@@ -20,7 +20,7 @@ const summary = (m: ModeUsage) => (m.limit === null ? "Unlimited" : `${tokens(m.
 const RADIUS = 7;
 const AROUND = 2 * Math.PI * RADIUS;
 
-export function ModeSwitch({ busy }: { busy: boolean }) {
+export function ModeSwitch({ busy, ring = true }: { busy: boolean; /** The usage circle. */ ring?: boolean }) {
   const { picked, usage } = useAiMode();
   const mono = useStyle() === "mono";
   // Where the usage panel goes while open: above the circle, on the page itself, because the
@@ -58,37 +58,39 @@ export function ModeSwitch({ busy }: { busy: boolean }) {
 
   return (
     <div ref={root} className="flex shrink-0 items-center gap-1">
-      <button
-        type="button"
-        title={label}
-        aria-label={`AI usage today. ${label}`}
-        aria-expanded={open}
-        onClick={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          // Kept on screen when the circle sits near the left edge.
-          setAt(open ? null : { right: Math.max(8, Math.min(window.innerWidth - box.right - 96, window.innerWidth - 272)), bottom: window.innerHeight - box.top + 8 });
-        }}
-        className="press grid size-8 shrink-0 place-items-center rounded-full text-ex-muted hover:bg-fg/[0.06] hover:text-ex-text"
-      >
-        <svg viewBox="0 0 20 20" className="size-5" fill="none" aria-hidden>
-          <circle cx="10" cy="10" r={RADIUS} stroke="currentColor" strokeOpacity=".28" strokeWidth="2.5" />
-          {current.limit === null ? (
-            <circle cx="10" cy="10" r="2" fill="var(--color-aurora-teal)" />
-          ) : (
-            <circle
-              cx="10"
-              cy="10"
-              r={RADIUS}
-              stroke={tone(current)}
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeDasharray={`${(percent(current) / 100) * AROUND} ${AROUND}`}
-              opacity={current.used > 0 ? 1 : 0}
-              transform="rotate(-90 10 10)"
-            />
-          )}
-        </svg>
-      </button>
+      {ring && (
+        <button
+          type="button"
+          title={label}
+          aria-label={`AI usage today. ${label}`}
+          aria-expanded={open}
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            // Kept on screen when the circle sits near the left edge.
+            setAt(open ? null : { right: Math.max(8, Math.min(window.innerWidth - box.right - 96, window.innerWidth - 272)), bottom: window.innerHeight - box.top + 8 });
+          }}
+          className="press grid size-8 shrink-0 place-items-center rounded-full text-ex-muted hover:bg-fg/[0.06] hover:text-ex-text"
+        >
+          <svg viewBox="0 0 20 20" className="size-5" fill="none" aria-hidden>
+            <circle cx="10" cy="10" r={RADIUS} stroke="currentColor" strokeOpacity=".28" strokeWidth="2.5" />
+            {current.limit === null ? (
+              <circle cx="10" cy="10" r="2" fill="var(--color-aurora-teal)" />
+            ) : (
+              <circle
+                cx="10"
+                cy="10"
+                r={RADIUS}
+                stroke={tone(current)}
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray={`${(percent(current) / 100) * AROUND} ${AROUND}`}
+                opacity={current.used > 0 ? 1 : 0}
+                transform="rotate(-90 10 10)"
+              />
+            )}
+          </svg>
+        </button>
+      )}
       {modes.length > 1 && mono && (
         <ModeMenu modes={modes} current={current} labels={LABEL} hints={HINT} meter={(m) => (m.limit === null ? "Unlimited" : `${tokens(m.used)} / ${tokens(m.limit)}`)} onPick={pickAiMode} />
       )}

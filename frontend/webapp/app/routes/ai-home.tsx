@@ -138,7 +138,8 @@ export default function AiHome() {
           </svg>
           History
         </button>
-        {started && (
+        {/* Mono keeps New chat in the corner at all times: its Customize button is in the message box. */}
+        {(started || mono) && (
           <button type="button" onClick={newChat} className="press reveal lg lg-hover flex items-center gap-1.5 rounded-full px-3 py-1 text-label text-ex-text-2 hover:text-ex-text">
             <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <path d="M12 5v14M5 12h14" />
@@ -146,15 +147,17 @@ export default function AiHome() {
             New chat
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setCustomizeOpen(true)}
-          aria-haspopup="dialog"
-          className="press lg lg-hover flex items-center gap-1.5 rounded-full px-3 py-1 text-label text-ex-text-2 hover:text-ex-text"
-        >
-          <SlidersIcon className="size-3.5" />
-          Customize
-        </button>
+        {!mono && (
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen(true)}
+            aria-haspopup="dialog"
+            className="press lg lg-hover flex items-center gap-1.5 rounded-full px-3 py-1 text-label text-ex-text-2 hover:text-ex-text"
+          >
+            <SlidersIcon className="size-3.5" />
+            Customize
+          </button>
+        )}
         <CustomizeAiDialog open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
       </div>
 

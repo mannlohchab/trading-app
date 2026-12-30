@@ -1762,6 +1762,14 @@ html[data-nav="ai"]::view-transition-new(root) {
   .mono-composer:focus-within {
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 14px 34px -10px rgb(0 0 0 / 0.2);
   }
+  /* The chart panel's box: the same shape with a plain hairline. */
+  .mono-composer.mono-composer--plain,
+  .mono-composer.mono-composer--plain:focus-within {
+    border: 1px solid var(--color-ex-border);
+    background: var(--color-ex-card);
+    box-shadow: none;
+    animation: none;
+  }
   .mono-send {
     background: conic-gradient(from var(--send-turn), #54abfd, #a88cfd 12.5%, #f174d0 25%, #ff9387 42%, #ffe96c 62.5%, #ffb37a 75%, #f46ca8 87.5%, #54abfd);
     animation: mono-send 24s linear infinite;

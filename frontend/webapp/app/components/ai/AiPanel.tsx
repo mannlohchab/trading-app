@@ -4,18 +4,36 @@
 // trendlines) land on the chart next to it.
 import { useState } from "react";
 import { intervalLabel } from "../chart/ChartToolbar";
-import { useAiActions } from "../../lib/ai-chat";
+import { useAiActions, useAiChat } from "../../lib/ai-chat";
+import { useStyle } from "../../lib/theme";
 import { useTradingStore } from "../../lib/trading-store";
 import { CloseIcon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AiAvatar } from "../ui/AiAvatar";
 import { ChatHistory, ChatLog, Composer } from "./chat-parts";
-import { CustomizeAiButton } from "./CustomizeAi";
+import { CustomizeAiButton, CustomizeAiDialog } from "./CustomizeAi";
+
+/** Mono header: where this chat is. On its own, so a streaming reply re-renders only this. */
+function Crumbs({ context }: { context: string }) {
+  const started = useAiChat().messages.length > 0;
+  return (
+    <p className="flex min-w-0 items-center gap-2 whitespace-nowrap text-label text-ex-muted" title="The assistant sees this chart: its pair, timeframe, indicators and drawings">
+      <span>Chart</span>
+      <span aria-hidden className="opacity-50">/</span>
+      <span className="truncate">{context}</span>
+      <span aria-hidden className="opacity-50">/</span>
+      <span className="text-ex-text">{started ? "Chat" : "New chat"}</span>
+    </p>
+  );
+}
 
 export function AiPanel({ onClose }: { onClose: () => void }) {
   const { symbol, interval } = useTradingStore();
   const { newChat, send } = useAiActions();
   const [showHistory, setShowHistory] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const mono = useStyle() === "mono";
+  const context = `${symbol} · ${intervalLabel(interval)}`;
 
   const suggestions = [
     `Add RSI and Bollinger Bands to ${symbol} and explain what they show`,
@@ -27,13 +45,19 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   return (
     <section className="flex h-full min-h-0 flex-col bg-ex-panel" aria-label="TradingGurukul AI">
       <header className="flex h-[44px] shrink-0 items-center gap-2 border-b border-ex-border pl-3 pr-1.5">
-        <AiAvatar className="size-5" />
-        <span className="font-semibold text-ex-text">TradingGurukul AI</span>
-        <span className="ml-1 truncate rounded-full bg-ex-panel-2 px-2 py-0.5 font-mono text-micro text-ex-muted" title="The assistant sees this chart: its pair, timeframe, indicators and drawings">
-          {symbol} · {intervalLabel(interval)}
-        </span>
+        {mono ? (
+          <Crumbs context={context} />
+        ) : (
+          <>
+            <AiAvatar className="size-5" />
+            <span className="font-semibold text-ex-text">TradingGurukul AI</span>
+            <span className="ml-1 truncate rounded-full bg-ex-panel-2 px-2 py-0.5 font-mono text-micro text-ex-muted" title="The assistant sees this chart: its pair, timeframe, indicators and drawings">
+              {symbol} · {intervalLabel(interval)}
+            </span>
+          </>
+        )}
         <div className="ml-auto flex items-center">
-          <CustomizeAiButton />
+          {!mono && <CustomizeAiButton />}
           <IconButton label="Chart chat history" active={showHistory} onClick={() => setShowHistory((v) => !v)}>
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2" />
@@ -62,6 +86,13 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         <ChatLog
           className="flex-1 px-4 py-4"
           empty={
+            mono ? (
+              <div className="mono-ui flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
+                <AiAvatar className="size-8" />
+                <p className="font-['Newsreader_Variable',serif] text-title leading-tight text-ex-text">New chat with TradingGurukul</p>
+                <p className="max-w-[280px] text-label text-ex-muted">Ask anything about this chart, its indicators or your drawings.</p>
+              </div>
+            ) : (
             <div className="flex h-full flex-col justify-end gap-4 pb-1">
               <div>
                 <AiAvatar className="mb-3 size-9" />
@@ -84,12 +115,18 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
             </div>
+            )
           }
         />
       )}
 
-      <div className="shrink-0 border-t border-ex-border p-3">
-        <Composer contextLabel={`${symbol} · ${intervalLabel(interval)}`} placeholder={`Ask about this ${symbol} chart…`} />
+      <div className={`shrink-0 p-3 ${mono ? "" : "border-t border-ex-border"}`}>
+        {mono ? (
+          <Composer variant="panel" contextLabel={context} placeholder={`Ask about this ${symbol} chart…`} examples={suggestions} onCustomize={() => setCustomizeOpen(true)} />
+        ) : (
+          <Composer contextLabel={context} placeholder={`Ask about this ${symbol} chart…`} />
+        )}
+        <CustomizeAiDialog open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
         <p className="mt-1.5 px-1 text-micro text-ex-muted">Educational information, not investment advice.</p>
       </div>
     </section>
