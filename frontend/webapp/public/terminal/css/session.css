@@ -58,5 +58,5 @@ body.bt-session #rtpanel [data-a="ticket"] { display: none; }
 body.bt-session #rtpanel .rt-title { order: 0; }
 body.bt-session #rtpanel .rt-head > span[style] { order: 1; }
 body.bt-session #rtpanel .rt-kv { order: 2; }
-body.bt-session #rtpanel .rt-bal { order: 3; }
+body.bt-session #rtpanel :is(.rt-bal, .rt-unr) { display: none; }
 body.bt-session #rtpanel .rt-win { order: 4; }

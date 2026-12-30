@@ -762,7 +762,7 @@ export class Replay {
         <button class="rt-title" data-a="toggle" title="${this.panelOpen ? 'Minimise' : 'Expand'}">Reviewing ${esc(this.session.name)} <span class="rt-chev${this.panelOpen ? ' open' : ''}">${IC.chev}</span></button>
         ${this.session.symbols.length > 1 ? `<label class="rt-qty" title="Session symbol (the active chart follows it)">Symbol <select class="select" data-a="sym">${this.session.symbols.map(k => `<option value="${esc(k)}" ${k === this.ins.key ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>` : ''}
         <span class="rt-bal" title="Balance at this point of the replay">${esc(this.money(sum.balance))}</span>
-        <span class="rt-kv"><small>Unrealized PnL</small><b class="${col(unr)}">${esc(this.money(unr, true))}</b></span>
+        <span class="rt-kv rt-unr"><small>Unrealized PnL</small><b class="${col(unr)}">${esc(this.money(unr, true))}</b></span>
         <span class="rt-kv"><small>Realized PnL</small><b class="${col(sum.realized)}">${esc(this.money(sum.realized, true))}</b></span>
         <span class="rt-kv"><small>Equity</small><b>${esc(this.money(sum.balance + unr))}</b></span>
         <span class="rt-kv"><small>Trades closed</small><b>${sum.closed} of ${sum.total}</b></span>
@@ -1323,7 +1323,7 @@ export class Replay {
         <button class="rt-title" data-a="toggle" title="${this.panelOpen ? 'Minimise' : 'Expand'}">${this.session ? esc(this.session.name) : 'Replay Trading'} <span class="rt-chev${this.panelOpen ? ' open' : ''}">${IC.chev}</span></button>
         ${symSel}
         <span class="rt-bal" data-v="bal" title="Balance (starting capital + realized P&L - charges)">${esc(this.money(s.balance))}</span>
-        <span class="rt-kv"><small>Unrealized PnL</small><b class="${col(s.unrealized)}" data-v="unr">${esc(this.money(s.unrealized, true))}</b></span>
+        <span class="rt-kv rt-unr"><small>Unrealized PnL</small><b class="${col(s.unrealized)}" data-v="unr">${esc(this.money(s.unrealized, true))}</b></span>
         <span class="rt-kv"><small>Realized PnL</small><b class="${col(s.realized)}" data-v="real">${esc(this.money(s.realized, true))}</b></span>
         <span class="rt-kv"><small>Charges</small><b data-v="chg">${esc(this.money(s.charges))}</b></span>
         <span class="rt-kv"><small>Equity</small><b data-v="eq">${esc(this.money(s.equity))}</b></span>
