@@ -70,6 +70,7 @@ export type TerminalCell = {
   chart: TerminalChart;
   drawings: {
     items: TerminalDrawing[];
+    selected(): TerminalDrawing | null | undefined;
     store: TerminalDrawingStore;
     /** Cursors draw these marks on the chart (drawings/ai-cursors.js); the label is shown on each cursor. */
     animate?(marks: { id: string; label: string }[]): void;
@@ -117,6 +118,7 @@ export type TerminalApp = {
   emit(event: "paper", detail: { event: "local" }): void;
   /** The liquidity heatmap: the pair whose order book it wants, and where the books go. */
   liquidity: { key: string | null; push(key: string, book: { time: number; bids: [number, number][]; asks: [number, number][] }): void };
+  planToTicket(cell: TerminalCell, drawing: TerminalDrawing): void;
   openSymbol(key: string, tf?: string): void;
   setTf(cell: TerminalCell, tf: string): Promise<void>;
   setTheme(theme: "dark" | "light"): void;

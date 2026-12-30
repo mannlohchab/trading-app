@@ -103,6 +103,16 @@ function Terminal() {
   const openTool = (tool: DockTool) => {
     if (layout.dockTool !== tool) setTool(tool);
   };
+  const toggleTrade = () => {
+    const terminal = currentTerminal();
+    const cell = terminal?.activeCell;
+    const drawing = !layout.orderOpen && cell?.drawings.selected();
+    if (terminal && cell && drawing && !drawing.hidden && (drawing.tool === "long" || drawing.tool === "short")) {
+      terminal.planToTicket(cell, drawing);
+      return;
+    }
+    setPanel("order", !layout.orderOpen);
+  };
   const openTicket = (side: Side) => {
     if (!canTrade) return;
     setOrderSideFocus(side);
@@ -205,7 +215,7 @@ function Terminal() {
       )}
       <RightDock
         tradeOpen={canTrade && layout.orderOpen}
-        onToggleTrade={canTrade ? () => setPanel("order", !layout.orderOpen) : undefined}
+        onToggleTrade={canTrade ? toggleTrade : undefined}
         aiOpen={layout.aiOpen}
         onToggleAi={() => setPanel("ai", !layout.aiOpen)}
         dockTool={layout.dockTool}
