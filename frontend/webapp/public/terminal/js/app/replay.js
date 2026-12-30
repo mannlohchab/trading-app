@@ -1283,6 +1283,7 @@ export class Replay {
   bodyHTML() {
     const books = this._books(), tm = t => t == null ? '' : `${util.fmtDate(t)} ${util.fmtTime(t, true)}`;
     const decOf = key => key === this.ins.key ? this.dec : util.decimalsFor(this.account?.get(key)?.ins.tick || 0.05);
+    const exitLabel = f => `${f.open ? (f.closed ? 'Partial · ' : 'Open') : ''}${esc(f.reason === 'PARTIAL' || f.reason === 'MANUAL' ? 'Manual' : f.reason || '')}`;
     const P = (v, key) => v == null ? '' : fmtPrice(v, decOf(key));
     if (!books.some(([, b]) => b.fills.length || b.orders.length)) return `<div class="rt-empty"><div>Make a trade to get started</div><div class="rt-empty-btns"><button class="rt-btn sell big" data-a="sell">Sell</button><button class="rt-btn buy big" data-a="buy">Buy</button></div></div>`;
     if (this.tab === 'positions') {
@@ -1299,17 +1300,18 @@ export class Replay {
     if (this.tab === 'orders') {
       const rows = books.flatMap(([key, b]) => panelOrders(b).map(o => [key, o])).sort((a, b) => (b[1].created ?? 0) - (a[1].created ?? 0) || b[1].id - a[1].id);
       if (!rows.length) return '<div class="rt-none">No orders</div>';
-      return `<table class="rt-t"><thead><tr><th>Symbol</th><th>Side</th><th>Type</th><th>Qty</th><th>Limit price</th><th>Stop price</th><th>Fill price</th><th>Take profit</th><th>Stop loss</th><th>Status</th><th>Placed (replay time)</th><th></th></tr></thead><tbody>
+      return `<table class="rt-t"><thead><tr><th>Symbol</th><th>Side</th><th>Type</th><th>Qty</th><th>Limit price</th><th>Stop price</th><th>Fill price</th><th>Take profit</th><th>Stop loss</th><th>Status</th><th>Closed qty</th><th>Avg exit price</th><th>Exit reason</th><th>Placed (replay time)</th><th></th></tr></thead><tbody>
         ${rows.map(([key, o]) => `<tr><td>${esc(this._display(key))}</td><td class="${o.side === 'BUY' ? 'buy' : 'sell'}">${o.side === 'BUY' ? 'Buy' : 'Sell'}</td><td>${{ MARKET: 'Market', LIMIT: 'Limit', 'SL-M': 'Stop', SL: 'Stop limit' }[o.otype]}</td>
           <td>${fmtQty(o.qty)}</td><td>${P(o.price, key)}</td><td>${P(o.trigger, key)}</td><td>${P(o.fill_price, key)}</td><td>${P(o.tp, key)}</td><td>${P(o.sl, key)}</td>
-          <td class="rt-st ${o.status.toLowerCase()}" title="${esc(o.reject_reason || o.note || '')}">${o.status === 'OPEN' ? 'Working' : o.status[0] + o.status.slice(1).toLowerCase()}</td><td>${tm(o.created)}</td>
+          <td class="rt-st ${o.status.toLowerCase()}" title="${esc(o.reject_reason || o.note || '')}">${o.status === 'OPEN' ? 'Working' : o.status[0] + o.status.slice(1).toLowerCase()}</td>
+          <td>${o.trade ? fmtQty(o.trade.closed) : '—'}</td><td>${P(o.trade?.exitPrice, key)}</td><td>${o.trade ? exitLabel(o.trade) : '—'}</td><td>${tm(o.created)}</td>
           <td>${o.status === 'OPEN' || o.status === 'TRIGGERED' ? `<button class="btn sm" data-a="cancel" data-key="${esc(key)}" data-id="${o.id}">Cancel</button>` : ''}${o.children.map(c => `<button class="btn sm" data-a="cancel" data-key="${esc(key)}" data-id="${c.id}">Cancel ${c.otype === 'LIMIT' ? 'TP' : 'SL'}</button>`).join(' ')}</td></tr>`).join('')}</tbody></table>`;
     }
     const rows = books.flatMap(([key, b]) => panelHistory(b).map(f => [key, f])).sort((a, b) => (b[1].updated ?? 0) - (a[1].updated ?? 0));
     return `<table class="rt-t"><thead><tr><th>Entry time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Avg fill price</th><th>Take profit</th><th>Stop loss</th><th>Closed qty</th><th>Avg exit price</th><th>Exit time</th><th>Exit reason</th><th>Charges</th><th>Realized PnL</th></tr></thead><tbody>
       ${rows.map(([key, f]) => `<tr><td>${tm(f.ts)}</td><td>${esc(this._display(key))}</td><td class="${f.side === 'BUY' ? 'buy' : 'sell'}">${f.side === 'BUY' ? 'Buy' : 'Sell'}</td><td>${fmtQty(f.qty)}</td><td>${P(f.price, key)}</td><td>${P(f.tp, key)}</td><td>${P(f.sl, key)}</td>
         <td>${fmtQty(f.closed)}</td><td>${P(f.exitPrice, key)}</td><td>${f.closed ? tm(f.updatedExit) : '—'}</td>
-        <td>${f.open ? (f.closed ? 'Partial · ' : 'Open') : ''}${esc(f.reason === 'PARTIAL' || f.reason === 'MANUAL' ? 'Manual' : f.reason || '')}</td><td>${esc(this.money(f.charges))}</td>
+        <td>${exitLabel(f)}</td><td>${esc(this.money(f.charges))}</td>
         <td class="${f.realized > 0 ? 'up' : f.realized < 0 ? 'down' : ''}">${f.realized == null ? '—' : esc(this.money(f.realized, true))}</td></tr>`).join('')}</tbody></table>`;
   }
   async onPanelClick(e) {

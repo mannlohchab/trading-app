@@ -216,6 +216,7 @@ test('panel combines partial closes and apportions reversal fees', () => {
   b.place({ side: 'BUY', qty: 4, otype: 'MARKET' }, 97, 3);
   b.closePosition(99, 4);
   const rows = panelHistory(b);
+  expect(panelOrders(b)).toMatchObject([{ side: "SELL", qty: 3 }, { side: "BUY", qty: 2 }]);
   expect(rows).toMatchObject([{ qty: 3, exitPrice: 96, realized: 12, reason: 'REVERSAL' }, { qty: 2, price: 97, realized: 4, reason: 'MANUAL' }]);
   rows.forEach((row, i) => expect(row.charges).toBeCloseTo(b.roundTrips[i].charges, 9));
 });
@@ -227,4 +228,16 @@ test('panel clears removed stops and merges a short take profit', () => {
   expect(panelOrders(b)[0].sl).toBeNull();
   b.onEntry({ t: 3, o: 100, h: 100, l: 89, c: 90 });
   expect(panelHistory(b)).toMatchObject([{ side: 'SELL', qty: 2, exitPrice: 90, reason: 'TP', realized: 20 }]);
+});
+
+test('Orders retains the entry through partial and full manual closes', () => {
+  const b = mkBook();
+  const entry = b.place({ side: 'BUY', qty: 4, otype: 'MARKET', sl: 95, tp: 110 }, 100, 1);
+  const exit = b.place({ side: 'SELL', qty: 2, otype: 'LIMIT', price: 105 }, 100, 2);
+  expect(panelOrders(b).map(o => o.id)).toContain(exit.id);
+  b.onEntry({ t: 3, o: 100, h: 105, l: 99, c: 105 });
+  expect(panelOrders(b)).toMatchObject([{ id: entry.id, qty: 4, trade: { closed: 2, open: true } }]);
+  b.closePosition(103, 4);
+  expect(panelOrders(b)).toMatchObject([{ id: entry.id, qty: 4, fill_price: 100, trade: { closed: 4, exitPrice: 104, reason: 'MANUAL', realized: 16 } }]);
+  expect(b.fills).toHaveLength(3);
 });

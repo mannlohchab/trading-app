@@ -377,7 +377,7 @@ export class ReplayBook {
 
 // Keep the execution ledger intact. Explicit removals clear the displayed level,
 // while automatic OCO/position cleanup preserves the last bracket settings.
-export function panelOrders(book) {
+function parentOrders(book) {
   const parents = new Map(book.orders.filter(o => !o.parent_id && o.status !== 'CANCELLED')
     .map(o => [o.id, { ...o, children: [] }]));
   for (const child of book.orders) {
@@ -387,13 +387,29 @@ export function panelOrders(book) {
     parent[tp ? 'tp' : 'sl'] = child.cancelled != null ? null : tp ? child.price : child.trigger;
     if (OPEN_ST.includes(child.status)) parent.children.push(child);
   }
-  return [...parents.values()];
+  return parents;
+}
+
+export function panelOrders(book) {
+  const parents = parentOrders(book);
+  const rows = [...parents.values()].filter(o => o.status !== 'FILLED');
+  for (const trade of tradeRows(book, parents)) {
+    const entry = trade.entries[0];
+    if (!entry) continue;
+    rows.push({ ...entry, qty: trade.qty, fill_price: trade.price, trade,
+      tp: trade.tp ?? null, sl: trade.sl ?? null,
+      children: trade.entries.flatMap(o => o.children) });
+  }
+  return rows;
 }
 
 // Replay fills into a scratch position so older snapshots also get one row
 // per round trip. A reversal splits the quantity and fee across two rows.
 export function panelHistory(book) {
-  const orders = new Map(panelOrders(book).map(o => [o.id, o]));
+  return tradeRows(book, parentOrders(book));
+}
+
+function tradeRows(book, orders) {
   const rows = [], pos = newPos();
   let row;
   for (const f of book.fills) {
@@ -413,7 +429,7 @@ export function panelHistory(book) {
     const added = f.qty - (exit?.qty ?? 0);
     if (added <= 0) continue;
     if (!row) {
-      row = { ts: f.ts, side: f.side, open: true, qty: 0, closed: 0, entryValue: 0, exitValue: 0, charges: 0 };
+      row = { entries: [], ts: f.ts, side: f.side, open: true, qty: 0, closed: 0, entryValue: 0, exitValue: 0, charges: 0 };
       rows.push(row);
     }
     row.updated = f.ts;
@@ -421,7 +437,8 @@ export function panelHistory(book) {
     row.qty += added;
     row.price = row.entryValue / row.qty;
     row.charges += f.charges * added / f.qty;
-    const order = orders.get(f.order_id);
+    const order = orders.get(f.order_id ?? f.id);
+    if (order) row.entries.push(order);
     if (order?.tp != null) row.tp = order.tp;
     if (order?.sl != null) row.sl = order.sl;
   }
