@@ -1812,6 +1812,127 @@ html[data-nav="ai"]::view-transition-new(root) {
   }
 }
 
+/* Mono portfolio: the pages run edge to edge in the frame, figures and rows are split by hairlines,
+   and numbers are set in Inter. */
+:root[data-style="mono"] .mono-portfolio {
+  .font-mono {
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Tabs: flat, with a quiet bordered thumb. */
+  [role="tablist"] {
+    gap: 4px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    white-space: nowrap;
+  }
+  [role="tablist"] > span[aria-hidden] {
+    top: 0;
+    bottom: 0;
+    border: 1px solid var(--color-ex-border);
+    border-radius: 6px;
+    background: var(--mono-active);
+    box-shadow: none;
+  }
+  [role="tab"] {
+    height: 28px;
+    border-radius: 6px;
+    padding-inline: 10px;
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  header [aria-haspopup="menu"],
+  header > div > button {
+    height: 28px;
+    border: 1px solid var(--color-ex-border);
+    border-radius: 6px;
+    background: transparent;
+    font-size: 13px;
+    font-weight: 400;
+  }
+  header [aria-haspopup="menu"]:hover,
+  header > div > button:hover {
+    background: var(--color-ex-hover);
+  }
+
+  /* A prop challenge's cards: the frame's corner and lighter figures. */
+  section[aria-label="Prop firm challenge"] {
+    .surface {
+      border-radius: 8px;
+    }
+    .font-semibold {
+      font-weight: 440;
+    }
+  }
+
+  /* The figures: one row of cells, no cards. */
+  .mono-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    overflow: hidden;
+    border-bottom: 1px solid var(--color-ex-border);
+  }
+  .mono-strip > * {
+    margin: 0 -1px -1px 0;
+    border: 0;
+    border-right: 1px solid var(--color-ex-border);
+    border-bottom: 1px solid var(--color-ex-border);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    padding: 14px 20px;
+  }
+  .mono-strip .surface > div:nth-child(2) {
+    font-size: 18px;
+    font-weight: 400;
+    letter-spacing: normal;
+  }
+  .mono-strip .surface > div:nth-child(n + 2) {
+    margin-top: 4px;
+  }
+  .mono-strip .surface > div:nth-child(3) {
+    font-size: 12px;
+  }
+
+  /* Tables: a full grid of 40px rows. */
+  table {
+    border-bottom: 1px solid var(--color-ex-border);
+  }
+  table tr {
+    border-bottom: 1px solid var(--color-ex-border);
+  }
+  table :is(th, td) {
+    height: 40px;
+    border-right: 1px solid var(--color-ex-border);
+    padding: 4px 12px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  table :is(th, td):last-child {
+    border-right: 0;
+  }
+  table th {
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  table td .text-body {
+    font-size: 13px;
+    font-weight: 400;
+  }
+  table td.row-no {
+    color: var(--color-ex-muted);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  table button.rounded-full {
+    border-radius: 6px;
+  }
+}
+
 @property --send-turn {
   syntax: "<angle>";
   inherits: false;

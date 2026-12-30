@@ -8,6 +8,7 @@ import { PortfolioWaves } from "../components/bg/PortfolioWaves";
 import { ChallengeDashboard } from "../components/portfolio/ChallengeDashboard";
 import { ViewOnChartButton, useViewOnChart } from "../components/portfolio/ViewOnChart";
 import { MarginCallNotice, paperMoney } from "../components/portfolio/AccountMargin";
+import { MarginBar, MonoFrame } from "../components/portfolio/MonoPortfolio";
 import type { AccountsDialogMode } from "../components/portfolio/PaperAccountSettings";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
 import { ProtectionCell } from "../components/portfolio/ProtectionCell";
@@ -21,6 +22,7 @@ import { tradeHistory } from "../lib/trade-history";
 import { journalTrades } from "../lib/trade-journal";
 import { formatDateTime, formatUsd } from "../lib/format";
 import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
+import { useStyle } from "../lib/theme";
 import { useTradingStore } from "../lib/trading-store";
 import type { Order } from "../lib/types";
 import { OrderId } from "../components/trades/OrderId";
@@ -42,32 +44,27 @@ export default function PortfolioPage() {
   const [accountsDialog, setAccountsDialog] = useState<AccountsDialogMode | null>(null);
   const navigate = useNavigate();
   const { send } = useAiActions();
+  const mono = useStyle() === "mono";
+  const [monoTab, setMonoTab] = useState<"positions" | "open" | "history" | "journal">("positions");
 
-  return (
-    <div className="relative h-full min-h-0">
-      <PortfolioWaves />
-      <Page
-        title="Portfolio"
-      subtitle={accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with virtual funds."}
-      actions={
-        <>
-          {accounts.length > 0 && <AccountSelect align="bottom-end" className="w-56" onAddAccount={() => setAccountsDialog("create")} />}
-          <button
-            type="button"
-            onClick={() => {
-              navigate("/home");
-              void send("Review my paper portfolio: what am I exposed to, how are my positions doing, and what risks should I watch?", { page: "home" });
-            }}
-            className="press sheen rounded-full bg-fg/[0.08] px-4 py-1.5 text-label font-medium text-ex-text hover:bg-fg/[0.12]"
-          >
-            Review with AI
-          </button>
-          <PortfolioTabs value="overview" dialog={accountsDialog} onDialog={setAccountsDialog} />
-        </>
-      }
+  const subtitle = accountStale ? "Showing the last loaded values; reconnecting…" : "Your paper trading account. Practice with virtual funds.";
+  const accountSelect = accounts.length > 0 && <AccountSelect align="bottom-end" className="w-56" onAddAccount={() => setAccountsDialog("create")} />;
+  const review = (
+    <button
+      type="button"
+      onClick={() => {
+        navigate("/home");
+        void send("Review my paper portfolio: what am I exposed to, how are my positions doing, and what risks should I watch?", { page: "home" });
+      }}
+      className="press sheen rounded-full bg-fg/[0.08] px-4 py-1.5 text-label font-medium text-ex-text hover:bg-fg/[0.12]"
     >
-      {accountStatus === "ready" && account?.challenge && <ChallengeDashboard account={account} challenge={account.challenge} />}
-      <div className="stagger mb-6 grid grid-cols-4 gap-3 max-lg:grid-cols-2">
+      Review with AI
+    </button>
+  );
+  const tabs = <PortfolioTabs value="overview" dialog={accountsDialog} onDialog={setAccountsDialog} />;
+  const challenge = accountStatus === "ready" && account?.challenge && <ChallengeDashboard account={account} challenge={account.challenge} />;
+  const stats = (
+    <>
         {accountStatus === "error" ? (
           <p role="alert" className="surface col-span-full rounded-2xl px-5 py-6 text-center text-body text-ex-down">
             Your paper account couldn't be loaded{accountError ? `: ${accountError}` : "."} Retrying automatically…
@@ -77,9 +74,9 @@ export default function PortfolioPage() {
         ) : (
           <>
             <Stat label="Equity" value={account.equity == null ? "—" : paperMoney(account, account.equity)} hint="At current prices" />
-            <Stat label="Free margin" value={paperMoney(account, account.available)} />
-            <Stat label="Used margin" value={paperMoney(account, account.usedMargin)} />
-            <Stat label="Margin level" value={account.marginLevel == null ? "—" : `${formatUsd(account.marginLevel)}%`} />
+            {!mono && <Stat label="Free margin" value={paperMoney(account, account.available)} />}
+            {!mono && <Stat label="Used margin" value={paperMoney(account, account.usedMargin)} />}
+            {!mono && <Stat label="Margin level" value={account.marginLevel == null ? "—" : `${formatUsd(account.marginLevel)}%`} />}
             <Stat
               label={
                 <button
@@ -99,43 +96,78 @@ export default function PortfolioPage() {
                 : account.totalPnlPct == null ? undefined : `${account.totalPnlPct >= 0 ? "+" : ""}${account.totalPnlPct.toFixed(2)}% since start`}
             />
             <Stat label="Realized" value={signed(account.realizedPnl)} tone={toneOf(account.realizedPnl)} hint={`${paperMoney(account, account.fees)} paid in fees`} />
+            {mono && <Stat label="Margin level" value={account.marginLevel == null ? "—" : `${formatUsd(account.marginLevel)}%`} />}
             {account.totalSwap != null && <Stat label="Overnight costs" value={paperMoney(account, account.totalSwap)} hint="Included in total P&L" />}
           </>
         )}
-      </div>
+    </>
+  );
+  const orderCount = openOrders.length + stopOrders.length;
+  const orderTabs = [
+    { id: "open" as const, label: `Open orders${orderCount ? ` (${orderCount})` : ""}` },
+    { id: "history" as const, label: "History" },
+    { id: "journal" as const, label: `Journal${journal.length ? ` (${journal.length})` : ""}` },
+  ];
+  const tabBody = (id: "open" | "history" | "journal") =>
+    id === "open" ? <OpenOrdersTable orders={[...openOrders, ...stopOrders]} /> : id === "history" ? <HistoryTable /> : <TradeNotes trades={journal} />;
 
-      {account?.marginCallAt && <div className="mb-6"><MarginCallNotice account={account} /></div>}
-      <Panel title="Positions" padded={false} className="reveal mb-6 [--i:4]">
-        <PositionsTable />
-      </Panel>
-
-      <Panel
-        padded={false}
-        className="reveal [--i:5]"
-        title={
+  if (mono) {
+    return (
+      <MonoFrame actions={<>{accountSelect}{review}</>} tabs={tabs}>
+        {accountStale && <p role="status" className="border-b border-ex-border px-5 py-2 text-label text-ex-muted">{subtitle}</p>}
+        {challenge && <div className="border-b border-ex-border px-5 pt-5 max-md:px-3">{challenge}</div>}
+        <div className="mono-strip">{stats}</div>
+        {account && accountStatus === "ready" && <MarginBar account={account} />}
+        {account?.marginCallAt && <div className="border-b border-ex-border px-5 py-3"><MarginCallNotice account={account} /></div>}
+        <div className="flex min-h-11 items-center overflow-x-auto border-b border-ex-border px-3">
           <Segmented
-            label="Orders and journal"
-            value={tab}
-            onChange={setTab}
-            options={[
-              { id: "open", label: `Open orders${openOrders.length + stopOrders.length ? ` (${openOrders.length + stopOrders.length})` : ""}` },
-              { id: "history", label: "History" },
-              { id: "journal", label: `Journal${journal.length ? ` (${journal.length})` : ""}` },
-            ]}
+            label="Positions, orders and journal"
+            value={monoTab}
+            onChange={setMonoTab}
+            options={[{ id: "positions" as const, label: `Positions${positions.length ? ` (${positions.length})` : ""}` }, ...orderTabs]}
           />
+        </div>
+        {monoTab === "positions" ? <PositionsTable /> : tabBody(monoTab)}
+      </MonoFrame>
+    );
+  }
+
+  return (
+    <div className="relative h-full min-h-0">
+      <PortfolioWaves />
+      <Page
+        title="Portfolio"
+        subtitle={subtitle}
+        actions={
+          <>
+            {accountSelect}
+            {review}
+            {tabs}
+          </>
         }
       >
-        {tab === "open" && <OpenOrdersTable orders={[...openOrders, ...stopOrders]} />}
-        {tab === "history" && <HistoryTable />}
-        {tab === "journal" && <TradeNotes trades={journal} />}
-      </Panel>
-    </Page>
+        {challenge}
+        <div className="stagger mb-6 grid grid-cols-4 gap-3 max-lg:grid-cols-2">{stats}</div>
+
+        {account?.marginCallAt && <div className="mb-6"><MarginCallNotice account={account} /></div>}
+        <Panel title="Positions" padded={false} className="reveal mb-6 [--i:4]">
+          <PositionsTable />
+        </Panel>
+
+        <Panel padded={false} className="reveal [--i:5]" title={<Segmented label="Orders and journal" value={tab} onChange={setTab} options={orderTabs} />}>
+          {tabBody(tab)}
+        </Panel>
+      </Page>
     </div>
   );
 }
 
 const TH = "px-5 py-2 text-left text-micro font-medium uppercase tracking-wide text-ex-muted";
 const TD = "px-5 py-3 font-mono text-body text-ex-text";
+
+/** Mono numbers its rows, like a sheet; Graphite hides the column. */
+const RowNoHead = () => <th aria-label="Row" className="hidden w-11 mono:table-cell" />;
+const RowNo = ({ n }: { n: number }) => <td className="row-no hidden mono:table-cell">{n}</td>;
 
 function PositionsTable() {
   const { positions, closePosition, accountStatus, account } = useTradingStore();
@@ -152,6 +184,7 @@ function PositionsTable() {
       <table className="w-full min-w-[720px]">
         <thead>
           <tr className="border-b border-fg/[0.05]">
+            <RowNoHead />
             <th className={TH}>Pair</th>
             <th className={`${TH} text-right`}>Size</th>
             <th className={`${TH} text-right`}>Entry</th>
@@ -162,8 +195,9 @@ function PositionsTable() {
           </tr>
         </thead>
         <tbody className="divide-y divide-fg/[0.05]">
-          {positions.map((p) => (
+          {positions.map((p, i) => (
             <tr key={p.id} onClick={() => viewOnChart(positionTrade(p))} className="cursor-pointer transition-colors hover:bg-fg/[0.02]">
+              <RowNo n={i + 1} />
               <td className="px-5 py-3">
                 <span className="text-body font-semibold text-ex-text">{p.symbol}</span>
                 <span className={`ml-2 rounded px-1.5 py-0.5 text-micro font-medium ${p.side === "long" ? "bg-ex-up-dim text-ex-up" : "bg-ex-down-dim text-ex-down"}`}>
@@ -227,6 +261,7 @@ function HistoryTable() {
       <table className="w-full min-w-[1040px]">
         <thead>
           <tr className="border-b border-fg/[0.05]">
+            <RowNoHead />
             <th className={HTH}>Pair</th>
             <th className={HTH}>Side · Type</th>
             <th className={`${HTH} text-right`}>Entry price</th>
@@ -239,12 +274,13 @@ function HistoryTable() {
           </tr>
         </thead>
         <tbody className="divide-y divide-fg/[0.05]">
-          {rows.map((row) => {
+          {rows.map((row, i) => {
             const { order: o, entry, exit, stopLoss, takeProfit, position } = row;
             const trade = tradeOfRow(row);
             const size = (units: number) => formatPaperSize(units, o.symbol, o.exchange);
             return (
               <tr key={o.id} onClick={trade ? () => viewOnChart(trade) : undefined} className={`whitespace-nowrap transition-colors hover:bg-fg/[0.02] ${trade ? "cursor-pointer" : ""}`}>
+                <RowNo n={i + 1} />
                 <td className="py-3 pl-5 pr-4">
                   <div className="text-body font-semibold text-ex-text">{o.symbol}</div>
                   <div className="text-micro text-ex-muted">{formatDateTime(o.createdAt)}</div>
@@ -283,6 +319,7 @@ function OpenOrdersTable({ orders }: { orders: Order[] }) {
       <table className="w-full min-w-[920px]">
         <thead>
           <tr className="border-b border-fg/[0.05]">
+            <RowNoHead />
             <th className={TH}>Time</th>
             <th className={TH}>Pair</th>
             <th className={TH}>Side · Type</th>
@@ -295,10 +332,11 @@ function OpenOrdersTable({ orders }: { orders: Order[] }) {
           </tr>
         </thead>
         <tbody className="divide-y divide-fg/[0.05]">
-          {orders.slice(0, 100).map((o) => {
+          {orders.slice(0, 100).map((o, i) => {
             const trade = tradeOfOrder(o, positions);
             return (
             <tr key={o.id} onClick={trade ? () => viewOnChart(trade) : undefined} className={`transition-colors hover:bg-fg/[0.02] ${trade ? "cursor-pointer" : ""}`}>
+              <RowNo n={i + 1} />
               <td className="px-5 py-3 text-label text-ex-muted">{formatDateTime(o.createdAt)}</td>
               <td className="px-5 py-3 text-body font-semibold text-ex-text">{o.symbol}</td>
               <td className="px-5 py-3 text-body">

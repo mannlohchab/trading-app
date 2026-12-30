@@ -6,6 +6,7 @@ import type { Route } from "./+types/portfolio-analytics";
 import { AnalyticsView } from "../components/backtests/AnalyticsView";
 import { Badge, card, Checks, Empty, ErrorNote, FilterPill, Heading, Pager, primary, when } from "../components/backtests/ui";
 import { PortfolioWaves } from "../components/bg/PortfolioWaves";
+import { MonoFrame } from "../components/portfolio/MonoPortfolio";
 import { PortfolioTabs } from "../components/portfolio/PortfolioTabs";
 import { Page, Segmented } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
@@ -13,6 +14,7 @@ import { fetchTradeAnalytics, type PastTrade, type TradeAnalytics } from "../lib
 import { humanizeApiError } from "../lib/auth";
 import { durationParts } from "../lib/backtests/history";
 import { money, pct } from "../lib/backtests/stats";
+import { useStyle } from "../lib/theme";
 import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
 import { useTradingStore } from "../lib/trading-store";
 
@@ -38,6 +40,7 @@ export default function PortfolioAnalyticsPage() {
   const [loaded, setLoaded] = useState<{ accountId: string; data: TradeAnalytics } | null>(null);
   const [error, setError] = useState("");
   const [round, setRound] = useState(0);
+  const mono = useStyle() === "mono";
 
   const get = (k: string) => params.get(k) ?? "";
   const period: Period = PERIODS.find((p) => p.id === get("period"))?.id ?? "all";
@@ -100,10 +103,8 @@ export default function PortfolioAnalyticsPage() {
   );
 
   const s = data?.analytics.summary;
-  return (
-    <div className="relative h-full min-h-0">
-      <PortfolioWaves />
-      <Page title="Portfolio" subtitle="How your past paper trades went, after fees and overnight costs." actions={<PortfolioTabs value="analytics" />}>
+  const content = (
+    <>
         {accountStatus === "error" ? (
           <ErrorNote message={`Your paper account couldn't be loaded${accountError ? `: ${accountError}` : "."} Retrying automatically…`} />
         ) : error && !data ? (
@@ -158,6 +159,23 @@ export default function PortfolioAnalyticsPage() {
             )}
           </>
         )}
+    </>
+  );
+  const tabs = <PortfolioTabs value="analytics" />;
+
+  if (mono) {
+    return (
+      <MonoFrame tabs={tabs}>
+        <div className="px-5 py-4 max-md:px-3">{content}</div>
+      </MonoFrame>
+    );
+  }
+
+  return (
+    <div className="relative h-full min-h-0">
+      <PortfolioWaves />
+      <Page title="Portfolio" subtitle="How your past paper trades went, after fees and overnight costs." actions={tabs}>
+        {content}
       </Page>
     </div>
   );
