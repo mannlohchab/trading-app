@@ -532,9 +532,7 @@ export function makeDialogs(app) {
       const act = b.dataset.act, id = b.dataset.id;
       if (act === 'new') { close(); (window.top || window).location.href = '/backtests/new'; return; }
       if (act === 'open') {
-        b.disabled = true;
-        try { const s = await get('/api/replay/sessions/' + id); close(); app.startSessionReplay(s); }
-        catch (err) { b.disabled = false; toast(err.message, 'error'); }
+        (window.top || window).location.assign('/terminal/?session=' + encodeURIComponent(id));
         return;
       }
       if (act === 'archive') {

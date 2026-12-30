@@ -20,6 +20,7 @@ import { leg as chargeLeg } from './charges.js';
 import { planOrder } from './trade-line-math.js';
 import { orderTypeAt, roundTick, qtyStep, fmtQty, isGlobal } from './paper-math.js';
 import { scriptToIndicatorDef } from '../quant/script/interp.js';
+import { openFromUrl, rememberSidebar, restoreSidebar } from './replay-layout.js';
 import { Replay } from './replay.js';
 import { sessionClock } from './replay-session.js';
 import { renderLeftBar, renderFavBarEl, setHidden } from './lefttoolbar.js';
@@ -101,7 +102,8 @@ class App extends Emitter {
     // A session link: read its clock first, so the saved charts never draw candles from after it.
     const linked = await this.linkedSession();
     await this.loadWorkspace();
-    await this.openFromUrl(linked);
+    try { await openFromUrl(this, linked); }
+    catch (e) { toast(e.message || 'Could not open that link', 'warn'); }
     setInterval(() => { this.renderStatus(); for (const c of this.cells) if (c.chart.meta.intraday) c.chart.invalidate(); }, 1000);
     const ds = me.data_source || {};
     if (ds.warning) toast(ds.warning, 'warn', 9000);
@@ -123,17 +125,6 @@ class App extends Emitter {
       return session;
     } catch (e) { toast(e.message || 'Could not open that link', 'warn'); return null; }
   }
-  async openFromUrl(linked = null) {
-    const q = new URLSearchParams(location.search);
-    const session = q.get('session'), symbol = q.get('symbol'), review = q.get('review') === '1';
-    if (!session && !symbol) return;
-    history.replaceState(null, '', location.pathname);
-    try {
-      if (session) { if (linked) this.startSessionReplay(linked, { review }); }
-      else if (symbol) this.openSymbol(symbol, q.get('tf') || undefined);
-    } catch (e) { toast(e.message || 'Could not open that link', 'warn'); }
-  }
-
   async loadPrefs() { try { const l = await get('/api/docs/settings'); const p = l.find(x => x.name === 'prefs'); if (p) { this.prefsId = p.id; this.prefs = (await get('/api/docs/settings/' + p.id)).data; } } catch (_) { } }
   savePrefs = debounce(async () => { try { if (this.prefsId) await put('/api/docs/settings/' + this.prefsId, { data: this.prefs }); else this.prefsId = (await post('/api/docs/settings', { name: 'prefs', data: this.prefs })).id; } catch (_) { } }, 800);
 
@@ -212,6 +203,7 @@ class App extends Emitter {
   /** A backtesting session is on the chart, or opening. */
   inSession() { return !!this.replay?.session || this._anchorAt != null; }
   renderStrip() {
+    rememberSidebar(this);
     const el = document.getElementById('strip');
     const inSession = this.inSession();
     const right = PANELS.filter(p => p.area === 'right' && !p.admin && (!inSession || SESSION_PANELS.has(p.id)));
@@ -822,6 +814,7 @@ class App extends Emitter {
       for (let i = 0; i < 150 && !c.chart.raw.time.length; i++) await new Promise(r => setTimeout(r, 100));
       if (!c.chart.raw.time.length) return toast('No history is available for this session\'s symbol', 'warn');
       this.replay = new Replay(this, c, session, { review });
+      restoreSidebar(this);
     } finally { this._anchorAt = null; this.renderStrip(); }
     this.renderTop();
     await this.replay.startSession();

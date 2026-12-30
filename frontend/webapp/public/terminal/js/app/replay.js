@@ -1014,7 +1014,16 @@ export class Replay {
     this.bar?.remove(); this.panel?.remove();
     for (const c of this.app.cells) { if (c.chart.replayCut != null) { c.chart.setReplay(null); c.chart.scrollToEnd(); } }
     for (const c of this.app.cells) { if (c.chart.replayTrading) { c.chart.replayTrading = false; c.chart.invalidate(); } c.trading?.setReplayData(null); }
-    if (this.app.replay === this) this.app.replay = null;
+    if (this.app.replay === this) {
+      this.app.replay = null;
+      // A symbol change can end the session without navigating away.
+      if (this.session) {
+        const url = new URL(location.href);
+        url.searchParams.delete('session');
+        url.searchParams.delete('review');
+        history.replaceState(history.state, '', url);
+      }
+    }
     if (this.session) for (const c of this.app.cells) if (c.ins && c.feed.anchored) c.setSymbol(c.ins, c.tf);   // back to today's candles
     this.app.renderTop(); this.app.renderStrip(); this.app.refreshTrading();
   }
