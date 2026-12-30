@@ -10,6 +10,10 @@ import { AppearanceDialog } from "./ui/AppearanceDialog";
 /** Tools of our charting terminal, opened in its right panel, not in the page's dock. */
 export type TerminalTool = "details" | "calendar" | "news" | "script";
 
+/** Mono: rows and icons the size of the left sidebar's. */
+const MONO_BTN = "mono:size-7";
+const MONO_ICON = "mono:size-4 mono:stroke-2";
+
 interface RightDockProps {
   tradeOpen: boolean;
   onToggleTrade?: () => void;
@@ -37,8 +41,8 @@ function DockButton({
   children: ReactNode;
 }) {
   return (
-    <IconButton label={label} shortcut={shortcut} active={active} size="xl" tooltip="left" glass onClick={onClick}>
-      <Icon size={26} strokeWidth={1.5}>
+    <IconButton label={label} shortcut={shortcut} active={active} size="xl" tooltip="left" glass className={MONO_BTN} onClick={onClick}>
+      <Icon size={26} strokeWidth={1.5} className={MONO_ICON}>
         {children}
       </Icon>
     </IconButton>
@@ -57,12 +61,13 @@ function ThemeDockButton() {
         size="xl"
         tooltip={open ? false : "left"}
         glass
+        className={MONO_BTN}
         active={open}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <Icon size={22} strokeWidth={1.5}>
+        <Icon size={22} strokeWidth={1.5} className={MONO_ICON}>
           {pref === "light" ? (
             <>
               <circle cx="12" cy="12" r="4" />
@@ -99,12 +104,12 @@ export function RightDock({
   return (
     <nav
       aria-label="Panels"
-      className="relative flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden border-l border-ex-border bg-ex-panel py-2 no-scrollbar"
+      className="mono-ui relative flex w-14 shrink-0 flex-col items-center gap-1 mono:gap-0.5 overflow-y-auto overflow-x-hidden border-l border-ex-border bg-ex-panel py-2 no-scrollbar"
     >
       {onToggleTrade && (
         <button id="chart-trade-button" type="button" aria-expanded={tradeOpen} aria-controls={tradeOpen ? "paper-order-ticket" : undefined}
           onClick={onToggleTrade}
-          className="press my-1 rounded-md border border-ex-accent/40 bg-ex-accent/10 px-1.5 py-1.5 text-label font-semibold text-ex-accent-soft hover:bg-ex-accent/20 focus-visible:outline-ex-accent aria-expanded:bg-ex-accent/20">
+          className="press my-1 rounded-md border border-ex-accent/40 bg-ex-accent/10 px-1.5 py-1.5 text-label font-semibold mono:font-[440] text-ex-accent-soft hover:bg-ex-accent/20 focus-visible:outline-ex-accent aria-expanded:bg-ex-accent/20">
           Trade
         </button>
       )}
@@ -112,7 +117,7 @@ export function RightDock({
         <path d="M12 3.5 13.4 8 18 9.4 13.4 10.8 12 15.5 10.6 10.8 6 9.4 10.6 8 12 3.5z" />
         <path d="M18 14.5 18.7 16.6 20.8 17.3 18.7 18 18 20.1 17.3 18 15.2 17.3 17.3 16.6 18 14.5z" />
       </DockButton>
-      <Separator orientation="horizontal" className="!w-8" />
+      <Separator orientation="horizontal" className="!w-8 mono:!w-4" />
       <DockButton active={dockTool === "watchlist"} label="Watchlist" shortcut="Shift+W" onClick={() => onToggleTool("watchlist")}>
         <path d="M12 4.6 14.2 9l4.9.5-3.7 3.3 1 4.9L12 15.2l-4.4 2.5 1-4.9L4.9 9.5 9.8 9 12 4.6z" />
       </DockButton>
@@ -132,7 +137,7 @@ export function RightDock({
         <path d="M6 4h12v16H6z" />
         <path d="M9 4v16M12 8h3M12 11h3" />
       </DockButton>
-      <Separator orientation="horizontal" className="!w-8" />
+      <Separator orientation="horizontal" className="!w-8 mono:!w-4" />
       <DockButton active={termOn("details")} label="Symbol details" onClick={() => onTerminalTool("details")}>
         <circle cx="12" cy="12" r="8.5" />
         <path d="M12 11v5.5M12 7.6v.01" />
@@ -148,10 +153,10 @@ export function RightDock({
       <DockButton active={termOn("script")} label="Script editor" onClick={() => onTerminalTool("script")}>
         <path d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" />
       </DockButton>
-      <div className="mt-auto flex flex-col items-center gap-1">
+      <div className="mt-auto flex flex-col items-center gap-1 mono:gap-0.5">
         <ThemeDockButton />
-        <IconButton label="Keyboard shortcuts" shortcut="?" size="xl" tooltip="left" glass onClick={onShowShortcuts}>
-          <Icon size={22} strokeWidth={1.5}>
+        <IconButton label="Keyboard shortcuts" shortcut="?" size="xl" tooltip="left" glass className={MONO_BTN} onClick={onShowShortcuts}>
+          <Icon size={22} strokeWidth={1.5} className={MONO_ICON}>
             <rect x="2.5" y="6" width="19" height="12" rx="2" />
             <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
           </Icon>
