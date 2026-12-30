@@ -73,10 +73,11 @@ export function ChallengeDashboard({ account, challenge }: { account: Account; c
         />
         <Objective
           title="Profit target"
-          label="Progress"
-          value={percent(f.targetShare)}
+          label="Reached"
+          value={`${formatUsd(Math.max(0, f.profit))} / ${money(f.targetProfit)}`}
           tone={f.targetShare > 0 ? "text-ex-up" : "text-ex-text"}
           share={f.targetShare}
+          used={`${percent(f.targetShare)} of the target reached`}
           bar="bg-ex-up"
         />
       </div>
@@ -131,8 +132,8 @@ function LossObjective({ loss, money, ...rest }: { title: string; badge?: ReactN
       share={loss.share}
       bar={close ? "bg-ex-down" : "bg-ex-accent"}
       used={loss.used == null ? undefined : `${percent(loss.share)} of the limit used`}
-      label="Remaining"
-      value={money(loss.left)}
+      label="Used"
+      value={loss.used == null ? "—" : `${formatUsd(loss.used)} / ${money(loss.limit)}`}
       tone={close ? "text-ex-down" : "text-ex-text"}
     />
   );
