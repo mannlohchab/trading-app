@@ -13,7 +13,7 @@ export class ReplayTicket {
     this.r = replay;
     const risk = Number(replay.session.risk?.defaultRiskPct);
     this.s = { side: 'BUY', type: 'MARKET', entry: null, slOn: false, tpOn: false, sl: null, tp: null, riskPct: risk > 0 ? risk : null, basis: 'initial', units: null };
-    this.visible = innerWidth >= 900;
+    this.visible = false;
     this.el = document.createElement('aside'); this.el.id = 'bt-ticket';
     document.getElementById('app').append(this.el);
     this.build(); this.show(this.visible);
