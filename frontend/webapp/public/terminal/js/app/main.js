@@ -93,6 +93,7 @@ class App extends Emitter {
       try { const src = JSON.parse(localStorage.getItem('terminal.scripts.onchart') || '{}')[id]; return src ? scriptToIndicatorDef(src, { id }) : null; } catch (_) { return null; }
     });
     const alertLines = debounce(() => this.refreshAlertLines(), 300);
+    this.on('replay', alertLines);
     this.on('drawingselect', (cell, d) => this.drawBar(cell, d));
     this.on('tool', () => this.renderLeft());   // tool returns to the cursor after a drawing: refresh left bar + favorites bar
     this.on('symbol', c => { if (c === this.activeCell) this.renderTopSoon(); });
@@ -159,7 +160,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="type" title="${esc(CHART_TYPES.find(t => t.id === s?.type)?.name || 'Chart type')}">${typeIcon}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="indicators" title="Indicators, metrics, and strategies (/)">${ICON.indicators}<span>Indicators</span></button>
       <button class="tb-btn" data-a="templates" title="Save and apply indicator templates">${ICON.templates}<span>Templates</span></button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
-      <button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button><div class="tb-sep"></div>
+      ${this.canAlert() ? `<button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button>` : ''}<div class="tb-sep"></div>
       <button class="tb-btn" data-a="undo" title="Undo (Ctrl+Z)" ${this.undo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.undo}</button><button class="tb-btn" data-a="redo" title="Redo (Ctrl+Shift+Z)" ${this.redo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.redo}</button>
       <div style="flex:1"></div>
       <button class="tb-btn" data-a="layout" title="Select layout">${layoutIcon(this.ws?.layout || 'a', 22)}</button>
@@ -328,7 +329,7 @@ class App extends Emitter {
       <span class="db-sep"></span>
       ${this.canPlanTicket(cell) && T?.position ? '<button class="db-btn" data-a="trade" title="Fill the order panel with this entry, stop loss and take profit">Trade</button>' : ''}
       <button class="db-btn" data-a="settings" title="Settings">${ICON.settings}</button>
-      <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert || (T?.lineAlert && !this.embedded) ? '' : 'style="display:none"'}>${ICON.alert}</button>
+      <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert && this.canAlert() ? '' : 'style="display:none"'}>${ICON.alert}</button>
       <button class="db-btn" data-a="lock" title="${d.locked ? 'Unlock' : 'Lock'}">${d.locked ? ICON.lock : ICON.unlock}</button>
       <button class="db-btn" data-a="delete" title="Remove">${ICON.trash}</button>
       <button class="db-btn" data-a="more" title="More">⋯</button>`;
@@ -359,20 +360,15 @@ class App extends Emitter {
     const boxes = cell.drawings.textBounds(d).map(([x0, y0, x1, y1]) => [x0 + dx, y0 + dy, x1 + dx, y1 + dy]);
     bar.style.top = clearSlot(parseFloat(bar.style.left), bar._home, bar.offsetWidth, bar.offsetHeight, boxes, dy, dy + r.height) + 'px';
   }
-  /** alert on a drawing: horizontal line / ray -> price alert; trend line / ray / extended line -> "crossing the line" */
+  /** Alerts are watched by the web app against live prices: not in a replay, nor in the terminal on its own. */
+  canAlert() { return this.embedded && !this.replay && !this.inSession(); }
+  /** alert on a horizontal line or ray: a price alert at its level */
   drawingAlert(cell, d) {
-    const T = TOOLS[d.tool];
-    if (T?.priceAlert) return this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: +d.pts[0].p.toFixed(cell.chart.priceDec) });
-    const line = cell.drawings.lineAlertParams(d);
-    if (!line) return toast('This line is vertical: an alert needs a line that moves through time', 'warn');
-    const now = Date.now() / 1000, ch = cell.chart;
-    const tf = i => ch.timeToIndex(i), x = Math.min(Math.max(tf(now), line.extend_left ? -Infinity : tf(line.t1)), line.extend_right ? Infinity : tf(line.t2));
-    const value = line.p1 + (line.p2 - line.p1) * (x - tf(line.t1)) / ((tf(line.t2) - tf(line.t1)) || 1);
-    return this.dialogs.alert(cell, { kind: 'line', op: 'cross', line, label: T.name, value: +value.toFixed(cell.chart.priceDec) });
+    return this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: +d.pts[0].p.toFixed(cell.chart.priceDec) });
   }
   async refreshAlertLines() {
     try {
-      const rows = (await get('/api/alerts')).filter(a => a.status === 'active' && a.kind === 'price');
+      const rows = (this.canAlert() ? await get('/api/alerts') : []).filter(a => a.status === 'active' && a.kind === 'price');
       const opTxt = { cross: 'Crossing', cross_up: 'Crossing Up', cross_down: 'Crossing Down', above: 'Greater Than', below: 'Less Than' };
       for (const c of this.cells) { c.chart.alertLines = rows.filter(a => a.key === c.ins?.key).map(a => ({ price: +a.params.value, id: a.id, key: a.key, row: a, text: `${opTxt[a.params.op] || 'Crossing'} ${fmtPrice(+a.params.value, c.chart.priceDec)}` })); c.chart.invalidate(); }
     } catch (_) { }
@@ -381,7 +377,7 @@ class App extends Emitter {
   async onAlertLine(cell, act, a, price, price0) {
     try {
       if (act === 'delete') { await del('/api/alerts/' + a.id); toast('Alert removed', 'ok', 1500); }
-      else if (act === 'move') { await put('/api/alerts/' + a.id, { params: { ...a.row.params, ...(this.embedded ? { op: 'cross' } : {}), value: price }, status: 'active' }); toast(`Alert moved to ${fmtPrice(price, cell.chart.priceDec)}`, 'ok', 1500); }
+      else if (act === 'move') { await put('/api/alerts/' + a.id, { params: { ...a.row.params, value: price }, status: 'active' }); toast(`Alert moved to ${fmtPrice(price, cell.chart.priceDec)}`, 'ok', 1500); }
       else if (act === 'edit') { const r = a.row; return this.dialogs.alert(cell, { kind: r.kind, op: r.params.op, value: r.params.value, sound: r.params.sound, edit: r }); }
     } catch (e) { if (act === 'move') { a.price = price0; cell.chart.invalidate(); } toast(e.message, 'error'); }
     this.emit('alerts');
@@ -581,7 +577,6 @@ class App extends Emitter {
       menu(anchor, [{ label: 'Settings…', icon: 'settings', action: () => this.dialogs.indicatorSettings(cell, id) }, { label: inst.visible ? 'Hide' : 'Show', icon: inst.visible ? 'eyeoff' : 'eye', action: () => ch.updateIndicator(id, null, null, !inst.visible) },
         { label: 'Duplicate', action: () => this.addIndicator(cell, inst.def, { ...inst.inputs }) },
         { label: inst.pane === 'main' ? 'Move to new pane below' : 'Move to main pane', action: () => { this.history(cell); const x = { def: inst.def, inputs: { ...inst.inputs }, style: inst.style }; ch.removeIndicator(id); ch.addIndicator(x.def, x.inputs, x.style, { newPane: inst.pane === 'main' }); if (inst.pane !== 'main') { const ni = [...ch.indicators.values()].pop(); if (ni.pane !== 'main') { ch.removeIndicator(ni.id); const d2 = { ...x.def, overlay: true }; ch.addIndicator(d2, x.inputs, x.style); } } } },
-        ...(this.embedded ? [] : [{ label: 'Add alert on ' + (inst.def.short || inst.def.name) + '…', icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'indicator' }) }]),
         { sep: 1 }, { label: 'Remove', icon: 'trash', action: () => { this.history(cell); ch.removeIndicator(id); } }]);
     }
   }
@@ -637,7 +632,7 @@ class App extends Emitter {
       return menu(e, [{ head: TOOLS[d.tool].name }, { label: 'Settings…', action: () => this.dialogs.drawingSettings(cell, d) }, ...(TOOLS[d.tool].text || TOOLS[d.tool].label ? [{ label: d.style.text || TOOLS[d.tool].text ? 'Edit text…' : 'Add text…', action: () => this.dialogs.drawingText(cell, d) }] : []),
         { label: d.locked ? 'Unlock' : 'Lock', action: () => dm.toggleLock(d) }, { label: d.hidden ? 'Show' : 'Hide', action: () => dm.toggleHide(d) }, { label: 'Duplicate', action: () => { this.history(cell); dm.duplicate(d); } },
         { label: 'Bring to front', action: () => dm.bringToFront(d) }, { label: 'Send to back', action: () => dm.sendToBack(d) },
-        ...(TOOLS[d.tool].priceAlert || (TOOLS[d.tool].lineAlert && !this.embedded) ? [{ label: `Add alert on ${TOOLS[d.tool].name}…`, icon: 'alert', action: () => this.drawingAlert(cell, d) }] : []),
+        ...(TOOLS[d.tool].priceAlert && this.canAlert() ? [{ label: `Add alert on ${TOOLS[d.tool].name}…`, icon: 'alert', action: () => this.drawingAlert(cell, d) }] : []),
         { label: 'Copy', key: '⌘ C', action: () => { dm.sel = d.id; dm.copy(); } },
         { label: 'Delete', key: 'Del', action: () => { this.history(cell); dm.sel = d.id; dm.deleteSelected(); } }]);
     }
@@ -646,8 +641,8 @@ class App extends Emitter {
     menu(e, [{ label: 'Reset chart view', icon: 'replay', key: '⌥ R', action: () => ch.fit() },
       ...(price ? [{ label: `Copy price ${P}`, icon: 'templates', action: () => navigator.clipboard?.writeText(String(price)) }] : []),
       { sep: 1 },
-      ...(price ? [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', key: '⌥ A', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: price }) },
-        ...this.tradeMenuItems(cell, h.price),
+      ...(price && this.canAlert() ? [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', key: '⌥ A', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: price }) }] : []),
+      ...(price ? [        ...this.tradeMenuItems(cell, h.price),
         { label: `Draw horizontal line at ${P}`, icon: 'Lines', key: '⌥ H', action: () => { this.history(cell); dm.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: h.t, p: price }], style: dm.newStyle('hline', { width: 1 }), locked: false, hidden: false }); dm.emit('commit'); } }, { sep: 1 }] : []),
       { label: 'Object tree', icon: 'objects', action: () => this.openRight('objects') },
       { label: 'Chart template', icon: 'palette', action: () => this.templatesMenu(e) },
@@ -664,7 +659,7 @@ class App extends Emitter {
   plusMenu(cell, price, e) {
     if (price == null) return;
     const dec = cell.chart.priceDec, px = +price.toFixed(dec), P = fmtPrice(px, dec), sym = cell.ins?.display || '';
-    menu(e, [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: px }) },
+    menu(e, [...(this.canAlert() ? [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: px }) }] : []),
       ...this.tradeMenuItems(cell, price),
       { label: `Draw horizontal line at ${P}`, icon: 'Lines', action: () => { this.history(cell); cell.drawings.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: cell.chart.indexToTime(cell.chart.n - 1), p: px }], style: cell.drawings.newStyle('hline', { width: 1 }), locked: false, hidden: false }); cell.drawings.emit('commit'); } }]);
   }
@@ -961,7 +956,7 @@ class App extends Emitter {
     cmds.push({ group: 'Chart', label: 'Symbol search', run: () => this.topAction('symbol') }, { group: 'Chart', label: 'Chart settings', run: () => D.chartSettings(c) },
       { group: 'Chart', label: 'Toggle log scale', key: 'Alt L', run: () => { c.chart.settings.scaleMode = c.chart.settings.scaleMode === 'log' ? 'normal' : 'log'; c.chart.invalidate(); } },
       { group: 'Chart', label: 'Toggle dark / light theme', run: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark') }, { group: 'Chart', label: 'Bar replay', run: () => this.toggleReplay() },
-      { group: 'Chart', label: 'Create alert', key: 'Alt A', run: () => D.alert(c) }, { group: 'Chart', label: 'Go to date', run: () => D.goToDate(c) }, { group: 'Chart', label: 'Download chart image', key: 'Alt S', run: () => this.snapshotAction('download') },
+      ...(this.canAlert() ? [{ group: 'Chart', label: 'Create alert', key: 'Alt A', run: () => D.alert(c) }] : []), { group: 'Chart', label: 'Go to date', run: () => D.goToDate(c) }, { group: 'Chart', label: 'Download chart image', key: 'Alt S', run: () => this.snapshotAction('download') },
       { group: 'Chart', label: 'Copy chart image', run: () => this.snapshotAction('copy') }, { group: 'Chart', label: 'Fullscreen mode', key: 'Shift F', run: () => this.toggleFullscreen() }, { group: 'Chart', label: 'Hide / show trading on chart', run: () => this.setTradingHidden(!this.tradingHidden()) },
       { group: 'Chart', label: 'Compare symbol', run: () => D.compare(c) }, { group: 'Workspace', label: 'Save workspace', key: 'Ctrl S', run: () => { this._dirty = true; this.saveNow(); } },
       { group: 'Help', label: 'Keyboard shortcuts', run: () => D.shortcuts() }, { group: 'Help', label: 'Guided tour', run: () => this.tour() }, { group: 'Account', label: 'Account & broker', run: () => D.account() });

@@ -98,6 +98,8 @@ export type TerminalApp = {
   cells: TerminalCell[];
   theme: "dark" | "light";
   replay: unknown;
+  /** The alert popup and its ringing sound. */
+  onAlert(alert: { symbol: string; message: string; price: number; sound?: { name?: string; volume?: number; duration?: number }; browser: boolean }): void;
   rightOpen?: string | null;
   bottomOpen?: string | null;
   ws: { layout: string; sync: Record<string, boolean> } | null;

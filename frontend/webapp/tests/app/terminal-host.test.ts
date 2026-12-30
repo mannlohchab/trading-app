@@ -17,10 +17,14 @@ const trading: HostTrading = {
 const api = createHostApi({
   alerts: {
     list: () => alerts,
-    add: (symbol, condition, price) => {
-      const a: PriceAlert = { id: `a${alerts.length + 1}`, symbol, condition, price, createdAt: 0, triggeredAt: null, active: true };
+    add: (symbol, condition, price, _last, options) => {
+      const a: PriceAlert = { ...options, id: `a${alerts.length + 1}`, symbol, condition, price, createdAt: 0, triggeredAt: null, active: true };
       alerts = [a, ...alerts];
       return a;
+    },
+    update: (id, price, options) => {
+      alerts = alerts.map((a) => (a.id === id ? { ...a, ...options, price } : a));
+      return alerts.find((a) => a.id === id) ?? null;
     },
     remove: (id) => void (alerts = alerts.filter((a) => a.id !== id)),
   },
@@ -47,11 +51,11 @@ describe("alerts on the chart", () => {
     expect(api("GET", "/api/alerts")).toMatchObject([{ key: "FX:EURUSD", kind: "price", status: "active", params: { op: "above", value: 1.07029 } }]);
   });
 
-  test("moving one replaces it, and the X removes it", () => {
-    post({ op: "cross", value: 120 });
-    api("PUT", "/api/alerts/a1", { params: { op: "cross", value: 70 } });
-    expect(alerts.map((a) => [a.condition, a.price])).toEqual([["below", 70]]);
-    api("DELETE", `/api/alerts/${alerts[0]!.id}`);
+  test("moving one keeps its settings, and the X removes it", () => {
+    api("POST", "/api/alerts", { key: "BINANCE:BTCUSDT", kind: "price", params: { op: "cross", value: 120 }, repeat: "every", expires: 2000 });
+    api("PUT", "/api/alerts/a1", { params: { op: "cross", value: 70 }, status: "active" });
+    expect(api("GET", "/api/alerts")).toMatchObject([{ params: { op: "cross", value: 70 }, repeat: "every", expires: 2000 }]);
+    api("DELETE", "/api/alerts/a1");
     expect(alerts).toEqual([]);
   });
 

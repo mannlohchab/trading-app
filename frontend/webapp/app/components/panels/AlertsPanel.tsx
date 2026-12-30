@@ -90,7 +90,7 @@ export function AlertsPanel({ onClose }: { onClose: () => void }) {
                   <span className="font-mono">{formatPrice(a.price)}</span>
                 </div>
                 <div className="truncate text-micro text-ex-muted">
-                  {a.active ? "Armed" : a.triggeredAt ? `Fired ${formatDateTime(a.triggeredAt)}` : "Paused"}
+                  {a.active ? "Armed" : a.expires && a.expires <= Date.now() ? "Expired" : a.triggeredAt ? `Fired ${formatDateTime(a.triggeredAt)}` : "Paused"}
                 </div>
               </div>
               <IconButton

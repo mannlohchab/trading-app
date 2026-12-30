@@ -40,6 +40,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** In the page before the app's scripts arrive (e.g. coming back from a replay session), in place of a blank screen. */
+export function HydrateFallback() {
+  return (
+    <main role="status" className="flex min-h-dvh items-center justify-center bg-ex-bg text-body text-ex-muted">
+      Loading…
+    </main>
+  );
+}
+
 export default function App() {
   useSpotlightTracking();
   useEffect(() => watchSystemTheme(), []);

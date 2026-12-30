@@ -382,64 +382,40 @@ export function makeDialogs(app) {
   };
 
   // ---------------------------------------------------------------- alerts
-  /** Inside the web app: a price alert, which the app watches while it is open (no server-side or indicator alerts). */
-  D.priceAlert = async (cell, preset) => {
+  /** The one alert dialog. The web app watches the alert (lib/alerts.ts), so it is for the live Chart page only. */
+  D.alert = async (cell, preset = {}) => {
+    if (!app.canAlert()) return toast('Alerts are set on the live Chart page, not in replay', 'warn');
     const ins = preset.ins || cell?.ins; if (!ins) return;
     const dec = cell?.chart.priceDec ?? 2, last = cell?.ins?.key === ins.key ? cell.chart.raw.close[cell.chart.raw.close.length - 1] : null;
-    const box = document.createElement('div'); box.className = 'al';
-    box.innerHTML = `<div class="al-p"><div class="al-l">Symbol</div><div class="al-box">${esc(ins.display + ' · ' + ins.exch)}</div>
-      <div class="al-l">Alert me when the price</div>
-      <div class="al-cond"><select class="select" id="a-op">${[['cross', 'Crosses'], ['above', 'Rises to or above'], ['below', 'Falls to or below']].map(([v, l]) => `<option value="${v}" ${v === (preset.op || 'cross') ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <input class="input" id="a-val" type="number" step="any" aria-label="Price" value="${preset.value ?? (last ? +last.toFixed(dec) : '')}"></div>
-      <p class="cs-note">It goes off once, and only while the Chart page is open.</p></div>`;
-    const ok = await modal({ title: preset.edit ? `Edit alert on ${ins.display}` : `Create alert on ${ins.display}`, body: box, cls: 'al-modal', buttons: [{ label: 'Cancel', value: null }, { label: preset.edit ? 'Save' : 'Create', primary: true, value: 1 }] });
-    if (!ok) return;
-    const params = { op: box.querySelector('#a-op').value, value: parseFloat(box.querySelector('#a-val').value) };
-    try {
-      if (preset.edit) await put('/api/alerts/' + preset.edit.id, { params });
-      else await post('/api/alerts', { key: ins.key, kind: 'price', params });
-      toast(preset.edit ? 'Alert updated' : `Alert on ${ins.display} created`, 'ok'); app.emit('alerts');
-    } catch (e) { toast(e.message, 'error'); }
-  };
-  D.alert = async (cell, preset = {}) => {
-    if (app.embedded) return D.priceAlert(cell, preset);
-    const ins = preset.ins || cell?.ins; const last = cell?.chart.disp?.close?.[cell.chart.n - 1];
     const chans = await get('/api/alerts/channels').catch(() => ({}));
     const box = document.createElement('div'); box.className = 'al';
-    const inds = [...(cell?.chart.indicators.values() || [])].filter(i => ['rsi', 'ema', 'sma', 'macd', 'adx', 'supertrend', 'vwap'].includes(i.def.id));
-    const srcOpts = [...(preset.kind === 'line' ? [['line', `${ins?.display || ''} · ${preset.label || 'Trend line'}`]] : []), ['price', ins?.display || 'Price'], ['percent', '% change from prev close'], ['volume', 'Day volume'], ['ind:rsi', 'RSI'], ['ind:ema', 'EMA'], ['ind:sma', 'SMA'], ['ind:macd_hist', 'MACD histogram'], ['ind:adx', 'ADX'], ['ind:supertrend_dir', 'Supertrend direction'], ['ind:vwap', 'VWAP'], ['watchlist', 'Any watchlist symbol (% change)'], ['portfolio', 'Paper portfolio P&L']];
-    const k0 = preset.kind === 'indicator' ? 'ind:rsi' : preset.kind || 'price';
-    const name0 = `${ins?.display || ''} ${k0 === 'price' ? 'Crossing ' + (preset.value ?? (last ? +last.toFixed(2) : '')) : k0 === 'line' ? 'Crossing ' + (preset.label || 'Trend line') : ''}`.trim();
+    const value0 = preset.value ?? (last ? +last.toFixed(dec) : '');
+    const OPS = { cross: 'Crossing', cross_up: 'Crossing Up', cross_down: 'Crossing Down', above: 'Greater Than', below: 'Less Than' };
+    const autoName = (op, value) => `${ins.display} ${OPS[op] || OPS.cross} ${value}`;
+    const name0 = autoName(preset.op || 'cross', value0);
     const snd0 = Object.assign({ name: 'chime', volume: 0.7, duration: 10 }, JSON.parse(localStorage.getItem('terminal.alertSound') || '{}'), preset.sound || {});
     box.innerHTML = `<div class="al-tabs"><button class="al-tab on" data-t="s">Settings</button><button class="al-tab" data-t="m">Message</button><button class="al-tab" data-t="n">Notifications</button></div>
     <div data-p="s" class="al-p">
-      <div class="al-l">Symbol</div><div class="al-box">${esc(ins ? ins.display + ' · ' + ins.exch : '—')}</div>
+      <div class="al-l">Symbol</div><div class="al-box">${esc(ins.display + ' · ' + ins.exch)}</div>
       <div class="al-l">Condition</div>
-      <div class="al-cond"><select class="select" id="a-src">${srcOpts.map(([v, l]) => `<option value="${v}" ${v === k0 ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-        <div class="row" id="a-lenrow"><span class="muted">Length</span><input class="input" id="a-len" type="number" value="14" style="width:80px"><span class="muted">Timeframe</span><select class="select" id="a-tf">${['1m', '3m', '5m', '10m', '15m', '30m', '1H', '2H', '4H', '1D', '1W'].map(t => `<option ${t === (['1m', '3m', '5m', '10m', '15m', '30m', '1H', '1D'].includes(cell?.tf) ? cell.tf : '5m') ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        <select class="select" id="a-op">${[['cross', 'Crossing'], ['cross_up', 'Crossing Up'], ['cross_down', 'Crossing Down'], ['above', 'Greater Than'], ['below', 'Less Than']].map(([v, l]) => `<option value="${v}" ${v === (preset.op || 'cross') ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <div class="row"><select class="select" id="a-vs"><option value="value">Value</option><option value="close">Close price</option><option value="ema">EMA</option><option value="sma">SMA</option></select>
-        <input class="input grow" id="a-val" type="number" step="any" value="${preset.value ?? (last ? +last.toFixed(2) : '')}"><input class="input" id="a-len2" type="number" value="50" style="width:80px" title="Length of the comparison average"></div></div>
+      <div class="al-cond"><select class="select" id="a-op">${Object.entries(OPS).map(([v, l]) => `<option value="${v}" ${v === (preset.op || 'cross') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <input class="input" id="a-val" type="number" step="any" aria-label="Price" value="${value0}"></div>
       <div class="al-l">Trigger</div><div class="al-seg"><button class="on" data-rep="once">Only Once</button><button data-rep="every">Every Time</button></div>
       <div class="al-l">Cooldown</div><div class="row"><input class="input" id="a-cool" type="number" value="60" style="width:90px"><span class="muted">seconds between triggers (Every Time)</span></div>
       <div class="al-l">Expiration</div><div><input class="input" id="a-exp" type="datetime-local"><span class="muted" style="margin-left:8px">blank = open-ended</span></div>
-      <p class="cs-note">Indicator conditions are evaluated on the server on closed bars only, so they do not repaint and fire even when this page is closed.</p>
+      <p class="cs-note">Alerts are watched in this browser, only while the Chart page is open.</p>
     </div>
-    <div data-p="m" class="al-p hidden"><div class="al-l">Alert name</div><input class="input" id="a-name" value="${esc(name0)}" style="width:100%">
+    <div data-p="m" class="al-p hidden"><div class="al-l">Alert name</div><input class="input" id="a-name" value="${esc(preset.edit?.name || name0)}" style="width:100%">
       <div class="al-l" style="margin-top:12px">Message</div><textarea class="input" id="a-msg" rows="6" style="width:100%">${esc(preset.edit?.message || name0)}</textarea></div>
     <div data-p="n" class="al-p hidden">
-      ${[['app', 'Notify in app', true, true], ['browser', 'Show pop-up / desktop notification', true, true], ['email', 'Send email' + (chans.email ? '' : ' (server email not configured)'), false, chans.email], ['telegram', 'Send Telegram message' + (chans.telegram ? '' : ' (bot not configured)'), false, chans.telegram], ['webhook', 'Webhook URL', false, true]].map(([k, l, on, en]) => `<label class="cs-row"><input type="checkbox" data-ch="${k}" ${on ? 'checked' : ''} ${en ? '' : 'disabled'} ${k === 'app' ? 'disabled' : ''}><span>${esc(l)}</span></label>`).join('')}
-      <input class="input" id="a-hook" placeholder="https://…" style="width:100%;margin:4px 0 8px"><input class="input" id="a-tg" placeholder="Telegram chat id" style="width:100%">
+      ${[['app', 'Notify in app', true, true], ['browser', 'Show pop-up / desktop notification', true, true], ['email', 'Send email' + (chans.email ? '' : ' (not available yet)'), false, chans.email], ['telegram', 'Send Telegram message' + (chans.telegram ? '' : ' (not available yet)'), false, chans.telegram], ['webhook', 'Webhook URL' + (chans.webhook ? '' : ' (not available yet)'), false, chans.webhook]].map(([k, l, on, en]) => `<label class="cs-row"><input type="checkbox" data-ch="${k}" ${on ? 'checked' : ''} ${en ? '' : 'disabled'} ${k === 'app' ? 'disabled' : ''}><span>${esc(l)}</span></label>`).join('')}
+      <input class="input" id="a-hook" ${chans.webhook ? '' : 'disabled'} placeholder="https://…" style="width:100%;margin:4px 0 8px"><input class="input" id="a-tg" ${chans.telegram ? '' : 'disabled'} placeholder="Telegram chat id" style="width:100%">
       <div class="al-l" style="margin-top:12px">Play sound</div>
       <div class="row"><select class="select" id="a-snd">${ALERT_SOUNDS.map(([v, l]) => `<option value="${v}" ${v === snd0.name ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <select class="select" id="a-sdur" title="How long the sound repeats until you acknowledge it">${[[0, 'Once'], [5, '5 seconds'], [10, '10 seconds'], [20, '20 seconds'], [60, '1 minute']].map(([v, l]) => `<option value="${v}" ${v === +snd0.duration ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <button class="btn sm" id="a-sply" type="button">Play</button></div>
       <div class="row"><span class="muted">Volume</span><input type="range" id="a-svol" min="0" max="1" step="0.05" value="${snd0.volume}" class="grow"></div></div>`;
     let rep = 'once';
-    const sync = () => { const src = box.querySelector('#a-src').value; box.querySelector('#a-lenrow').style.display = src.startsWith('ind:') ? '' : 'none'; box.querySelector('#a-vs').style.display = src.startsWith('ind:') ? '' : 'none'; box.querySelector('#a-len2').style.display = ['ema', 'sma'].includes(box.querySelector('#a-vs').value) && src.startsWith('ind:') ? '' : 'none'; };
-    box.addEventListener('change', sync); sync();
-    if (k0 === 'line') { box.querySelector('#a-val').disabled = true; box.querySelector('#a-val').title = 'Line value now (it moves with the line)'; [...box.querySelectorAll('#a-op option')].forEach(o => { if (['above', 'below'].includes(o.value)) o.remove(); }); }
-    box.querySelector('#a-src').addEventListener('change', () => { box.querySelector('#a-val').disabled = box.querySelector('#a-src').value === 'line'; });
     box.querySelector('#a-sply').onclick = () => playAlertSound({ name: box.querySelector('#a-snd').value, volume: +box.querySelector('#a-svol').value, duration: 0 });
     box.addEventListener('click', e => {
       const t = e.target.closest('.al-tab'); if (t) { box.querySelectorAll('.al-tab').forEach(x => x.classList.toggle('on', x === t)); box.querySelectorAll('.al-p').forEach(p => p.classList.toggle('hidden', p.dataset.p !== t.dataset.t)); }
@@ -452,39 +428,22 @@ export function makeDialogs(app) {
       if (Array.isArray(E.channels)) box.querySelectorAll('[data-ch]').forEach(c => { if (c.dataset.ch !== 'app' && !c.disabled) c.checked = E.channels.includes(c.dataset.ch); });
       if (E.webhook) box.querySelector('#a-hook').value = E.webhook;
     }
-    const v = await modal({ title: preset.edit ? `Edit alert on ${ins?.display || preset.edit.symbol || ''}` : `Create alert on ${ins?.display || ''}`, body: box, cls: 'al-modal', buttons: [{ label: 'Cancel', value: null }, { label: preset.edit ? 'Save' : 'Create', primary: true, value: 1 }] });
+    const v = await modal({ title: `${preset.edit ? 'Edit' : 'Create'} alert on ${ins.display}`, body: box, cls: 'al-modal', buttons: [{ label: 'Cancel', value: null }, { label: preset.edit ? 'Save' : 'Create', primary: true, value: 1 }] });
     if (!v) return;
-    const g = id => box.querySelector(id).value, src = g('#a-src'), op = g('#a-op'), val = parseFloat(g('#a-val'));
+    const g = id => box.querySelector(id).value, op = g('#a-op'), value = parseFloat(g('#a-val'));
+    if (!(value > 0)) return toast('Enter a price above zero', 'warn');
     const channels = [...box.querySelectorAll('[data-ch]')].filter(c => c.checked || c.dataset.ch === 'app').map(c => c.dataset.ch);
-    if (g('#a-hook') && !channels.includes('webhook')) channels.push('webhook');
-    // an untouched default message follows the final condition (TradingView rewrites it the same way)
-    const opName = { cross: 'Crossing', cross_up: 'Crossing Up', cross_down: 'Crossing Down', above: 'Greater Than', below: 'Less Than' }[op] || 'Crossing';
-    const autoMsg = `${ins?.display || ''} ${src === 'price' ? opName + ' ' + val : src === 'line' ? opName + ' ' + (preset.label || 'Trend line') : ''}`.trim();
-    const msg0 = g('#a-msg'), msg = !msg0 || (msg0 === name0 && !preset.edit) ? autoMsg || g('#a-name') : msg0;
-    const body = { key: ins?.key, channels, repeat: rep, cooldown: +g('#a-cool') || 60, message: msg, webhook: g('#a-hook') || null, telegram_chat: g('#a-tg') || null, expires: g('#a-exp') ? Date.parse(g('#a-exp')) / 1000 : null };
-    const dir = op === 'below' || op === 'cross_down' ? 'below' : 'above';
     const sound = { name: g('#a-snd'), volume: +g('#a-svol'), duration: +g('#a-sdur') };
     try { localStorage.setItem('terminal.alertSound', JSON.stringify(sound)); } catch (_) { /* private mode */ }
-    if (src === 'line') Object.assign(body, { kind: 'line', params: { ...preset.line, op: ['cross_up', 'cross_down'].includes(op) ? op : 'cross' } });
-    else if (src === 'price') Object.assign(body, { kind: 'price', params: { op, value: val } });
-    else if (src === 'percent' || src === 'volume') Object.assign(body, { kind: src, params: { op: dir, value: val } });
-    else if (src === 'portfolio') Object.assign(body, { kind: 'portfolio', key: 'PORTFOLIO', params: { metric: 'paper_unrealized', op: dir, value: val } });
-    else if (src === 'watchlist') Object.assign(body, { kind: 'watchlist', key: 'WATCHLIST', params: { keys: app.watchlistKeys?.() || [], op: dir, value: val } });
-    else {
-      const left = { ind: src.slice(4), params: { length: +g('#a-len') || 14 } }, vs = g('#a-vs');
-      const right = vs === 'value' ? val : vs === 'close' ? { ind: 'close' } : { ind: vs, params: { length: +g('#a-len2') || 50 } };
-      const o2 = { cross: 'crosses_above', cross_up: 'crosses_above', cross_down: 'crosses_below', above: '>', below: '<' }[op];
-      Object.assign(body, { kind: 'indicator', params: { tf: g('#a-tf'), rule: op === 'cross' ? { any: [{ left, op: 'crosses_above', right }, { left, op: 'crosses_below', right }] } : { left, op: o2, right } } });
-    }
-    if (!isFinite(val) && src !== 'line' && !(src.startsWith('ind:') && g('#a-vs') !== 'value')) return toast('Enter a value', 'warn');
-    if (body.params) body.params.sound = sound;
     if ('Notification' in window && Notification.permission === 'default' && channels.includes('browser')) Notification.requestPermission();
-    if (preset.edit) {
-      if (body.kind !== preset.edit.kind) return toast('The condition type of an existing alert cannot change; create a new alert instead', 'warn');
-      try { await put('/api/alerts/' + preset.edit.id, { params: body.params, message: body.message, status: 'active', repeat: body.repeat, cooldown: body.cooldown, expires: body.expires, channels: body.channels, webhook: body.webhook }); toast('Alert updated', 'ok'); app.emit('alerts'); } catch (e) { toast(e.message, 'error'); }
-      return;
-    }
-    try { await post('/api/alerts', body); toast(`Alert on ${ins?.display || ''} created`, 'ok'); app.emit('alerts'); } catch (e) { toast(e.message, 'error'); }
+    // An untouched name or message is not stored, so it cannot go stale when the alert is changed.
+    const own = text => (text === name0 || text === autoName(op, value) ? '' : text);
+    const body = { params: { op, value, sound }, channels, repeat: rep, cooldown: +g('#a-cool') || 60, name: own(g('#a-name')), message: own(g('#a-msg')), expires: g('#a-exp') ? Date.parse(g('#a-exp')) / 1000 : null };
+    try {
+      if (preset.edit) await put('/api/alerts/' + preset.edit.id, { ...body, status: 'active' });
+      else await post('/api/alerts', { ...body, key: ins.key, kind: 'price' });
+      toast(preset.edit ? 'Alert updated' : `Alert on ${ins.display} created`, 'ok'); app.emit('alerts');
+    } catch (e) { toast(e.message, 'error'); }
   };
 
   // ---------------------------------------------------------------- shortcuts / command palette

@@ -552,3 +552,7 @@ input.sw:checked::after { left: 18px; }
 .lg-replay { color: var(--warn); }
 .pop .mi .mdel { margin-left: auto; padding: 0 4px; color: var(--muted); font-size: 12px; } .pop .mi .mdel:hover { color: var(--down, #f23645); }
 .fib-rows { margin-bottom: 8px; } .fib-row [data-fib-del] { margin-left: auto; }
+
+/* Shown until the terminal has started (#app loses .hidden), in place of a blank page. */
+#boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+#boot:not(:has(~ #app.hidden)) { display: none; }

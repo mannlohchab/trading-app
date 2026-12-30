@@ -1,7 +1,7 @@
 // Answers the terminal's alert and paper-trading requests from the app: its price alerts
 // (lib/alerts.ts) and paper account (lib/trading-store.tsx) instead of the terminal's own server
 // routes, so both show and work on the chart. Other requests still go to the server.
-import { addAlert, listAlerts, onAlertsChange, removeAlert, type AlertCondition, type PriceAlert } from "../alerts";
+import { addAlert, listAlerts, onAlertsChange, removeAlert, updateAlert, type AlertCondition, type AlertOp, type AlertOptions, type PriceAlert } from "../alerts";
 import { requestAccountRefresh } from "../account-refresh";
 import { humanizeApiError } from "../api/client";
 import { editOrder, setProtection, type OrderEdit, type Protection } from "../api/paper-orders";
@@ -29,7 +29,8 @@ export type HostTrading = {
 export type HostDeps = {
   alerts: {
     list(): PriceAlert[];
-    add(symbol: string, condition: AlertCondition, price: number, last?: number): PriceAlert;
+    add(symbol: string, condition: AlertCondition, price: number, last?: number, options?: AlertOptions): PriceAlert;
+    update(id: string, price: number, options: AlertOptions, last?: number): PriceAlert | null;
     remove(id: string): void;
   };
   trading(): HostTrading;
@@ -43,7 +44,7 @@ export type HostDeps = {
 export function connectHost(t: TerminalApp, trading: () => HostTrading): () => void {
   t.setHostApi(
     createHostApi({
-      alerts: { list: listAlerts, add: addAlert, remove: removeAlert },
+      alerts: { list: listAlerts, add: addAlert, update: updateAlert, remove: removeAlert },
       trading,
       keyOf: (symbol) => toTerminalKey(symbol, exchangeOf(symbol)),
       lastPrice: (key) => {
@@ -64,7 +65,20 @@ export function connectHost(t: TerminalApp, trading: () => HostTrading): () => v
 /** Returns undefined for a request that is not the app's to answer. */
 export type HostApi = (method: string, path: string, body?: unknown) => unknown;
 
-type AlertBody = { key?: string; kind?: string; status?: string; params?: { op?: string; value?: number } };
+type AlertBody = {
+  key?: string; kind?: string; status?: string;
+  params?: { op?: AlertOp; value?: number; sound?: AlertOptions["sound"] };
+  repeat?: "once" | "every"; cooldown?: number; expires?: number | null; name?: string; message?: string; channels?: string[];
+};
+
+/** The dialog's settings in a request; only what it sent, so a dragged line keeps the rest. Times there are seconds. */
+function optionsOf(r: AlertBody): AlertOptions {
+  const sent: AlertOptions = {
+    op: r.params?.op, sound: r.params?.sound, repeat: r.repeat, cooldown: r.cooldown, name: r.name, message: r.message, channels: r.channels,
+    expires: r.expires === undefined ? undefined : r.expires && r.expires * 1000,
+  };
+  return Object.fromEntries(Object.entries(sent).filter(([, v]) => v !== undefined));
+}
 
 const money = (v: number | null) => v == null ? "—" : `${v < 0 ? "-" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
 
@@ -75,18 +89,29 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
     symbol: a.symbol,
     kind: "price",
     status: a.active ? "active" : "triggered",
-    params: { op: a.condition, value: a.price },
-    message: "",
+    // An alert from the panel or the AI fires on reaching the level from the other side: a crossing.
+    params: { op: a.op ?? (a.condition === "above" ? "cross_up" : "cross_down"), value: a.price, sound: a.sound },
+    name: a.name ?? "",
+    message: a.message ?? "",
+    repeat: a.repeat ?? "once",
+    cooldown: a.cooldown ?? 60,
+    expires: a.expires ? a.expires / 1000 : null,
+    channels: a.channels,
   });
 
-  /** "Crossing" watches the side of the level the price is not on yet. */
-  function add(key: string, params: AlertBody["params"]) {
+  const priceOf = (params: AlertBody["params"]) => {
     const price = Number(params?.value);
-    if (!key || !(price > 0)) throw new Error("Enter a price above zero");
+    if (!(price > 0)) throw new Error("Enter a price above zero");
+    return price;
+  };
+
+  function add(key: string, request: AlertBody) {
+    const price = priceOf(request.params);
+    if (!key) throw new Error("Choose a pair first");
     const last = lastPrice(key);
-    const op = params?.op;
-    const condition: AlertCondition = op === "above" || op === "below" ? op : last !== undefined && last > price ? "below" : "above";
-    return row(alerts.add(key.slice(key.indexOf(":") + 1), condition, price, last));
+    const op = request.params?.op ?? "cross";
+    const condition: AlertCondition = op === "above" || op === "cross_up" ? "above" : op === "below" || op === "cross_down" ? "below" : last !== undefined && last > price ? "below" : "above";
+    return row(alerts.add(key.slice(key.indexOf(":") + 1), condition, price, last, { ...optionsOf(request), op }));
   }
 
   async function act(run: Promise<ActionResult>) {
@@ -110,10 +135,12 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
     const [route = "", query = ""] = path.split("?");
     const request = (body ?? {}) as AlertBody;
 
+    // Watched in this browser: there is nothing on the server to send mail or messages from.
+    if (route === "/api/alerts/channels") return Promise.resolve({ app: true, browser: true, email: false, telegram: false, webhook: false });
     if (route === "/api/alerts") {
       if (method === "GET") return alerts.list().map(row);
       if (request.kind !== "price") throw new Error("Only price alerts can be set here");
-      return add(request.key ?? "", request.params);
+      return add(request.key ?? "", request);
     }
     const alertId = /^\/api\/alerts\/([a-z0-9-]+)$/.exec(route)?.[1];
     const alert = alertId && alerts.list().find((a) => a.id === alertId);
@@ -122,9 +149,8 @@ export function createHostApi({ alerts, trading, keyOf, lastPrice }: HostDeps): 
       return {};
     }
     if (alert && method === "PUT" && request.params) {
-      const next = add(keyOf(alert.symbol), request.params);
-      alerts.remove(alert.id);
-      return next;
+      const next = alerts.update(alert.id, priceOf(request.params), optionsOf(request), lastPrice(keyOf(alert.symbol)));
+      return next ? row(next) : {};
     }
 
     if (route === "/api/paper/chart" && method === "GET") {
