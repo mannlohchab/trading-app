@@ -136,9 +136,28 @@ const exchOf = key => String(key || '').split(':')[0].toUpperCase();
  * Indian exchanges: 09:00 (MCX/CDS) or 09:15 IST on the next weekday. Forex: Asia 00:00, London 07:00, New York 13:30 UTC on weekdays.
  * Crypto (24/7): the same three opens, every day. Returns {t, label}.
  */
-export function nextSessionOpen(T, key) {
+export function nextSessionOpen(T, key, custom = null) {
   const ex = exchOf(key), day = 86400;
   const d0 = Math.floor(T / day) * day;
+  if (custom) {
+    const candidates = [];
+    if (custom.day) {
+      const next = nextSessionOpen(d0 + day - 1, key);
+      if (next) candidates.push(next);
+    }
+    for (const [name, time] of [['London', custom.london], ['New York', custom.newYork]]) {
+      if (!time) continue;
+      const [h, m] = time.split(':').map(Number);
+      for (let d = 0; d < 4; d++) {
+        const t = d0 + d * day + h * 3600 + m * 60;
+        const wd = new Date(t * 1000).getUTCDay();
+        if (t <= T || (!['BINANCE', 'KRAKEN'].includes(ex) && (wd === 0 || wd === 6))) continue;
+        candidates.push({ t, label: name + ' open (' + time + ' UTC)' });
+        break;
+      }
+    }
+    return candidates.sort((a, b) => a.t - b.t)[0] || null;
+  }
   if (INDIAN.includes(ex)) {
     const early = ex === 'MCX' || ex === 'CDS';
     for (let d = 0; d < 10; d++) {

@@ -349,7 +349,7 @@ function Ready({ session }: { session: ReplaySession }) {
     <section className={`${card} mt-4 p-5`}>
       <Heading>Ready to start</Heading>
       <p className="mt-2 max-w-3xl text-body text-ex-muted">
-        Start session opens the terminal at {shortDate(session.range_start)}. Trade as the bars play forward; your progress saves as you go. Press Finish in the replay bar when you are done, or the session finishes on its own at {shortDate(session.range_end)}.
+        Start session opens the terminal at {shortDate(session.range_start)}. Trade as the bars play forward; your progress saves as you go. Close the replay bar and choose Finish session when you are done, or the session finishes on its own at {shortDate(session.range_end)}.
       </p>
       <dl className="mt-4 grid gap-x-10 gap-y-2.5 text-body sm:grid-cols-2 lg:grid-cols-3">
         {rows.map(([k, v]) => (

@@ -946,19 +946,47 @@ export class Replay {
         { label: 'Date…', icon: IC.date, action: () => this.gotoDate() }]);
       return this._up(el, anchor);
     }
-    const prop = this.session.mode === 'prop';
     const open = [...this.account.books.values()].some(b => b.pos.qty);
     const items = [{ head: 'Go to' },
       { label: 'Next session open', icon: IC.step, action: () => this.gotoSessionOpen() },
+      { label: 'Next day open', icon: IC.step, action: () => this.gotoSessionOpen({ day: true }) },
+      { label: 'Custom…', icon: IC.date, action: () => this.customJumps() },
       { label: 'Next trade close', disabled: !open, key: open ? '' : 'No open trade', title: open ? '' : 'No open trade', icon: IC.step, action: () => this.gotoTradeClose() },
       { label: 'Next high-impact news', icon: IC.date, action: () => this.gotoNews() },
       { label: 'Date…', icon: IC.date, action: () => this.gotoDate() }];
-    if (!prop && this.snaps.oldest != null && this.snaps.oldest < this.T) items.push({ sep: 1 }, { head: 'Rewind to' },
-      ...this.snaps.items.filter(x => x.T < this.T).slice(-20).reverse().map(x => ({ label: `${util.fmtDate(x.T)} ${util.fmtTime(x.T, true)}`, icon: IC.rewind, action: () => this.rewindTo(x.T) })));
     const el = openMenu(items); this._up(el, anchor);
   }
-  gotoSessionOpen() {
-    const nx = nextSessionOpen(this.T, this.ins.key);
+  async customJumps() {
+    const current = this.jumpSchedule || { day: true, london: '07:00', newYork: '13:30' };
+    const body = document.createElement('div');
+    body.innerHTML = `<p>Next session open jumps to the earliest selected time. Times are in UTC.</p>
+      <label><input type="checkbox" name="day" ${current.day ? 'checked' : ''}> Next day open</label>
+      ${[['london', 'London', '07:00'], ['newYork', 'New York', '13:30']].map(([id, name, fallback]) =>
+        `<div class="rb-jump"><label><input type="checkbox" name="${id}" ${current[id] ? 'checked' : ''}> ${name}</label>
+        <input class="input" type="time" aria-label="${name} UTC" value="${current[id] || fallback}" required></div>`).join('')}
+      <p role="alert"></p>`;
+    const read = () => {
+      const schedule = { day: body.querySelector('[name=day]').checked };
+      for (const row of body.querySelectorAll('.rb-jump')) {
+        const check = row.querySelector('[type=checkbox]'), time = row.querySelector('[type=time]');
+        if (!check.checked) continue;
+        if (!time.reportValidity()) return null;
+        schedule[check.name] = time.value;
+      }
+      if (Object.values(schedule).some(Boolean)) return schedule;
+      body.querySelector('[role=alert]').textContent = 'Select at least one open.';
+      return null;
+    };
+    const schedule = await modal({ title: 'Custom session jumps', body, buttons: [
+      { label: 'Cancel', value: null }, { label: 'Reset to defaults', value: 'reset' },
+      { label: 'Next', primary: true, validate: read, value: read },
+    ] });
+    if (!schedule || this._destroyed) return;
+    this.jumpSchedule = schedule === 'reset' ? null : schedule;
+    if (this.jumpSchedule) return this.gotoSessionOpen();
+  }
+  gotoSessionOpen(schedule = this.jumpSchedule) {
+    const nx = nextSessionOpen(this.T, this.ins.key, schedule);
     if (!nx) return toast('No session open found', 'info');
     return this.fastForward(T => T >= nx.t, nx.label, nx.t);
   }
@@ -1083,7 +1111,7 @@ export class Replay {
     if (this._destroyed) return;
     this._destroyed = true;
     if (this._menu?.isConnected) closePop();
-    this._dragOff?.();
+    if (this.bar) this.bar.onpointerdown = this.bar.onpointermove = this.bar.onlostpointercapture = null;
     this.pause(); this.started = false; this.gen++; clearTimeout(this._panelT);
     if (this.session) { clearTimeout(this._saveT); this._saveT = 0; clearTimeout(this._retryT); this._retryT = 0; if (this._unload) { window.removeEventListener('beforeunload', this._unload); this._unload = null; } this._sendActivity(); this._saveState(); }
     document.removeEventListener('visibilitychange', this._vis);
@@ -1143,7 +1171,6 @@ export class Replay {
       if (a === 'jump') return this.jumpToRealtime();
       if (a === 'panel') return this.setPanel(this.panelState === 'hidden' ? 'open' : 'hidden');
       if (a === 'exit') return this.exit();
-      if (a === 'finish') return this.finish();
     };
     if (this.session) this._bindFloating();
     this.panel.onclick = e => this.onPanelClick(e);
@@ -1156,21 +1183,30 @@ export class Replay {
   }
   /** The session's replay bar floats over the chart: drag it by its grip; the slider sets the speed. */
   _bindFloating() {
-    this.barShift = { x: 0, y: 0 };
-    const place = () => { const f = this.bar.firstElementChild; if (f) f.style.translate = `${this.barShift.x}px ${this.barShift.y}px`; };
+    const place = () => {
+      const f = this.bar.firstElementChild;
+      if (!f || !this.barPosition) return;
+      const { x, y } = this.barPosition;
+      f.style.left = Math.max(0, Math.min(x, innerWidth - f.offsetWidth)) + 'px';
+      f.style.top = Math.max(0, Math.min(y, innerHeight - f.offsetHeight)) + 'px';
+      f.style.bottom = 'auto';
+      f.style.transform = 'none';
+    };
     this._placeBar = place;
+    window.addEventListener('resize', place);
+    this._offs.push(() => window.removeEventListener('resize', place));
     this.bar.onpointerdown = e => {
-      if (!e.target.closest('.rb-grip')) return;
+      if (!e.target.closest('.rb-grip') || e.button !== 0) return;
       e.preventDefault();
-      const from = { x: e.clientX - this.barShift.x, y: e.clientY - this.barShift.y };
-      const move = ev => { this.barShift = { x: ev.clientX - from.x, y: ev.clientY - from.y }; place(); };
-      this._dragOff?.();
-      const up = this._dragOff = () => {
-        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
-        window.removeEventListener('pointercancel', up); this._dragOff = null;
+      const rect = this.bar.firstElementChild.getBoundingClientRect();
+      const dx = e.clientX - rect.left, dy = e.clientY - rect.top;
+      this.bar.setPointerCapture(e.pointerId);
+      this.bar.onpointermove = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        this.barPosition = { x: ev.clientX - dx, y: ev.clientY - dy };
+        place();
       };
-      window.addEventListener('pointercancel', up);
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      this.bar.onlostpointercapture = () => { this.bar.onpointermove = null; };
     };
     this.bar.oninput = e => {
       if (e.target.dataset.a !== 'speedslide') return;
@@ -1187,7 +1223,8 @@ export class Replay {
   renderAll() { this.renderBar(); this.renderPanel(true); this.syncOverlay(); this.app.renderTop(); for (const c of this.app.cells) c.chart.resize(); }
   _up(el, anchor) {   // open a menu above its toolbar button (the toolbar sits at the bottom)
     const r = anchor.getBoundingClientRect();
-    el.style.top = Math.max(4, r.top - el.offsetHeight - 6) + 'px';
+    const above = r.top - el.offsetHeight - 6;
+    el.style.top = Math.max(4, above >= 4 ? above : Math.min(r.bottom + 6, innerHeight - el.offsetHeight - 4)) + 'px';
     el.style.left = Math.max(4, Math.min(r.left, innerWidth - el.offsetWidth - 4)) + 'px';
     this._menu = el; el.classList.add('rp-menu');
   }
@@ -1222,7 +1259,7 @@ export class Replay {
     if (!this.bar) return;
     const live = this.started && !this._seeking && !this._finishing, iv = this.curInterval();
     const ivName = E.intervalsFor(this.tfSec, KIND_SRC[this.kind]).find(o => o.id === iv)?.label || tfLabel(this.tf);
-    const html = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="${this.review ? 'Replay of a finished session' : 'Backtesting session'}" style="font-weight:600;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis">${this.review ? 'Replay · ' : ''}${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._seeking ? 'Navigating…' : this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
+    const html = `${this.session ? '' : `<div class="rb-l"><span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._seeking ? 'Navigating…' : this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>`}
       <div class="rb-m">
         ${this.session ? '' : `<button class="rb-btn rb-sel${this.picking ? ' on' : ''}" data-a="select" title="Select starting point">${IC.select}<span>Select bar</span>${IC.chev}</button>
         <span class="rb-sep"></span>`}
@@ -1238,7 +1275,7 @@ export class Replay {
         <span class="rb-sep"></span>
         ${this.session ? `<button class="rb-btn rb-txt" data-a="goto" title="${this.review ? 'Go to the next or previous trade, or a date' : 'Go to the next session open, trade close, news event or a date'}" ${live ? '' : 'disabled'}>${this._seeking ? "Seeking…" : "Go to"}</button>` : `<button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>`}
       </div>
-      <div class="rb-r">${this.session && !this.review ? `<button class="rb-btn rb-txt" data-a="finish" title="Finish the session and see your results" ${live ? '' : 'disabled'} style="font-weight:600">Finish</button>` : ''}<button class="rb-btn${this.panelState !== 'hidden' ? ' on' : ''}" data-a="panel" title="${this.panelState === 'hidden' ? 'Show' : 'Hide'} the Replay Trading panel">${IC.panel}</button><button class="rb-btn" data-a="exit" title="${this.session ? 'Back to the session page' : 'Exit Bar Replay'}">${IC.close}</button></div>`;
+      <div class="rb-r">${this.session ? '' : `<button class="rb-btn${this.panelState !== 'hidden' ? ' on' : ''}" data-a="panel" title="${this.panelState === 'hidden' ? 'Show' : 'Hide'} the Replay Trading panel">${IC.panel}</button>`}<button class="rb-btn" data-a="exit" title="${this.session ? 'Back to the session page' : 'Exit Bar Replay'}">${IC.close}</button></div>`;
     this.bar.innerHTML = this.session ? `<div class="rb-float"><span class="rb-grip" title="Drag to move">⠿</span>${html}</div>` : html;
     if (this._seeking || this._finishing) for (const control of this.bar.querySelectorAll('button,input')) control.disabled = true;
     this._placeBar?.();

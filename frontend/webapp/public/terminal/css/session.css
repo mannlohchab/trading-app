@@ -38,14 +38,15 @@ body.bt-session.bt-ticket-on #bt-ticket { grid-area: ticket; display: flex; flex
 
 /* ---------- floating replay bar */
 body.bt-session #replaybar { height: 0; min-height: 0; padding: 0; border: 0; overflow: visible; position: relative; z-index: 8; }
-.rb-float { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px; max-width: calc(100% - 16px); white-space: nowrap; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
-.rb-float .rb-l, .rb-float .rb-m, .rb-float .rb-r { display: flex; align-items: center; gap: 4px; flex: none; }
-.rb-float .rb-sess, .rb-float .rb-src { display: none; }
-.rb-float .rb-clock { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 128px; }
-.rb-grip { cursor: grab; color: var(--muted); padding: 0 4px; touch-action: none; user-select: none; }
+.rb-float { position: fixed; width: max-content; left: 50%; bottom: 36px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 4px; max-width: calc(100% - 16px); white-space: nowrap; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+#replaybar .rb-float .rb-btn { height: 28px; min-width: 26px; padding: 0 4px; font-size: 12px; }
+#replaybar .rb-float .rb-sep { height: 16px; margin: 0 2px; }
+.rb-grip { cursor: grab; color: var(--muted); padding: 6px 4px; touch-action: none; user-select: none; }
 .rb-grip:active { cursor: grabbing; }
-.rb-speed { width: 70px; accent-color: var(--accent); }
-@media (max-width: 1100px) { .rb-float .rb-l, .rb-speed { display: none; } }
+.rb-speed { width: 56px; accent-color: var(--accent); }
+@media (max-width: 420px) { .rb-speed { display: none; } }
+.rb-jump { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.rb-jump .input { width: auto; }
 
 /* ---------- account strip: Buy / Sell / qty on the left, account figures on the right */
 body.bt-session #rtpanel .rt-head { gap: 12px; }
