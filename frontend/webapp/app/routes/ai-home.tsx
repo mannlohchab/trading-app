@@ -7,6 +7,7 @@ import { useSearchParams } from "react-router";
 import { ChatHistory, ChatLog, Composer } from "../components/ai/chat-parts";
 import { CustomizeAiDialog, SlidersIcon } from "../components/ai/CustomizeAi";
 import { HomeThreads } from "../components/bg/HomeThreads";
+import { useStyle } from "../lib/theme";
 import { AiAvatar } from "../components/ui/AiAvatar";
 import { useAiChat } from "../lib/ai-chat";
 import { displayName, useAuth } from "../lib/auth";
@@ -60,6 +61,8 @@ const SUGGESTIONS: { title: string; prompt: string; icon: ReactNode; tint: strin
   },
 ];
 
+const EXAMPLES = SUGGESTIONS.map((s) => s.prompt);
+
 /** A headline whose words rise into place one after another. */
 function RiseWords({ text, className = "", from = 0 }: { text: string; className?: string; from?: number }) {
   return (
@@ -104,6 +107,7 @@ export default function AiHome() {
   }
 
   const history = usePresence(historyOpen, 150);
+  const mono = useStyle() === "mono";
   const started = messages.length > 0 || loading;
   const name = user ? displayName(user) : "";
 
@@ -164,7 +168,39 @@ export default function AiHome() {
         </div>
       )}
 
-      {!started ? (
+      {!started && mono ? (
+        <div className="mono-ui relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-[10vh]">
+          <div className="mx-auto my-auto flex w-full max-w-[672px] shrink-0 flex-col items-center gap-9 py-4">
+            <div className="flex flex-col items-center gap-3 text-center">
+              <AiAvatar className="mb-2 size-11" />
+              <h1 className="font-['Newsreader_Variable',serif] text-display font-normal leading-[1.2] text-ex-text max-md:text-title">
+                {greeting()}
+                {name && `, ${name}`}
+              </h1>
+              <p className="text-label text-ex-muted">Ask about any market. I answer from 68 forex books.</p>
+            </div>
+            <div className="flex w-full flex-col items-center gap-6">
+              <div className="w-full">
+                <Composer variant="hero" contextLabel={symbol} placeholder="Ask anything, or tell me what to do on the chart…" examples={EXAMPLES} onCustomize={() => setCustomizeOpen(true)} autoFocus initialInput={initialInput} />
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                {SUGGESTIONS.map((s) => (
+                  <button
+                    key={s.title}
+                    type="button"
+                    title={s.prompt}
+                    onClick={() => void send(s.prompt)}
+                    className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-ex-border bg-ex-card pl-2 pr-2.5 text-label text-ex-text-2 shadow-xs hover:bg-ex-panel-2 [&>svg]:size-4 [&>svg]:text-ex-muted"
+                  >
+                    {s.icon}
+                    {s.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : !started ? (
         <div className="relative z-10 mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-5 pb-[12vh]">
           <AiAvatar className="mb-4 size-14" />
           <h1 className="font-display text-display font-semibold tracking-[-0.022em] text-ex-text" aria-label={name ? `${greeting()}, ${name}` : greeting()}>
@@ -187,7 +223,7 @@ export default function AiHome() {
                 onClick={() => void send(s.prompt)}
                 className="lift lg lg--strong spotlight spotlight--aurora group flex items-start gap-3 rounded-2xl px-3.5 py-3 text-left"
               >
-                <span className={`icon-pop grid size-8 shrink-0 place-items-center rounded-[10px] ring-1 ring-fg/[0.06] ${s.tint} mono:bg-fg/[0.06]! mono:text-ex-text!`}>{s.icon}</span>
+                <span className={`icon-pop grid size-8 shrink-0 place-items-center rounded-[10px] ring-1 ring-fg/[0.06] ${s.tint}`}>{s.icon}</span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1 text-body font-medium text-ex-text">
                     {s.title}
@@ -205,7 +241,7 @@ export default function AiHome() {
         <>
           <ChatLog className="relative z-10 flex-1 px-5 pb-6 pt-2 [&>div]:mx-auto [&>div]:max-w-[720px]" />
           <div className="reveal relative z-10 mx-auto w-full max-w-[760px] shrink-0 px-5 pb-5">
-            <Composer variant="hero" contextLabel={symbol} placeholder="Ask a follow-up…" initialInput={initialInput} />
+            <Composer variant="hero" contextLabel={symbol} placeholder="Ask a follow-up…" onCustomize={() => setCustomizeOpen(true)} initialInput={initialInput} />
             <p className="mt-2 px-7 text-center text-micro text-ex-muted">Educational information, not investment advice.</p>
           </div>
         </>

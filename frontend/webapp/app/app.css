@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/newsreader";
 /* `static` so every token is emitted on :root, where the chart canvas reads them (chart-theme.ts). */
 @theme static {
   /* Apple's SF Pro where the OS has it (macOS/iOS), Inter (bundled) everywhere else. */
@@ -1627,6 +1628,7 @@ html[data-nav="ai"]::view-transition-new(root) {
   --color-ex-sidebar-2: #0f0f10;
   --color-ex-chart-bg: #0a0a0a;
   --mono-active: #1f1f22;
+  --mono-glow: #5b2a4a, #5a3a2a, #45306a, #2a3a6a, #5a2a5a, #5b2a4a;
   --color-aurora-green: #fafafa;
   --color-aurora-teal: #e5e5e5;
   --color-aurora-blue: #d4d4d8;
@@ -1655,6 +1657,7 @@ html[data-nav="ai"]::view-transition-new(root) {
   --color-ex-sidebar: #fafafa;
   --color-ex-sidebar-2: #fafafa;
   --mono-active: #f0f0f1;
+  --mono-glow: #f8bfdc, #fcd3bb, #e3cdfb, #c3d3fc, #f2c2e6, #f8bfdc;
   --color-aurora-green: #09090b;
   --color-aurora-teal: #27272a;
   --color-aurora-blue: #3f3f46;
@@ -1739,19 +1742,44 @@ html[data-nav="ai"]::view-transition-new(root) {
     animation: none;
   }
 
-  /* Sidebar: no divider or gradient, a flat grey pill on the active page. */
+  /* Inter everywhere the sidebar and AI home are drawn, for its 440 weight. */
+  .mono-ui {
+    font-family: "Inter Variable", var(--font-sans);
+  }
+
+  /* The message box on the AI home: a slowly drifting pastel hairline, and a turning send button. */
+  .mono-composer {
+    border: 1px solid transparent;
+    border-radius: 18px;
+    background:
+      linear-gradient(var(--color-ex-card), var(--color-ex-card)) padding-box,
+      linear-gradient(100deg, var(--mono-glow)) border-box;
+    background-size: 100% 100%, 200% 100%;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 20px -6px rgb(0 0 0 / 0.1);
+    animation: mono-drift 9s ease-in-out infinite alternate;
+    transition: box-shadow 300ms ease-out;
+  }
+  .mono-composer:focus-within {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 14px 34px -10px rgb(0 0 0 / 0.2);
+  }
+  .mono-send {
+    background: conic-gradient(from var(--send-turn), #54abfd, #a88cfd 12.5%, #f174d0 25%, #ff9387 42%, #ffe96c 62.5%, #ffb37a 75%, #f46ca8 87.5%, #54abfd);
+    animation: mono-send 24s linear infinite;
+  }
+  .mono-send svg {
+    filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.35));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mono-composer,
+    .mono-send {
+      animation: none;
+    }
+  }
+
+  /* Sidebar: no divider or gradient. */
   .sidebar {
     background: var(--color-ex-sidebar);
   }
-  .nav-pill {
-    border: 0;
-    background: var(--mono-active);
-    box-shadow: none;
-  }
-  .nav-pill::before {
-    display: none;
-  }
-
   /* The frame: every page but the chart sits on the window colour as an inset card. Phones keep
      the edge-to-edge layout. */
   @media (min-width: 768px) {
@@ -1769,4 +1797,16 @@ html[data-nav="ai"]::view-transition-new(root) {
       box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
     }
   }
+}
+
+@property --send-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes mono-send {
+  to { --send-turn: 360deg; }
+}
+@keyframes mono-drift {
+  to { background-position: 0 0, 100% 0; }
 }

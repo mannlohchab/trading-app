@@ -460,6 +460,14 @@ export function RadarIcon({ className = "size-4" }: { className?: string }) {
 
 const ROUND = "press relative grid size-8 shrink-0 place-items-center rounded-full";
 
+const MONO_ICON = "grid size-[30px] shrink-0 place-items-center rounded-md text-ex-muted hover:bg-ex-panel-2";
+const MONO_BUTTON = "flex h-[30px] shrink-0 items-center gap-1.5 rounded-md px-2 text-label text-ex-text-2 hover:bg-ex-panel-2";
+const MonoGlyph = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+
 const CHIP = "inline-flex h-6 items-center gap-1 rounded-full bg-fg/[0.04] px-2 text-label text-ex-text-2 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.02),inset_0_1px_0_0_rgba(255,255,255,0.04)]";
 
 /**
@@ -472,6 +480,8 @@ export function Composer({
   placeholder = "Ask about any market…",
   autoFocus,
   initialInput,
+  examples,
+  onCustomize,
 }: {
   variant?: "hero" | "compact";
   /** Shown as a chip: what "this pair" means right now. */
@@ -480,6 +490,10 @@ export function Composer({
   autoFocus?: boolean;
   /** Pre-fills the composer once (e.g. from a "Review with AI" link). Never sent automatically. */
   initialInput?: string;
+  /** Mono hero: example requests shown in the empty box; Tab takes the one showing. */
+  examples?: string[];
+  /** Mono hero: opens "Customize AI" from the box. */
+  onCustomize?: () => void;
 }) {
   const { send, busy, stop } = useAiChat();
   const [input, setInput] = useState(initialInput ?? "");
@@ -487,6 +501,14 @@ export function Composer({
   const hero = variant === "hero";
   const theme = useResolvedTheme();
   const style = useStyle();
+  const mono = hero && style === "mono";
+  const [exampleAt, setExampleAt] = useState(0);
+  const example = mono && !input ? examples?.[exampleAt % examples.length] : undefined;
+  useEffect(() => {
+    if (!mono || input || !examples?.length) return;
+    const id = window.setInterval(() => setExampleAt((i) => i + 1), 4000);
+    return () => window.clearInterval(id);
+  }, [mono, input, examples?.length]);
   const draft = useDraftFiles();
   const [dragging, setDragging] = useState(false);
   const canSend = (!!input.trim() || draft.ready.length > 0) && !draft.uploading;
@@ -526,7 +548,7 @@ export function Composer({
         setDragging(false);
         draft.add([...e.dataTransfer.files]);
       }}
-      className={`relative flex flex-col overflow-hidden bg-ex-panel-2 shadow-[inset_0_0_0_1px_rgba(44,47,54,0.52),inset_0_0_50px_0_rgba(255,255,255,0.02)] light:bg-ex-panel light:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08),0_10px_30px_-14px_rgba(0,0,0,0.18)] ${
+      className={mono ? `mono-composer mono-ui relative flex min-h-[114px] flex-col gap-3 p-2.5 ${dragging ? "outline-2 outline-ex-text-2" : ""}` : `relative flex flex-col overflow-hidden bg-ex-panel-2 shadow-[inset_0_0_0_1px_rgba(44,47,54,0.52),inset_0_0_50px_0_rgba(255,255,255,0.02)] light:bg-ex-panel light:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08),0_10px_30px_-14px_rgba(0,0,0,0.18)] ${
         hero ? "min-h-[132px] rounded-[22px] p-2.5" : "rounded-[18px] p-2"
       } ${dragging ? "!shadow-[inset_0_0_0_1.5px_var(--color-aurora-teal)]" : ""}`}
     >
@@ -535,7 +557,7 @@ export function Composer({
           Drop pictures, PDFs or text files
         </span>
       )}
-      {hero && contextLabel && (
+      {hero && !mono && contextLabel && (
         <span className={`${CHIP} ml-px w-fit`} title="Questions that name no pair are about this one">
           <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="none">
             <path
@@ -550,13 +572,20 @@ export function Composer({
         </span>
       )}
       <DraftChips files={draft.files} onRemove={draft.remove} />
+      <div className={mono ? "relative flex min-h-0 grow flex-row px-1 pt-1" : "contents"}>
+      {example && (
+        <span aria-hidden className="pointer-events-none absolute left-2 right-1 top-1 max-h-11 overflow-hidden text-body leading-[22px] text-ex-muted">
+          Example: {example}
+          <kbd className="ml-2 inline-flex h-5 items-center rounded border border-ex-border px-1 align-middle font-sans text-tiny text-ex-muted">Tab</kbd>
+        </span>
+      )}
       <textarea
         ref={ref}
         value={input}
         rows={1}
         maxLength={4000}
         autoFocus={autoFocus}
-        placeholder={placeholder}
+        placeholder={example ? "" : placeholder}
         aria-label="Message TradingGurukul AI"
         onChange={(e) => {
           setInput(e.target.value);
@@ -565,6 +594,10 @@ export function Composer({
           el.style.height = `${Math.min(el.scrollHeight, hero ? 220 : 140)}px`;
         }}
         onKeyDown={(e) => {
+          if (e.key === "Tab" && !e.shiftKey && example) {
+            e.preventDefault();
+            setInput(example);
+          }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             submit();
@@ -577,17 +610,40 @@ export function Composer({
           e.preventDefault();
           draft.add(pasted);
         }}
-        className={`w-full resize-none bg-transparent text-ex-text outline-none placeholder:text-ex-faint focus-visible:outline-none ${
+        className={mono ? "field-sizing-content max-h-[200px] min-h-11 w-full resize-none bg-transparent pl-1 text-body leading-[22px] text-ex-text outline-none placeholder:text-ex-muted focus-visible:outline-none" : `w-full resize-none bg-transparent text-ex-text outline-none placeholder:text-ex-faint focus-visible:outline-none ${
           hero ? "min-h-[48px] px-1.5 pt-3 text-control" : "max-h-[140px] min-h-[22px] px-2 pt-1.5"
         }`}
       />
-      <div className="mt-auto flex items-center gap-2 pt-1.5">
-        <AttachButton onFiles={draft.add} className={ROUND} />
+      </div>
+      <div className={mono ? "flex flex-wrap items-center gap-1" : "mt-auto flex items-center gap-2 pt-1.5"}>
+        <AttachButton onFiles={draft.add} className={mono ? MONO_ICON : ROUND} icon={mono ? <MonoGlyph d="M5 12h14M12 5v14" /> : undefined} />
+        {mono && contextLabel && (
+          <button
+            type="button"
+            title={`Mention ${contextLabel} (questions that name no pair are about this one)`}
+            onClick={() => {
+              setInput((now) => `${now.trimEnd()} ${contextLabel} `.trimStart().slice(0, 4000));
+              ref.current?.focus();
+            }}
+            className={MONO_BUTTON}
+          >
+            <MonoGlyph d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
+            {contextLabel}
+          </button>
+        )}
+        {mono && onCustomize && <span aria-hidden className="mx-1 h-4 w-px bg-ex-border" />}
+        {mono && onCustomize && (
+          <button type="button" aria-haspopup="dialog" onClick={onCustomize} className={MONO_BUTTON}>
+            <MonoGlyph d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5" />
+            Customize
+          </button>
+        )}
         {!hero && contextLabel && <span className={`${CHIP} min-w-0 truncate`}>{contextLabel}</span>}
         <span className="ml-auto" />
+        {mono && <span className="ml-auto" />}
         <ModeSwitch busy={busy} />
         <MicButton
-          className={ROUND}
+          className={mono ? MONO_ICON : ROUND}
           onText={(text) => {
             setInput((now) => (now.trim() ? `${now.trimEnd()} ${text}` : text).slice(0, 4000));
             ref.current?.focus();
@@ -610,18 +666,24 @@ export function Composer({
             title={draft.uploading ? "Wait for the files to upload" : "Send"}
             aria-label="Send"
             disabled={!canSend}
-            className="press arrow-nudge grid size-8 shrink-0 place-items-center rounded-full bg-ex-text text-ex-bg shadow-[0_0_0_0_rgba(255,255,255,0)] hover:bg-fg hover:shadow-[0_0_18px_-2px_rgba(255,255,255,0.45)] disabled:bg-fg/[0.06] disabled:text-ex-muted disabled:shadow-none"
+            className={mono ? "mono-send press grid size-8 shrink-0 place-items-center rounded-lg text-white" : "press arrow-nudge grid size-8 shrink-0 place-items-center rounded-full bg-ex-text text-ex-bg shadow-[0_0_0_0_rgba(255,255,255,0)] hover:bg-fg hover:shadow-[0_0_18px_-2px_rgba(255,255,255,0.45)] disabled:bg-fg/[0.06] disabled:text-ex-muted disabled:shadow-none"}
           >
-            <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M8 12.67V3.33M12.67 8 8 3.33 3.33 8" />
-            </svg>
+            {mono ? (
+              <svg viewBox="0 0 24 24" className="size-4 -translate-x-px translate-y-px" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M14.5 21.7a.5.5 0 0 0 .9 0l6.5-19a.5.5 0 0 0-.6-.6l-19 6.5a.5.5 0 0 0 0 .9l7.9 3.2a2 2 0 0 1 1.1 1.1Z" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M8 12.67V3.33M12.67 8 8 3.33 3.33 8" />
+              </svg>
+            )}
           </button>
         )}
       </div>
     </form>
   );
 
-  // Mono has no gradient, so no glow around the composer either.
+  // Mono draws its own border (.mono-composer), without the beam.
   if (!hero || style === "mono") return box;
   return (
     <BorderBeam size="md" colorVariant="sunset" theme={theme} className="w-full">

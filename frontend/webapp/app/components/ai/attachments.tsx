@@ -1,6 +1,6 @@
 // Files in the AI chat: the ones waiting in the message box (picked, pasted or dropped, uploaded at
 // once), and the ones shown on a sent question.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { aiErrorMessage, ATTACHMENT_ACCEPT, ATTACHMENTS_PER_MESSAGE, attachmentUrl, uploadAttachment, type AttachmentRef } from "../../lib/api/ai";
 
 /** A file in the message box. */
@@ -105,7 +105,7 @@ export function PaperclipIcon() {
 }
 
 /** The paperclip: picks pictures, PDFs and text files. */
-export function AttachButton({ onFiles, disabled, className }: { onFiles: (files: File[]) => void; disabled?: boolean; className: string }) {
+export function AttachButton({ onFiles, disabled, className, icon }: { onFiles: (files: File[]) => void; disabled?: boolean; className: string; icon?: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -117,7 +117,7 @@ export function AttachButton({ onFiles, disabled, className }: { onFiles: (files
         onClick={() => input.current?.click()}
         className={`${className} text-ex-muted hover:bg-fg/[0.06] hover:text-ex-text disabled:opacity-40`}
       >
-        <PaperclipIcon />
+        {icon ?? <PaperclipIcon />}
       </button>
       <input
         ref={input}
