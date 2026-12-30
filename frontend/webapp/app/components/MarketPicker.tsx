@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { EXCHANGE, pairCaption, pairTicker, searchMarkets, type ListedMarket } from "../lib/api/market";
+import { EXCHANGE, pairCaption, pairTicker, type ListedMarket } from "../lib/api/market";
 import { formatCompact, formatPct, formatPrice } from "../lib/format";
 import { toggleFavoriteSymbol, useFavoriteSymbols, useRecentSymbols } from "../lib/symbol-prefs";
 import { useTradingStore } from "../lib/trading-store";
+import { useMarketSearch } from "../lib/use-market-search";
 import { Kbd } from "./ui/Icon";
 import { Modal } from "./ui/Modal";
 import { EmptyState, Skeleton } from "./ui/Skeleton";
@@ -41,41 +42,10 @@ function PickerBody({ initialQuery, onClose, onPick }: { initialQuery: string; o
   const favorites = useFavoriteSymbols();
   const recents = useRecentSymbols();
   const [query, setQuery] = useState(initialQuery);
-  const [results, setResults] = useState<ListedMarket[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchFailed, setSearchFailed] = useState(false);
+  const { results, searching, failed: searchFailed } = useMarketSearch(markets, query);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
-
-  // Debounced catalog search.
-  useEffect(() => {
-    const q = query.trim();
-    setSearchFailed(false);
-    if (!q) {
-      setResults(null);
-      setSearching(false);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setSearching(true);
-      searchMarkets(q, controller.signal)
-        .then((found) => setResults(found))
-        .catch(() => {
-          if (controller.signal.aborted) return;
-          setResults([]);
-          setSearchFailed(true);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setSearching(false);
-        });
-    }, 250);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [query]);
 
   const byMarket = useMemo(() => new Map(markets.map((m) => [m.market, m])), [markets]);
   const toRow = (s: string): Row => {
@@ -84,8 +54,7 @@ function PickerBody({ initialQuery, onClose, onPick }: { initialQuery: string; o
   };
 
   const sections: Section[] = useMemo(() => {
-    const q = query.trim().toUpperCase();
-    if (!q) {
+    if (!query.trim()) {
       const out: Section[] = [];
       if (favorites.length) out.push({ title: "Starred", rows: favorites.map(toRow) });
       const recent = recents.filter((s) => !favorites.includes(s)).slice(0, 5);
@@ -100,9 +69,7 @@ function PickerBody({ initialQuery, onClose, onPick }: { initialQuery: string; o
       rows("Indian stocks", markets.filter((m) => m.exchange === "NSE"));
       return out;
     }
-    const local = markets.filter((m) => m.market.includes(q) || m.name.toUpperCase().includes(q));
-    const extra = (results ?? []).filter((r) => !local.some((l) => l.market === r.market));
-    return [{ title: "Results", rows: [...local, ...extra].map((m) => ({ kind: "market", market: m })) }];
+    return [{ title: "Results", rows: results.map((m) => ({ kind: "market", market: m })) }];
     // toRow only reads byMarket.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, markets, results, favorites, recents, byMarket]);

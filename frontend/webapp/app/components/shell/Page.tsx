@@ -23,7 +23,7 @@ export function Page({
         <Aurora intensity="soft" />
       </div>
       <div className={`relative z-10 mx-auto ${width} px-8 pb-28 pt-9 max-md:px-4`}>
-        <header className="mb-7 flex flex-wrap items-end gap-4">
+        <header className="relative z-20 mb-7 flex flex-wrap items-end gap-4">
           <div className="min-w-0">
             <h1 className="reveal text-shine font-display text-title font-semibold tracking-[-0.018em]">{title}</h1>
             {subtitle && (

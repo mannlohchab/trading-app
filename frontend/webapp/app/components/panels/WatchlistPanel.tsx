@@ -1,13 +1,14 @@
 // Watchlist dock panel: starred pairs (plus recent ones) with live prices. Clicking a row opens
-// the pair on the chart; the star adds or removes it, like the symbol search.
+// the pair on the chart; the star adds or removes it. The search bar on top finds any other market.
 import { useEffect, useMemo, useState } from "react";
-import { fetchTickers, marketKey, pairCaption, pairTicker } from "../../lib/api/market";
+import { fetchPinnedTickers, marketKey, pairCaption, pairTicker, registerExchange } from "../../lib/api/market";
 import { subscribeQuotes } from "../../lib/api/socket";
 import { formatPct, formatPrice } from "../../lib/format";
 import { toggleFavoriteSymbol, useFavoriteSymbols, useRecentSymbols } from "../../lib/symbol-prefs";
 import { useTradingStore } from "../../lib/trading-store";
 import { usePriceFlash } from "../../lib/use-price-flash";
 import type { Ticker } from "../../lib/types";
+import { MarketSearch } from "../MarketSearch";
 import { EmptyState } from "../ui/Skeleton";
 import { PanelHeader } from "./PanelHeader";
 
@@ -89,7 +90,7 @@ export function WatchlistPanel({ onClose }: { onClose: () => void }) {
     if (!key) return;
     const watched = key.split(",");
     const controller = new AbortController();
-    fetchTickers(watched, controller.signal)
+    fetchPinnedTickers(watched, controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
         setTickers((m) => {
@@ -128,11 +129,20 @@ export function WatchlistPanel({ onClose }: { onClose: () => void }) {
           ) : undefined
         }
       />
+      <div className="shrink-0 border-b border-ex-border p-2">
+        <MarketSearch
+          watchlist
+          onOpen={(m) => {
+            registerExchange(m.market, m.exchange);
+            setSymbol(m.market);
+          }}
+        />
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {!symbols.length ? (
           <EmptyState
             title="Nothing starred yet"
-            description="Star pairs in the symbol search, or add the pair on the chart with the button above."
+            description="Search above and star a pair, or add the pair on the chart with the button above."
             action={{ label: `Add ${current}`, onClick: () => toggleFavoriteSymbol(current) }}
           />
         ) : (

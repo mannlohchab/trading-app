@@ -3,7 +3,7 @@
 import { marketAssets } from "../marketAssets";
 import { candlePrecision, decimalsOf } from "../pricePrecision";
 import type { Candle, Interval, Ticker } from "../types";
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
 
 export const EXCHANGE = "BINANCE";
 export const DEFAULT_SYMBOL = "BTCUSDT";
@@ -304,6 +304,31 @@ export async function fetchTickers(symbols: string[], signal?: AbortSignal): Pro
     ),
   );
   return pages.flatMap((p) => p.tickers.map(tickerFromBackend));
+}
+
+/**
+ * Current tickers for the pinned pairs. One that no longer trades, or an exchange that isn't
+ * answering, only leaves its own pairs out; it throws when nothing could be fetched.
+ */
+export async function fetchPinnedTickers(symbols: string[], signal?: AbortSignal): Promise<Ticker[]> {
+  const byExchange = new Map<string, string[]>();
+  for (const symbol of symbols) {
+    const exchange = exchangeOf(symbol);
+    byExchange.set(exchange, [...(byExchange.get(exchange) ?? []), symbol]);
+  }
+  const pages = await Promise.allSettled(
+    [...byExchange.values()].map((list) =>
+      fetchTickers(list, signal).catch(async (err) => {
+        // The backend refuses the whole list over one unknown symbol: ask for each on its own.
+        if (!(err instanceof ApiError) || err.code !== "UNKNOWN_SYMBOL") throw err;
+        const each = await Promise.allSettled(list.map((symbol) => fetchTickers([symbol], signal)));
+        return each.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+      }),
+    ),
+  );
+  const failed = pages.find((p) => p.status === "rejected");
+  if (failed && pages.every((p) => p.status === "rejected")) throw failed.reason;
+  return pages.flatMap((p) => (p.status === "fulfilled" ? p.value : []));
 }
 
 export async function fetchTicker(symbol: string, signal?: AbortSignal): Promise<Ticker | null> {

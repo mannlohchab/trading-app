@@ -1,16 +1,20 @@
 // Market overview: spot forex (exchange FOREX) and crypto (Binance) in Apple Stocks-style
-// lists. Clicking a row opens its chart; "Ask AI" hands the pair to the assistant.
-import { useCallback, useEffect, useState } from "react";
+// lists, under the pairs and stocks the user pinned. Clicking a row opens its chart; "Ask AI"
+// hands the pair to the assistant.
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Route } from "./+types/market";
+import { MarketSearch } from "../components/MarketSearch";
+import { PinButton } from "../components/PinButton";
 import { MonoFrame } from "../components/shell/MonoFrame";
 import { EmptyNote, Page, Panel, Segmented } from "../components/shell/Page";
 import { Skeleton } from "../components/ui/Skeleton";
 import { Sparkline } from "../components/ui/Sparkline";
 import { useAiActions } from "../lib/ai-chat";
 import { humanizeApiError } from "../lib/api/client";
-import { fetchSparklines, fetchTickerList, pairCaption, pairTicker, registerExchange } from "../lib/api/market";
+import { emptyTicker, EXCHANGE, exchangeOf, fetchPinnedTickers, fetchSparklines, fetchTickerList, isForexExchange, pairCaption, pairTicker, registerExchange } from "../lib/api/market";
 import { formatCompact, formatPrice } from "../lib/format";
+import { useFavoriteSymbols } from "../lib/symbol-prefs";
 import { useStyle } from "../lib/theme";
 import { useTradingStore } from "../lib/trading-store";
 import type { Ticker } from "../lib/types";
@@ -20,6 +24,9 @@ export function meta({}: Route.MetaArgs) {
 }
 
 type Row = Ticker & { exchange: string };
+
+type Kind = "forex" | "crypto" | "pinned";
+const isCrypto = (t: Row) => t.exchange.startsWith(EXCHANGE);
 
 type CryptoSort = "volume" | "gainers" | "losers";
 type Load<T> = { status: "loading" } | { status: "ready"; data: T } | { status: "error"; message: string };
@@ -55,6 +62,40 @@ function usePolled<T>(load: (signal: AbortSignal) => Promise<T>, everyMs: number
   return [state, () => setAttempt((n) => n + 1)];
 }
 
+const PINNED_POLL_MS = 30_000;
+
+/** The pinned pairs in the order they were pinned. A new pin shows at once and gets its price when it lands. */
+function usePinnedRows(view: "all" | "forex" | "crypto"): Row[] {
+  const symbols = useFavoriteSymbols();
+  const [tickers, setTickers] = useState<Record<string, Ticker>>({});
+  const key = symbols.join(",");
+  useEffect(() => {
+    if (!key) return;
+    const abort = new AbortController();
+    let timer = 0;
+    const load = async () => {
+      try {
+        const list = await fetchPinnedTickers(key.split(","), abort.signal);
+        if (abort.signal.aborted) return;
+        setTickers((m) => ({ ...m, ...Object.fromEntries(list.map((t) => [t.symbol, t])) }));
+      } catch {
+        if (abort.signal.aborted) return; // rows keep their last price
+      }
+      timer = window.setTimeout(load, PINNED_POLL_MS);
+    };
+    void load();
+    return () => {
+      abort.abort();
+      window.clearTimeout(timer);
+    };
+  }, [key]);
+  return useMemo(() => {
+    const rows = symbols.map((s) => ({ ...(tickers[s] ?? emptyTicker(s)), exchange: exchangeOf(s) }));
+    if (view === "all") return rows;
+    return rows.filter((t) => (view === "forex" ? isForexExchange(t.exchange) : isCrypto(t)));
+  }, [symbols, tickers, view]);
+}
+
 export default function MarketPage() {
   const [view, setView] = useState<"all" | "forex" | "crypto">("all");
   const [cryptoSort, setCryptoSort] = useState<CryptoSort>("volume");
@@ -67,7 +108,10 @@ export default function MarketPage() {
   );
   const [movers] = usePolled((signal) => fetchTickerList({ exchange: "BINANCE", quote: "USDT", sort: "gainers", limit: 4 }, signal), 30_000, []);
 
+  const pinned = usePinnedRows(view);
+  const openChart = useOpenChart();
   const mono = useStyle() === "mono";
+  const search = <MarketSearch onOpen={(m) => openChart({ symbol: m.market, exchange: m.exchange })} />;
 
   const viewSwitch = (
     <Segmented
@@ -100,13 +144,22 @@ export default function MarketPage() {
         : [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[92px] rounded-2xl" />)}
     </div>
   );
+  const pinnedTable = pinned.length > 0 && <TickerTable mono={mono} state={{ status: "ready", data: pinned }} kind="pinned" />;
   const forexTable = <TickerTable mono={mono} state={forex} onRetry={retryForex} kind="forex" empty="Forex prices aren't available yet. They appear as soon as the forex feed sends its first prices." />;
   const cryptoTable = <TickerTable mono={mono} state={crypto} onRetry={retryCrypto} kind="crypto" empty="No crypto prices right now." />;
 
   if (mono) {
     const head = "flex min-h-11 flex-wrap items-center gap-3 border-b border-ex-border px-5 py-2 max-md:px-3";
     return (
-      <MonoFrame title="Market" icon="market" tabs={viewSwitch}>
+      <MonoFrame title="Market" icon="market" actions={search} tabs={viewSwitch}>
+        {pinnedTable && (
+          <section aria-label="Pinned">
+            <div className={head}>
+              <h2 className="text-[13px] text-ex-text">Pinned</h2>
+            </div>
+            {pinnedTable}
+          </section>
+        )}
         <div className="px-5 max-md:px-3">{moverCards}</div>
         {view !== "crypto" && (
           <section aria-label="Forex">
@@ -131,7 +184,14 @@ export default function MarketPage() {
   }
 
   return (
-    <Page title="Market" subtitle="Live forex and crypto. Click any row to open its chart." actions={viewSwitch}>
+    <Page title="Market" subtitle="Live forex and crypto. Click any row to open its chart." actions={<>{search}{viewSwitch}</>}>
+      {pinnedTable && (
+        <div className="mb-6">
+          <Panel title="Pinned" padded={false}>
+            {pinnedTable}
+          </Panel>
+        </div>
+      )}
       {moverCards}
 
       {/* The lists rise in just after the movers row. */}
@@ -155,7 +215,7 @@ function useOpenChart() {
   const { setSymbol } = useTradingStore();
   const navigate = useNavigate();
   return useCallback(
-    (t: Row) => {
+    (t: Pick<Row, "symbol" | "exchange">) => {
       registerExchange(t.symbol, t.exchange);
       setSymbol(t.symbol);
       navigate("/chart");
@@ -206,22 +266,33 @@ function MoverCard({ t }: { t: Row }) {
  */
 function useSparklines(rows: Row[] | null): Record<string, number[]> {
   const [series, setSeries] = useState<Record<string, number[]>>({});
-  const exchange = rows?.[0]?.exchange;
-  const key = rows ? rows.map((r) => r.symbol).join(",") : "";
+  // "EXCHANGE:SYMBOL" for each row, since pinned rows come from several exchanges.
+  const key = rows ? rows.map((r) => `${r.exchange}:${r.symbol}`).join(",") : "";
   useEffect(() => {
-    if (!exchange || !key) return;
+    if (!key) return;
+    const byExchange = new Map<string, string[]>();
+    for (const entry of key.split(",")) {
+      const [exchange, symbol] = entry.split(":");
+      byExchange.set(exchange, [...(byExchange.get(exchange) ?? []), symbol]);
+    }
     const abort = new AbortController();
     let timer = 0;
     const load = async () => {
-      let missing = true;
-      try {
-        const next = await fetchSparklines(exchange, key.split(","), { timeframe: "1h", limit: 24 }, abort.signal);
-        missing = Object.values(next).some((closes) => closes.length < 2);
-        // Keep a row's last line when this answer had none for it.
-        setSeries((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(next).filter(([, c]) => c.length >= 2)) }));
-      } catch {
-        if (abort.signal.aborted) return; // rows keep their last line, or a flat placeholder
-      }
+      let missing = false;
+      await Promise.all(
+        [...byExchange].map(async ([exchange, symbols]) => {
+          try {
+            const next = await fetchSparklines(exchange, symbols, { timeframe: "1h", limit: 24 }, abort.signal);
+            if (abort.signal.aborted) return;
+            if (Object.values(next).some((closes) => closes.length < 2)) missing = true;
+            // Keep a row's last line when this answer had none for it.
+            setSeries((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(next).filter(([, c]) => c.length >= 2)) }));
+          } catch {
+            missing = true; // rows keep their last line, or a flat placeholder
+          }
+        }),
+      );
+      if (abort.signal.aborted) return;
       timer = window.setTimeout(load, missing ? 60_000 : 5 * 60_000);
     };
     void load();
@@ -229,7 +300,7 @@ function useSparklines(rows: Row[] | null): Record<string, number[]> {
       abort.abort();
       window.clearTimeout(timer);
     };
-  }, [exchange, key]);
+  }, [key]);
   return series;
 }
 
@@ -242,16 +313,21 @@ function RowSparkline({ t, closes, name }: { t: Row; closes: number[] | undefine
   return <Sparkline values={values} up={up} label={values.length >= 2 ? `${name}, last 24 hours, ${up ? "up" : "down"}` : undefined} />;
 }
 
-function PairBadge({ t, kind }: { t: Row; kind: "forex" | "crypto" }) {
-  const base = kind === "forex" ? t.symbol.slice(0, 3) : t.symbol.replace(/USDT$/, "");
+function PairBadge({ t }: { t: Row }) {
+  const base = isForexExchange(t.exchange) ? t.symbol.slice(0, 3) : t.symbol.replace(/USDT$/, "");
   return (
-    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-ex-hover to-ex-panel-2 text-micro font-semibold tracking-tight text-ex-text ring-1 ring-fg/[0.08]">
+    <span className="grid size-9 shrink-0 place-items-center rounded-full @max-[26rem]:hidden bg-gradient-to-br from-ex-hover to-ex-panel-2 text-micro font-semibold tracking-tight text-ex-text ring-1 ring-fg/[0.08]">
       {base.slice(0, 4)}
     </span>
   );
 }
 
-function TickerTable({ state, onRetry, kind, empty, mono }: { mono: boolean; state: Load<Row[]>; onRetry: () => void; kind: "forex" | "crypto"; empty: string }) {
+/** Name, plus the 24-hour volume where the exchange reports one worth showing. */
+const rowDetail = (t: Row) =>
+  isCrypto(t) ? `${pairCaption(t.symbol) ?? pairTicker(t.symbol)}${t.last ? ` · Vol ${formatCompact(t.quoteVolume24h)}` : ""}` : (pairCaption(t.symbol) ?? "");
+
+function TickerTable({ state, onRetry, kind, empty, mono }: { mono: boolean; state: Load<Row[]>; onRetry?: () => void; kind: Kind; empty?: string }) {
+  const pinned = useFavoriteSymbols();
   const open = useOpenChart();
   const navigate = useNavigate();
   const { send } = useAiActions();
@@ -296,13 +372,14 @@ function TickerTable({ state, onRetry, kind, empty, mono }: { mono: boolean; sta
         <table className="w-full min-w-[760px] table-fixed tabular-nums max-sm:min-w-0">
           <thead>
             <tr>
-              <th aria-label="Row" className="w-11" />
+              <th aria-label="Row" className="w-11 max-sm:hidden" />
               <th className={th}>Pair</th>
-              <th className={`${th} max-sm:hidden`}>{kind === "crypto" ? "Name · 24h volume" : "Name"}</th>
+              <th className={`${th} max-sm:hidden`}>{kind !== "forex" ? "Name · 24h volume" : "Name"}</th>
               <th className={`${th} w-[160px] max-sm:hidden`}>Last 24 hours</th>
-              <th className={`${th} w-[140px] !text-right max-sm:w-[100px]`}>Price</th>
-              <th className={`${th} w-[120px] !text-right max-sm:w-[80px]`}>Change</th>
-              <th aria-label="Ask AI" className="w-12" />
+              <th className={`${th} w-[140px] !text-right max-sm:w-[88px]`}>Price</th>
+              <th className={`${th} w-[120px] !text-right max-sm:w-[76px]`}>Change</th>
+              <th aria-label="Pin" className="w-12 max-sm:w-9" />
+              <th aria-label="Ask AI" className="w-12 max-sm:w-9" />
             </tr>
           </thead>
           <tbody>
@@ -310,26 +387,28 @@ function TickerTable({ state, onRetry, kind, empty, mono }: { mono: boolean; sta
               const change = Math.abs(t.changePct24h) < 0.005 ? 0 : t.changePct24h;
               return (
                 <tr key={t.symbol} onClick={() => open(t)} className="cursor-pointer text-ex-text transition-colors hover:bg-fg/[0.02]">
-                  <td className="row-no">{i + 1}</td>
+                  <td className="row-no max-sm:hidden">{i + 1}</td>
                   <td className="overflow-hidden text-ellipsis">
                     <button type="button" className="text-left">
                       {pairTicker(t.symbol)}
                     </button>
                   </td>
                   <td className="overflow-hidden text-ellipsis text-ex-muted max-sm:hidden">
-                    {kind === "crypto" ? `${pairCaption(t.symbol) ?? pairTicker(t.symbol)} · Vol ${formatCompact(t.quoteVolume24h)}` : (pairCaption(t.symbol) ?? "")}
+                    {rowDetail(t)}
                   </td>
                   <td className="max-sm:hidden">
                     <span className="block w-[120px]">
                       <RowSparkline t={t} closes={sparklines[t.symbol]} name={pairTicker(t.symbol)} />
                     </span>
                   </td>
-                  <td className="text-right">{formatPrice(t.last, t.pricePrecision)}</td>
-                  <td className={`text-right ${change >= 0 ? "text-ex-up" : "text-ex-down"}`}>
-                    {change >= 0 ? "+" : ""}
-                    {change.toFixed(2)}%
+                  <td className="text-right">{t.last ? formatPrice(t.last, t.pricePrecision) : "—"}</td>
+                  <td className={`text-right ${!t.last ? "text-ex-muted" : change >= 0 ? "text-ex-up" : "text-ex-down"}`}>
+                    {t.last ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}%` : "—"}
                   </td>
-                  <td>
+                  <td className="max-sm:!px-1.5">
+                    <PinButton symbol={t.symbol} pinned={pinned.includes(t.symbol)} className="size-6 rounded-md" />
+                  </td>
+                  <td className="max-sm:!px-1.5">
                     <button
                       type="button"
                       title={`Ask TradingGurukul AI about ${t.symbol}`}
@@ -357,20 +436,25 @@ function TickerTable({ state, onRetry, kind, empty, mono }: { mono: boolean; sta
       {state.data.map((t) => (
         <li key={t.symbol} className="group flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-fg/[0.03]">
           <button type="button" onClick={() => open(t)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-            <PairBadge t={t} kind={kind} />
+            <PairBadge t={t} />
             <span className="min-w-[112px] flex-1">
               <span className="block truncate text-body font-semibold text-ex-text">{pairTicker(t.symbol)}</span>
               <span className="block truncate text-micro text-ex-muted">
-                {kind === "crypto" ? `${pairCaption(t.symbol) ?? pairTicker(t.symbol)} · Vol ${formatCompact(t.quoteVolume24h)}` : (pairCaption(t.symbol) ?? "")}
+                {rowDetail(t)}
               </span>
             </span>
             {/* The 24-hour line: narrower in a narrow list, and left out only when there's no room at all. */}
             <span className="w-[120px] shrink-0 @max-[36rem]:w-[64px] @max-[26rem]:hidden">
               <RowSparkline t={t} closes={sparklines[t.symbol]} name={pairTicker(t.symbol)} />
             </span>
-            <span className="w-[110px] text-right font-mono text-body text-ex-text @max-[36rem]:w-[88px]">{formatPrice(t.last, t.pricePrecision)}</span>
-            <ChangePill pct={t.changePct24h} />
+            <span className="w-[110px] text-right font-mono text-body text-ex-text @max-[36rem]:w-[88px]">{t.last ? formatPrice(t.last, t.pricePrecision) : "—"}</span>
+            {t.last ? <ChangePill pct={t.changePct24h} /> : <span className="w-[72px]" />}
           </button>
+          <PinButton
+            symbol={t.symbol}
+            pinned={pinned.includes(t.symbol)}
+            className={`press size-8 rounded-full focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${pinned.includes(t.symbol) ? "" : "opacity-0"}`}
+          />
           <button
             type="button"
             title={`Ask TradingGurukul AI about ${t.symbol}`}
