@@ -67,6 +67,7 @@ export class Cell extends Emitter {
     this.drawings.on('edittext', d => app.dialogs.drawingText(this, d));
     this.drawings.on('select', d => app.emit('drawingselect', this, d));
     this.drawings.on('tool', t => app.emit('tool', t));
+    this.drawings.on('styles', () => app.savePrefs());
   }
 
   async setSymbol(insOrKey, tf = this.tf) {

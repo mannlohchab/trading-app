@@ -3,7 +3,7 @@
 // Interaction follows TradingView: click-click or press-drag-release for 2-point tools, one click per point (with a
 // live preview) for 3+ point tools, double-click / Enter to finish a polyline, Esc to cancel; Shift constrains lines
 // to 0/45/90 degrees; Ctrl/Cmd held sticks the point to the candle's high or low; Shift+click with the cursor is a throw-away measure.
-import { TOOLS } from './tools.js';
+import { TOOLS, defaultStyle } from './tools.js';
 import { DrawingAnimator } from './ai-cursors.js';
 import { visibleOnTf, Emitter, uid, hexA, fmtPrice, fmtDate, fmtTime, clamp } from '../core/util.js';
 
@@ -11,6 +11,10 @@ export const DEFAULT_STYLE = { color: '#ff9800', width: 2, dash: 'solid', fill: 
 const DASH = { solid: [], dashed: [6, 4], dotted: [1.5, 3] };
 const FONT = '-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, sans-serif';
 const CURSOR_TOOLS = new Set(['cursor', 'cross', 'dot']);
+// What a new drawing may inherit from the last one the user styled: its look, never its words or position size.
+const LOOK = new Set(['color', 'width', 'dash', 'fill', 'fillOpacity', 'opacity', 'border', 'extendL', 'extendR', 'fontSize', 'textColor', 'bold', 'italic', 'alignV', 'alignH', 'textOnSelect', 'levels', 'reverse', 'showExt', 'devs']);
+// A whole look replaces the saved default too, so settings it leaves alone are written out as unset.
+const PLAIN = { opacity: 1, border: true, textColor: null, bold: false, italic: false, alignV: null, alignH: null, textOnSelect: false, levels: null, reverse: false, showExt: true, devs: 2 };
 const CLICK_SLOP = 6;     // px a press may move and still count as a click
 let MC = null;            // shared measuring context for text boxes (hit-testing needs the same box as drawing)
 function measureCtx() { if (!MC && typeof document !== 'undefined') MC = document.createElement('canvas').getContext('2d'); return MC; }
@@ -32,7 +36,8 @@ export class DrawingManager extends Emitter {
     this.zoomBox = null;   // Zoom In tool: the rectangle being dragged
     this.sel = null; this.creating = null; this.drag = null; this.hoverId = null; this.measure = null;
     this.mods = { shift: false, ctrl: false };
-    this.styleDefaults = {};
+    this.styleDefaults = {};   // per tool, saved on request ('Save as default')
+    this.lastStyles = {};      // per tool, saved by itself: the look the user gave a drawing last
     chart.drawings = this;
     this.anim = new DrawingAnimator(this);   // cursors that draw the assistant's marks
     this._off = store.on('change', () => { if (this.sel && !this.store.list.some(d => d.id === this.sel)) this.sel = null; chart.invalidate(); });
@@ -125,6 +130,7 @@ export class DrawingManager extends Emitter {
     if (this.hoverId && this.hoverId !== this.sel && CURSOR_TOOLS.has(this.tool)) show(this.items.find(x => x.id === this.hoverId), false);
     if (this.creating) show(this.creating, true);
     this.anim.renderTop(c);
+    this.onFrame?.();   // the floating toolbar stays clear of the drawing's words
   }
   renderAxisLabels(c, p, ax) {
     const d = this.selected() || this.creating;
@@ -277,8 +283,7 @@ export class DrawingManager extends Emitter {
         return true;
       }
       if (this.sel) { this.sel = null; this.emit('select', null); }
-      const d = { id: uid('d'), tool: this.tool, symbol: this.key, pts: [pt], style: Object.assign({}, DEFAULT_STYLE, this.styleDefaults[this.tool] || {}), locked: false, hidden: false, created: Date.now() };
-      if (tool.defColor && !this.styleDefaults[this.tool]?.color) d.style.color = tool.defColor;
+      const d = { id: uid('d'), tool: this.tool, symbol: this.key, pts: [pt], style: this.newStyle(this.tool), locked: false, hidden: false, created: Date.now() };
       if (tool.position) {
         // TradingView: one click places a position; stop 1 box below (long), target 2 boxes above, ~a fifth of the width
         const ch = this.ch, y = ch.yOf(ch.mainPane, pt.p), dir = tool.position === 'long' ? 1 : -1, box = Math.max(20, ch.mainPane.height * 0.06);
@@ -465,7 +470,34 @@ export class DrawingManager extends Emitter {
     this.store.add(c); this.sel = c.id; this.emit('select', c); this.emit('commit');
     return c;
   }
-  setStyle(d, style) { Object.assign(d.style, style); delete d._fresh; this.store.update(d, 'style'); this.emit('commit'); }
+  setStyle(d, style) {
+    if (style.text != null && !String(style.text).trim()) style = { ...style, text: '' };
+    Object.assign(d.style, style); delete d._fresh; this.store.update(d, 'style'); this.emit('commit');
+  }
+
+  // ---------- styles of new drawings: built in < saved default < last used
+  newStyle(tool, base = {}) {
+    const def = TOOLS[tool]?.defColor;
+    return JSON.parse(JSON.stringify({ ...DEFAULT_STYLE, ...base, ...(def ? { color: def } : {}), ...this.styleDefaults[tool], ...this.lastStyles[tool] }));
+  }
+  /** The user styled a drawing: the next one of its tool starts like this. whole = `style` is the complete look. */
+  remember(tool, style, whole = false) {
+    const look = Object.fromEntries(Object.entries(style).filter(([k, v]) => LOOK.has(k) && v !== undefined));
+    if (!whole && !Object.keys(look).length) return;
+    this.lastStyles[tool] = JSON.parse(JSON.stringify({ ...(whole ? PLAIN : this.lastStyles[tool]), ...look }));
+    this.emit('styles');
+  }
+  /** 'Save as default': the named default takes over until a drawing of this tool is styled again. */
+  saveDefault(d) { this.styleDefaults[d.tool] = defaultStyle(d); delete this.lastStyles[d.tool]; this.emit('styles'); }
+  /** The boxes (x0, y0, x1, y1 in chart pixels) of the words a drawing shows now. */
+  textBounds(d) {
+    const st = { ...DEFAULT_STYLE, ...d.style };
+    return this.geom(d).filter(pr => pr.k === 'text' && String(pr.text).trim()).map(pr => {
+      const [x, y, w, h] = textBox(pr, st), s = Math.sin(pr.rot || 0), k = Math.cos(pr.rot || 0);
+      const q = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([px, py]) => [pr.x + (px - pr.x) * k - (py - pr.y) * s, pr.y + (px - pr.x) * s + (py - pr.y) * k]);
+      return [Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))];
+    });
+  }
   toggleLock(d) { d.locked = !d.locked; this.store.update(d); this.emit('commit'); }
   toggleHide(d) { d.hidden = !d.hidden; if (d.hidden && this.sel === d.id) { this.sel = null; this.emit('select', null); } this.store.update(d); this.emit('commit'); }
   isLocked(d) { return !!(d && (d.locked || this.locked)); }
@@ -490,6 +522,18 @@ export class DrawingManager extends Emitter {
   }
 }
 DrawingManager.clipboard = null;
+
+/** The height for a w x h toolbar at (x, y) that covers none of `boxes`: under them, else above, else where it was. */
+export function clearSlot(x, y, w, h, boxes, minY, maxY, gap = 6) {
+  const under = boxes.filter(b => b[0] < x + w + gap && b[2] > x - gap);   // only words in the toolbar's columns matter
+  const hits = at => under.filter(b => b[1] < at + h + gap && b[3] > at - gap);
+  let at = y;
+  for (let hit = hits(at); hit.length; hit = hits(at)) at = Math.max(...hit.map(b => b[3])) + gap;
+  if (at === y || at + h <= maxY) return at;
+  at = y;
+  for (let hit = hits(at); hit.length; hit = hits(at)) at = Math.min(...hit.map(b => b[1])) - h - gap;
+  return at >= minY ? at : y;
+}
 
 function rectX(pr, X0, X1) {
   const e = Array.isArray(pr.ext) ? pr.ext : [false, !!pr.ext];

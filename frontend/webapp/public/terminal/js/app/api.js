@@ -31,8 +31,10 @@ export async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', headers: { 'X-Requested-With': 'terminal' }, credentials: 'same-origin' };
   if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json'; }
   const t0 = performance.now();
+  // keepalive: the request outlives the page (a reload right after a change). The browser caps such bodies at 64 KB.
+  if (opts.keepalive && new TextEncoder().encode(init.body || '').length < 60000) init.keepalive = true;
   let r;
-  try { r = await fetch(url, init); } catch (e) { logLine('error', `${init.method} ${url} network error`); throw new ApiError('Server unreachable', 0); }
+  try { r = await fetch(url, init).catch(e => { if (!init.keepalive) throw e; delete init.keepalive; return fetch(url, init); }); } catch (e) { logLine('error', `${init.method} ${url} network error`); throw new ApiError('Server unreachable', 0); }
   const ms = Math.round(performance.now() - t0);
   let j = null; try { j = await r.json(); } catch (_) { /* */ }
   if (!r.ok) {
@@ -45,8 +47,8 @@ export async function api(path, opts = {}) {
   return j;
 }
 export const get = (p) => api(p);
-export const post = (p, body) => api(p, { method: 'POST', body: body ?? {} });
-export const put = (p, body) => api(p, { method: 'PUT', body });
+export const post = (p, body, opts) => api(p, { ...opts, method: 'POST', body: body ?? {} });
+export const put = (p, body, opts) => api(p, { ...opts, method: 'PUT', body });
 export const del = (p) => api(p, { method: 'DELETE' });
 
 // ------------------------------------------------------------------ live ticks

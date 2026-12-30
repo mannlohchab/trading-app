@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { timeScaleSpacing } from '../../public/terminal/js/core/chart.js';
-import { DrawingManager, DrawingStore } from '../../public/terminal/js/drawings/manager.js';
+import { DrawingManager, DrawingStore, clearSlot } from '../../public/terminal/js/drawings/manager.js';
 import { TOOLS, FIB_LEVELS, defaultStyle, distanceText, pipSize } from '../../public/terminal/js/drawings/tools.js';
 
 const EURUSD = { key: 'FX:EURUSD', symbol: 'EURUSD', type: 'FOREX', tick: 0.00001 };
@@ -67,11 +67,12 @@ test('pips by market', () => {
   expect(distanceText(5, { type: 'EQ', symbol: 'RELIANCE', tick: 0.05 })).toBe('100 ticks');
 });
 
-test('rectangle: border can go, text shows only while selected', () => {
+test('rectangle: border can go; its text stays on, or shows only while selected if asked', () => {
   const dm = setup(), pts = [{ t: 0, p: 100 }, { t: 600, p: 50 }];
   const d = add(dm, 'rect', pts, { text: 'Supply' });
   expect(dm.geom(d)[0].stroke).toBe(true);
-  expect(texts(dm, d)).toEqual([]);
+  expect(texts(dm, d)).toEqual(['Supply']);
+  d.style.textOnSelect = true; expect(texts(dm, d)).toEqual([]);
   dm.sel = d.id; expect(texts(dm, d)).toEqual(['Supply']);
   d.style.border = false; expect(dm.geom(d)[0].stroke).toBe(false);
 });
@@ -119,9 +120,6 @@ test('a trend line carries its own text along the line, above it, whichever way 
 test('a turned text is clicked where it is drawn', () => {
   const dm = setup();
   const d = add(dm, 'trend', [{ t: 0, p: 100 }, { t: 600, p: 200 }], { width: 2, text: 'Breakout level' });
-  expect(texts(dm, d)).toEqual([]);             // hidden until the line is clicked, and nothing to click there
-  expect(dm._hitOne(d, 60, 24)).toBe(false);
-  dm.sel = d.id;
   expect(texts(dm, d)).toEqual(['Breakout level']);
   expect(dm._hitOne(d, 60, 24)).toBe(true);     // on the slanted words, about 11px off the line
   expect(dm._hitOne(d, 10, 35)).toBe(false);    // where the words would be if they were level
@@ -165,4 +163,54 @@ test('drawing or dragging a position reports it once placed; selecting it does n
   dm.pointerDown(grab, { button: 0 }); dm.pointerMove(at(30, 200 - stop + 15), {}); dm.pointerUp(at(30, 200 - stop + 15), {});
   expect(placed).toHaveLength(2);
   expect(d.pts[1].p).toBeCloseTo(stop - 15, 6);
+});
+
+test('a new drawing takes the look last given to its tool, and a saved default until then', () => {
+  const dm = setup(), place = (tool) => { dm.setTool(tool); for (const [x, y] of [[50, 100], [150, 60]]) { dm.pointerDown({ x, y }, { button: 0 }); dm.pointerUp({ x, y }, {}); } return dm.items.at(-1); };
+  const first = place('trend');
+  dm.remember('trend', { color: '#000000', text: 'Mine', qty: 5 });
+  expect(dm.lastStyles.trend).toEqual({ color: '#000000' });          // never the words or a size
+  dm.remember('trend', { width: 4 });
+  expect(place('trend').style).toMatchObject({ color: '#000000', width: 4, text: '' });
+  expect(place('rect').style.color).toBe('#ff9800');                  // each tool on its own
+  dm.saveDefault({ tool: 'trend', style: { ...first.style, color: '#ff0000', text: 'x' } });
+  expect(place('trend').style).toMatchObject({ color: '#ff0000', width: 2, text: '' });
+  dm.remember('trend', { color: '#00ff00' });                          // styling again wins over the default
+  expect(place('trend').style.color).toBe('#00ff00');
+  dm.remember('trend', { color: '#ff9800', width: 2 }, true);          // a whole look hides the default's settings
+  dm.styleDefaults.trend.bold = true;
+  expect(place('trend').style).toMatchObject({ color: '#ff9800', bold: false });
+});
+
+test('new drawings do not share level lists, and undoing a drawing keeps the remembered look', () => {
+  const dm = setup();
+  dm.remember('fibret', { levels: [{ v: 0.5, c: '#000000' }] });
+  const a = dm.newStyle('fibret'); a.levels[0].v = 9;
+  expect(dm.newStyle('fibret').levels[0].v).toBe(0.5);
+  dm.store.replaceAll([]);
+  expect(dm.lastStyles.fibret.levels).toHaveLength(1);
+});
+
+test('lines and shapes carry text that stays anchored; blank text leaves nothing to click', () => {
+  const dm = setup(), pts = { hline: [{ t: 0, p: 100 }], hray: [{ t: 0, p: 100 }], vline: [{ t: 600, p: 100 }] };
+  dm.ch.plotW = 400;
+  for (const tool of Object.keys(TOOLS).filter((k) => TOOLS[k].label)) {
+    const p = pts[tool] || [{ t: 0, p: 100 }, { t: 600, p: 50 }, { t: 1200, p: 60 }].slice(0, TOOLS[tool].n);
+    const d = add(dm, tool, p, { text: 'Zone' });
+    expect([tool, texts(dm, d)]).toEqual([tool, ['Zone']]);
+    d.style.text = '  ';
+    expect([tool, dm.textBounds(d)]).toEqual([tool, []]);
+    dm.store.remove(d.id);
+  }
+  const d = add(dm, 'ray', [{ t: 0, p: 100 }, { t: 600, p: 100 }]);
+  dm.setStyle(d, { text: ' \n ' });
+  expect(d.style.text).toBe('');
+});
+
+test('the floating toolbar steps under the words it would cover, or over them at the bottom', () => {
+  const words = [[100, 40, 200, 60]];
+  expect(clearSlot(100, 44, 300, 40, [], 0, 500)).toBe(44);
+  expect(clearSlot(100, 44, 300, 40, words, 0, 500)).toBe(66);
+  expect(clearSlot(100, 44, 300, 40, [[500, 40, 600, 60]], 0, 500)).toBe(44);   // words off to the side
+  expect(clearSlot(100, 440, 300, 40, [[100, 450, 200, 470]], 0, 500)).toBe(404);
 });

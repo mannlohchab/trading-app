@@ -4,9 +4,9 @@ import { api, get, post, put, del, live, log, logLine, ApiError, setHostApi } fr
 import { ICON, toast, menu, modal, promptText, confirm, download, closePop } from './ui.js';
 import { Cell } from './cell.js';
 import { makeDialogs } from './dialogs.js';
-import { DrawingStore } from '../drawings/manager.js';
+import { DrawingStore, clearSlot } from '../drawings/manager.js';
 import { playAlertSound } from './sound.js';
-import { TOOL_GROUPS, TOOLS, defaultStyle } from '../drawings/tools.js';
+import { TOOL_GROUPS, TOOLS } from '../drawings/tools.js';
 import { INDICATORS, computeIndicator } from '../indicators/registry.js';
 import * as lib from '../indicators/lib.js';
 import * as util from '../core/util.js';
@@ -107,7 +107,9 @@ class App extends Emitter {
     setInterval(() => { this.renderStatus(); for (const c of this.cells) if (c.chart.meta.intraday) c.chart.invalidate(); }, 1000);
     const ds = me.data_source || {};
     if (ds.warning) toast(ds.warning, 'warn', 9000);
-    window.addEventListener('beforeunload', () => this.saveNow());
+    // Whatever is still waiting to be saved goes now; a frame that is removed only gets 'pagehide'.
+    const flush = () => { this.writePrefs({ keepalive: true }); this.saveNow({ keepalive: true }); };
+    window.addEventListener('beforeunload', flush); window.addEventListener('pagehide', flush);
     document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement); this.renderTop(); });
     this.ready = true;   // the web app's Chart page attaches once this is set (app/lib/terminal-bridge)
     this.emit('ready');
@@ -126,7 +128,12 @@ class App extends Emitter {
     } catch (e) { toast(e.message || 'Could not open that link', 'warn'); return null; }
   }
   async loadPrefs() { try { const l = await get('/api/docs/settings'); const p = l.find(x => x.name === 'prefs'); if (p) { this.prefsId = p.id; this.prefs = (await get('/api/docs/settings/' + p.id)).data; } } catch (_) { } }
-  savePrefs = debounce(async () => { try { if (this.prefsId) await put('/api/docs/settings/' + this.prefsId, { data: this.prefs }); else this.prefsId = (await post('/api/docs/settings', { name: 'prefs', data: this.prefs })).id; } catch (_) { } }, 800);
+  savePrefs() { this._prefsDirty = true; this._savePrefsSoon(); }
+  _savePrefsSoon = debounce(() => this.writePrefs(), 800);
+  async writePrefs(opts) {
+    if (!this._prefsDirty) return; this._prefsDirty = false;
+    try { if (this.prefsId) await put('/api/docs/settings/' + this.prefsId, { data: this.prefs }, opts); else this.prefsId = (await post('/api/docs/settings', { name: 'prefs', data: this.prefs }, opts)).id; } catch (_) { }
+  }
 
   // ---------------------------------------------------------------- shell
   buildShell() {
@@ -308,7 +315,7 @@ class App extends Emitter {
     let bar = document.getElementById('drawbar');
     if (!d || d.hidden) { bar?.remove(); return; }
     if (!bar) { bar = document.createElement('div'); bar.id = 'drawbar'; document.getElementById('main').append(bar); }
-    if (bar._cell !== cell) { const r = cell.el.getBoundingClientRect(), m = document.getElementById('main').getBoundingClientRect(); bar.style.left = (r.left - m.left + r.width / 2 - 180) + 'px'; bar.style.top = (r.top - m.top + 44) + 'px'; }
+    if (bar._cell !== cell) { const r = cell.el.getBoundingClientRect(), m = document.getElementById('main').getBoundingClientRect(); bar.style.left = (r.left - m.left + r.width / 2 - 180) + 'px'; bar._home = r.top - m.top + 44; bar.style.top = bar._home + 'px'; bar._moved = false; }
     bar._cell = cell;
     const T = TOOLS[d.tool], st = d.style, dm = cell.drawings;
     const W = [1, 2, 3, 4];
@@ -325,11 +332,11 @@ class App extends Emitter {
       <button class="db-btn" data-a="lock" title="${d.locked ? 'Unlock' : 'Lock'}">${d.locked ? ICON.lock : ICON.unlock}</button>
       <button class="db-btn" data-a="delete" title="Remove">${ICON.trash}</button>
       <button class="db-btn" data-a="more" title="More">⋯</button>`;
-    bar.oninput = e => { const k = e.target.dataset.k; if (k) { dm.setStyle(d, { [k]: e.target.value }); bar.querySelector(k === 'color' ? '.db-sw:not(.fill)' : '.db-sw.fill').style.background = e.target.value; } };
+    bar.oninput = e => { const k = e.target.dataset.k; if (k) { dm.setStyle(d, { [k]: e.target.value }); dm.remember(d.tool, { [k]: e.target.value }); bar.querySelector(k === 'color' ? '.db-sw:not(.fill)' : '.db-sw.fill').style.background = e.target.value; } };
     bar.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-      if (a === 'width') return menu(e.target.closest('button'), [...(T?.border ? [{ label: 'No border', on: st.border === false, action: () => { dm.setStyle(d, { border: false }); this.drawBar(cell, d); } }] : []), ...W.map(w => ({ html: `<span class="db-line" style="height:${w}px;width:60px;display:inline-block;background:currentColor"></span> ${w}px`, on: st.width === w && st.border !== false, action: () => { dm.setStyle(d, T?.border ? { width: w, border: true } : { width: w }); this.drawBar(cell, d); } }))]);
-      if (a === 'dash') return menu(e.target.closest('button'), ['solid', 'dashed', 'dotted'].map(x => ({ html: `<span class="db-dash ${x}" style="width:60px"></span> ${x}`, on: st.dash === x, action: () => { dm.setStyle(d, { dash: x }); this.drawBar(cell, d); } })));
+      if (a === 'width') return menu(e.target.closest('button'), [...(T?.border ? [{ label: 'No border', on: st.border === false, action: () => { dm.setStyle(d, { border: false }); dm.remember(d.tool, { border: false }); this.drawBar(cell, d); } }] : []), ...W.map(w => ({ html: `<span class="db-line" style="height:${w}px;width:60px;display:inline-block;background:currentColor"></span> ${w}px`, on: st.width === w && st.border !== false, action: () => { const look = T?.border ? { width: w, border: true } : { width: w }; dm.setStyle(d, look); dm.remember(d.tool, look); this.drawBar(cell, d); } }))]);
+      if (a === 'dash') return menu(e.target.closest('button'), ['solid', 'dashed', 'dotted'].map(x => ({ html: `<span class="db-dash ${x}" style="width:60px"></span> ${x}`, on: st.dash === x, action: () => { dm.setStyle(d, { dash: x }); dm.remember(d.tool, { dash: x }); this.drawBar(cell, d); } })));
       if (a === 'text') return this.dialogs.drawingText(cell, d);
       if (a === 'trade') return this.planToTicket(cell, d);
       if (a === 'settings') return this.dialogs.drawingSettings(cell, d);
@@ -337,10 +344,20 @@ class App extends Emitter {
       if (a === 'lock') { dm.toggleLock(d); return this.drawBar(cell, d); }
       if (a === 'delete') { this.history(cell); dm.sel = d.id; dm.deleteSelected(true); bar.remove(); return; }
       if (a === 'more') return menu(e.target.closest('button'), [{ label: 'Clone', action: () => { this.history(cell); dm.duplicate(d); } }, { label: d.hidden ? 'Show' : 'Hide', action: () => { dm.toggleHide(d); this.drawBar(cell, null); } },
-        { label: 'Bring to front', action: () => dm.bringToFront(d) }, { label: 'Send to back', action: () => dm.sendToBack(d) }, { label: 'Save style as default', action: () => { dm.styleDefaults[d.tool] = defaultStyle(d); this.prefs.drawDefaults = dm.styleDefaults; this.savePrefs(); toast('Default style saved', 'ok'); } }]);
+        { label: 'Bring to front', action: () => dm.bringToFront(d) }, { label: 'Send to back', action: () => dm.sendToBack(d) }, { label: 'Save style as default', action: () => { dm.saveDefault(d); toast('Default style saved', 'ok'); } }]);
     };
     const grip = bar.querySelector('.db-grip');
-    grip.onpointerdown = e => { const sx = e.clientX - bar.offsetLeft, sy = e.clientY - bar.offsetTop; const mv = ev => { bar.style.left = (ev.clientX - sx) + 'px'; bar.style.top = (ev.clientY - sy) + 'px'; }; const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); };
+    grip.onpointerdown = e => { const sx = e.clientX - bar.offsetLeft, sy = e.clientY - bar.offsetTop; const mv = ev => { bar._moved = true; bar.style.left = (ev.clientX - sx) + 'px'; bar.style.top = (ev.clientY - sy) + 'px'; }; const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); };
+    dm.onFrame = () => this.placeDrawBar();
+    this.placeDrawBar();
+  }
+  /** Moves the floating toolbar off the selected drawing's text, unless the user has dragged it somewhere. */
+  placeDrawBar() {
+    const bar = document.getElementById('drawbar'), cell = bar?._cell, d = cell?.drawings.selected();
+    if (!d || bar._moved) return;
+    const r = cell.chart.el.getBoundingClientRect(), m = document.getElementById('main').getBoundingClientRect(), dx = r.left - m.left, dy = r.top - m.top;
+    const boxes = cell.drawings.textBounds(d).map(([x0, y0, x1, y1]) => [x0 + dx, y0 + dy, x1 + dx, y1 + dy]);
+    bar.style.top = clearSlot(parseFloat(bar.style.left), bar._home, bar.offsetWidth, bar.offsetHeight, boxes, dy, dy + r.height) + 'px';
   }
   /** alert on a drawing: horizontal line / ray -> price alert; trend line / ray / extended line -> "crossing the line" */
   drawingAlert(cell, d) {
@@ -439,7 +456,8 @@ class App extends Emitter {
       grid.append(el);
       const st = this.ws.cells[i] || this.ws.cells[0] || DEFAULT_WS.cells[0];
       const cell = new Cell(this, el, i, { ...JSON.parse(JSON.stringify(st)), id: 'cell' + i });
-      if (this.prefs.drawDefaults) cell.drawings.styleDefaults = this.prefs.drawDefaults;
+      cell.drawings.styleDefaults = this.prefs.drawDefaults ||= {};   // one set of styles for every chart
+      cell.drawings.lastStyles = this.prefs.drawLast ||= {};
       if (this.prefs.hideTrading) Object.assign(cell.chart.settings, { tradePositions: false, tradeOrders: false });
       this.cells.push(cell);
       cell.setSymbol(st.key || 'NSE:NIFTY', st.tf || '1D').catch(e => toast(e.message, 'error'));
@@ -462,12 +480,12 @@ class App extends Emitter {
   }
   dirty(cell, drawings = false) { this._dirty = true; this.autosave(); if (!drawings) this.renderTop(); }
   autosave = debounce(() => this.saveNow(), 1500);
-  async saveNow() {
+  async saveNow(opts) {
     if (!this._dirty || !this.ws) return; this._dirty = false;
     const data = this.collectWorkspace();
     try {
-      if (this.wsId) await put('/api/docs/workspace/' + this.wsId, { data, name: this.wsName });
-      else { this.wsId = (await post('/api/docs/workspace', { name: this.wsName, data })).id; this.prefs.lastWs = this.wsId; this.savePrefs(); }
+      if (this.wsId) await put('/api/docs/workspace/' + this.wsId, { data, name: this.wsName }, opts);
+      else { this.wsId = (await post('/api/docs/workspace', { name: this.wsName, data }, opts)).id; this.prefs.lastWs = this.wsId; this.savePrefs(); }
     } catch (e) { logLine('error', 'workspace save failed: ' + e.message); }
   }
   async workspaceMenu(anchor) {
@@ -576,7 +594,7 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- undo / redo (per active chart: indicators + drawings + type)
-  snapshotOf(cell) { return JSON.stringify({ cell: cell.id, drawings: this.drawingStore.list, ind: cell.chart.getState().indicators, type: cell.chart.settings.type, tp: cell.chart.settings.typeParams, colors: cell.chart.settings.colors }); }
+  snapshotOf(cell) { return JSON.stringify({ cell: cell.id, drawings: this.drawingStore.list, ind: cell.chart.getState().indicators.concat(cell._pendingIndicators || []), type: cell.chart.settings.type, tp: cell.chart.settings.typeParams, colors: cell.chart.settings.colors }); }
   history(cell) {
     if (!cell) return; this.undo.push(this.snapshotOf(cell)); if (this.undo.length > 100) this.undo.shift(); this.redo = [];
     this._histAt = Date.now(); setTimeout(() => { this._lastSnap = this.snapshotOf(cell); }, 0); this.renderTopSoon();
@@ -595,6 +613,7 @@ class App extends Emitter {
     for (const x of s.ind) this.restoreIndicator(cell, x);
     cell.chart.settings.colors = s.colors || {};
     cell.chart.setType(s.type, s.tp);
+    this.drawBar(cell, cell.drawings.selected() || null);   // its buttons must act on the restored drawing
     this.dirty(cell); this._lastSnap = this.snapshotOf(cell);
   }
   doUndo() { const s = this.undo.pop(); if (!s) return; this.redo.push(this.snapshotOf(this.activeCell)); this.restore(s); this.renderTop(); }
@@ -629,7 +648,7 @@ class App extends Emitter {
       { sep: 1 },
       ...(price ? [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', key: '⌥ A', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: price }) },
         ...this.tradeMenuItems(cell, h.price),
-        { label: `Draw horizontal line at ${P}`, icon: 'Lines', key: '⌥ H', action: () => { this.history(cell); dm.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: h.t, p: price }], style: { color: '#ff9800', width: 1, dash: 'solid' }, locked: false, hidden: false }); dm.emit('commit'); } }, { sep: 1 }] : []),
+        { label: `Draw horizontal line at ${P}`, icon: 'Lines', key: '⌥ H', action: () => { this.history(cell); dm.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: h.t, p: price }], style: dm.newStyle('hline', { width: 1 }), locked: false, hidden: false }); dm.emit('commit'); } }, { sep: 1 }] : []),
       { label: 'Object tree', icon: 'objects', action: () => this.openRight('objects') },
       { label: 'Chart template', icon: 'palette', action: () => this.templatesMenu(e) },
       { sep: 1 },
@@ -647,7 +666,7 @@ class App extends Emitter {
     const dec = cell.chart.priceDec, px = +price.toFixed(dec), P = fmtPrice(px, dec), sym = cell.ins?.display || '';
     menu(e, [{ label: `Add alert on ${sym} at ${P}`, icon: 'alert', action: () => this.dialogs.alert(cell, { kind: 'price', op: 'cross', value: px }) },
       ...this.tradeMenuItems(cell, price),
-      { label: `Draw horizontal line at ${P}`, icon: 'Lines', action: () => { this.history(cell); cell.drawings.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: cell.chart.indexToTime(cell.chart.n - 1), p: px }], style: { color: '#ff9800', width: 1, dash: 'solid' }, locked: false, hidden: false }); cell.drawings.emit('commit'); } }]);
+      { label: `Draw horizontal line at ${P}`, icon: 'Lines', action: () => { this.history(cell); cell.drawings.store.add({ id: util.uid('d'), tool: 'hline', symbol: cell.ins.key, pts: [{ t: cell.chart.indexToTime(cell.chart.n - 1), p: px }], style: cell.drawings.newStyle('hline', { width: 1 }), locked: false, hidden: false }); cell.drawings.emit('commit'); } }]);
   }
   // ---------------------------------------------------------------- paper trading: one-click, price menus, chart objects
   initTrading() {

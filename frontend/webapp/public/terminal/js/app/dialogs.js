@@ -3,7 +3,8 @@ import { modal, form, toast, menu, promptText, confirm, toHex, ICON } from './ui
 import { get, post, put, del, api } from './api.js';
 import { INDICATORS, INDICATOR_GROUPS } from '../indicators/registry.js';
 import { CHART_TYPES } from '../core/series.js';
-import { TOOLS, FIB_LEVELS, defaultStyle, textPlace } from '../drawings/tools.js';
+import { TOOLS, FIB_LEVELS, textPlace } from '../drawings/tools.js';
+import { DEFAULT_STYLE } from '../drawings/manager.js';
 import { esc, fmtPrice, debounce, setTimezone, getTimezone, fmtDateTime } from '../core/util.js';
 import { TF_LIST, tfLabel, tfSeconds } from './feed.js';
 
@@ -249,16 +250,31 @@ export function makeDialogs(app) {
     const toggle = (k, title, mark) => `<label class="txt-toggle" title="${title}"><input type="checkbox" data-k="${k}" aria-label="${title}" ${st[k] ? 'checked' : ''}>${mark}</label>`;
     const place = textPlace(d), pick = (k, title, now, opts) => `<select class="select" data-k="${k}" title="${title}" style="width:100px">${opts.map(o => `<option value="${o.toLowerCase()}" ${o.toLowerCase() === now ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
     const textHtml = T.label
-      ? `<div class="cs-row"><span class="cs-c">${col('textColor', st.textColor || st.color)}${sizes}${toggle('bold', 'Bold', '<b>B</b>')}${toggle('italic', 'Italic', '<i>I</i>')}</span></div>${words}<div class="cs-row"><span class="cs-l">Text alignment</span><span class="cs-c">${pick('alignV', 'Vertical alignment', place.v, ['Top', 'Middle', 'Bottom'])}${pick('alignH', 'Horizontal alignment', place.h, ['Left', 'Center', 'Right'])}</span></div>`
+      ? `<div class="cs-row"><span class="cs-c">${col('textColor', st.textColor || st.color)}${sizes}${toggle('bold', 'Bold', '<b>B</b>')}${toggle('italic', 'Italic', '<i>I</i>')}</span></div>${words}<div class="cs-row"><span class="cs-l">Text alignment</span><span class="cs-c">${pick('alignV', 'Vertical alignment', place.v, ['Top', 'Middle', 'Bottom'])}${pick('alignH', 'Horizontal alignment', place.h, ['Left', 'Center', 'Right'])}</span></div><label class="cs-row"><input type="checkbox" data-k="textOnSelect" ${st.textOnSelect ? 'checked' : ''}><span>Show the text only while the drawing is selected</span></label>`
       : `${words}<div class="cs-row"><span class="cs-l">Font size</span>${sizes}</div>`;
     const coordHtml = d.pts.map((p, k) => p.t != null ? `<div class="cs-row"><span class="cs-l">#${k + 1} (price, bar)</span><span class="cs-c"><input class="input cs-num" style="width:120px" type="number" step="any" data-pp="${k}" value="${(+p.p).toFixed(cell.chart.priceDec)}"><input class="input" style="width:170px" type="datetime-local" data-pt="${k}" value="${new Date((p.t + 19800) * 1000).toISOString().slice(0, 16)}"></span></div>` : '').join('');
     const box = tabbed([['s', 'Style', styleHtml], ...(T.text || T.label || d.style.text ? [['t', 'Text', textHtml]] : []), ['c', 'Coordinates', coordHtml || '<p class="cs-note">Screen-anchored drawing.</p>'], ['v', 'Visibility', visHtml(d.vis)]]);
-    const live = ev => {
+    const read = () => {
       const x = {};
       box.querySelectorAll('[data-k]').forEach(e => { const k = e.dataset.k; x[k] = e.type === 'checkbox' ? e.checked : ['width', 'fontSize', 'qty', 'devs'].includes(k) ? +e.value : ['fillOpacity', 'opacity'].includes(k) ? +e.value : e.value; });
       if (fibRows) x.levels = [...box.querySelectorAll('.fib-row')].map(r => { const q = n => r.querySelector(`[data-lv=${n}]`); return { v: parseFloat(q('v').value), c: q('c').value, on: q('on').checked }; }).filter(l => isFinite(l.v));
+      return x;
+    };
+    const opened = read();
+    let whole = false;   // a default was applied: its whole look is what was last used
+    /** Puts `look` on the drawing and into the fields (which would otherwise write the old values back). */
+    const applyLook = look => {
+      d.style = JSON.parse(JSON.stringify({ ...look, text: d.style.text, qty: d.style.qty, riskAmount: d.style.riskAmount })); whole = true;
+      const s = d.style, at = textPlace(d);
+      const shown = { color: s.color, width: s.width, dash: s.dash, fill: s.fill || s.color, fillOpacity: s.fillOpacity ?? 0.12, opacity: s.opacity ?? 1, border: s.border !== false, extendL: !!s.extendL, extendR: !!s.extendR, devs: s.devs || 2, showExt: s.showExt !== false, reverse: !!s.reverse, textColor: s.textColor || s.color, fontSize: s.fontSize || 14, bold: !!s.bold, italic: !!s.italic, alignV: at.v, alignH: at.h, textOnSelect: !!s.textOnSelect };
+      for (const e of box.querySelectorAll('[data-k]')) { const v = shown[e.dataset.k]; if (v === undefined) continue; if (e.type === 'checkbox') e.checked = v; else e.value = e.type === 'color' ? toHex(v) : v; }
+      if (fibRows) box.querySelector('.fib-rows').innerHTML = (s.levels || FIB_LEVELS).map(fibRow).join('');
+      cell.chart.invalidate();
+    };
+    const live = ev => {
+      const x = read();
       if (x.riskAmount === '') delete x.riskAmount; else if (x.riskAmount != null) x.riskAmount = +x.riskAmount;
-      if (x.textColor != null && !st.textColor && ev?.target?.dataset.k !== 'textColor') { delete x.textColor; box.querySelector('[data-k=textColor]').value = toHex(x.color); }   // not picked: it follows the line
+      if (x.textColor != null && !d.style.textColor && ev?.target?.dataset.k !== 'textColor') { delete x.textColor; box.querySelector('[data-k=textColor]').value = toHex(x.color); }   // not picked: it follows the line
       Object.assign(d.style, x);
       const at = ev?.target?.dataset || {};   // only an edited coordinate moves the drawing (the fields are rounded)
       if (at.pp != null && ev.target.value !== '') d.pts[+at.pp].p = +ev.target.value;
@@ -271,10 +287,18 @@ export function makeDialogs(app) {
       else if (e.target.closest('[data-fib-add]')) { box.querySelector('.fib-rows').insertAdjacentHTML('beforeend', fibRow({ v: '', c: d.style.color })); box.querySelector('.fib-rows').lastElementChild.querySelector('[data-lv=v]').focus(); }
     });
     const v = await modal({ title: T.name, body: box, cls: 'tbd-modal', footLeft: `<button class="btn" data-tpl="1">Template ${ICON.chevron}</button>`,
-      onOpen: m => m.querySelector('[data-tpl]').onclick = e => menu(e.currentTarget, [{ label: 'Save as default for ' + T.name, action: () => { cell.drawings.styleDefaults[d.tool] = defaultStyle(d); app.prefs.drawDefaults = cell.drawings.styleDefaults; app.savePrefs(); toast('Default saved', 'ok'); } },
-        { label: 'Reset to default', action: async () => { const def = cell.drawings.styleDefaults[d.tool]; if (def) { Object.assign(d.style, def); cell.chart.invalidate(); } } }]),
+      onOpen: m => m.querySelector('[data-tpl]').onclick = e => menu(e.currentTarget, [{ label: 'Save as default for ' + T.name, action: () => { cell.drawings.saveDefault(d); toast('Default saved', 'ok'); } },
+        { label: 'Apply saved default', disabled: !cell.drawings.styleDefaults[d.tool], action: () => applyLook({ ...DEFAULT_STYLE, ...(T.defColor ? { color: T.defColor } : {}), ...cell.drawings.styleDefaults[d.tool] }) },
+        { label: 'Reset to original style', action: () => applyLook({ ...DEFAULT_STYLE, ...(T.defColor ? { color: T.defColor } : {}) }) }]),
       buttons: [{ label: 'Cancel', value: null }, { label: 'Ok', contrast: true, value: 'ok' }] });
     if (!v) { const b0 = JSON.parse(before); d.style = b0.s; d.pts = b0.p; d.vis = b0.v; cell.chart.invalidate(); return; }
+    if (!String(d.style.text || '').trim() && d.style.text != null) d.style.text = '';
+    // only what was changed here is carried to the next drawing
+    if (whole) cell.drawings.remember(d.tool, d.style, true);
+    else {
+      const now = read(), changed = Object.keys(now).filter(k => JSON.stringify(now[k]) !== JSON.stringify(opened[k]) && (k !== 'textColor' || d.style.textColor));
+      cell.drawings.remember(d.tool, Object.fromEntries(changed.map(k => [k, d.style[k]])));
+    }
     cell.drawings.store.update(d, 'style'); cell.drawings.emit('commit');
   };
   D.drawingText = async (cell, d) => {

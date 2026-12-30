@@ -15,10 +15,10 @@ const T = (x, y, text, o = {}) => ({ k: 'text', x, y, text, ...o });
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-/** Look of a line's or box's own text, which shows only while the drawing is selected. Without a colour of its own it takes the line's. */
-const ownText = st => ({ size: st.fontSize || 14, color: st.textColor || st.color, bold: !!st.bold, italic: !!st.italic, selOnly: true });
+/** Look of a line's or shape's own text. It stays on the chart unless set to show only while selected; without a colour of its own it takes the line's. */
+const ownText = st => ({ size: st.fontSize || 14, color: st.textColor || st.color, bold: !!st.bold, italic: !!st.italic, selOnly: !!st.textOnSelect });
 /** Where a drawing's own text sits until the user picks a place: above a line, in the middle of a box. */
-export const textPlace = d => ({ v: d.style.alignV || (d.tool === 'rect' ? 'middle' : 'top'), h: d.style.alignH || 'center' });
+export const textPlace = d => ({ v: d.style.alignV || (TOOLS[d.tool]?.boxText ? 'middle' : 'top'), h: d.style.alignH || 'center' });
 
 /** The drawing's own text along the line a-b, turned to its slope (never upside down): above, on or below it. */
 function lineText(a, b, d) {
@@ -34,6 +34,12 @@ function boxText(a, b, d) {
   return [T(at(a[0], b[0], { left: -1, center: 0, right: 1 }[h]), at(a[1], b[1], { top: -1, middle: 0, bottom: 1 }[v]), st.text, { ...ownText(st), align: h, baseline: v })];
 }
 
+/** The same inside the frame around a shape's corners. */
+function shapeText(P, d) {
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  return boxText([Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)], d);
+}
+
 function fibLevels(d) { return (d.style.levels || FIB_LEVELS).filter(l => l.on !== false); }
 // prices of two pixel points on the main pane; fib levels are computed in PRICE space (correct on log scale too)
 const prOf = (ch, y) => ch.priceAt(ch.mainPane, y);
@@ -46,9 +52,9 @@ const ext2 = d => [!!d.style.extendL, !!d.style.extendR];
 export const TOOLS = {
   // ---------------------------------------------------------------- lines
   trend: { name: 'Trend line', group: 'Lines', n: 2, key: 'Alt+T', lineLike: true, lineAlert: true, label: true, geom: (P, d) => [L(P[0], P[1], { ext: [d.style.extendL, d.style.extendR] }), ...lineText(P[0], P[1], d)] },
-  ray: { name: 'Ray', group: 'Lines', n: 2, lineLike: true, lineAlert: true, geom: (P, d) => [L(P[0], P[1], { ext: [false, true] })] },
-  extended: { name: 'Extended line', group: 'Lines', n: 2, lineLike: true, lineAlert: true, geom: P => [L(P[0], P[1], { ext: [true, true] })] },
-  arrowline: { name: 'Arrow', group: 'Lines', n: 2, lineLike: true, geom: P => [L(P[0], P[1], { arrow: true })] },
+  ray: { name: 'Ray', group: 'Lines', n: 2, lineLike: true, lineAlert: true, label: true, geom: (P, d) => [L(P[0], P[1], { ext: [false, true] }), ...lineText(P[0], P[1], d)] },
+  extended: { name: 'Extended line', group: 'Lines', n: 2, lineLike: true, lineAlert: true, label: true, geom: (P, d) => [L(P[0], P[1], { ext: [true, true] }), ...lineText(P[0], P[1], d)] },
+  arrowline: { name: 'Arrow', group: 'Lines', n: 2, lineLike: true, label: true, geom: (P, d) => [L(P[0], P[1], { arrow: true }), ...lineText(P[0], P[1], d)] },
   angle: {
     name: 'Trend angle', group: 'Lines', n: 2, lineLike: true, geom: (P, d, ch) => {
       const ang = Math.atan2(P[0][1] - P[1][1], P[1][0] - P[0][0]) * 180 / Math.PI;
@@ -56,18 +62,18 @@ export const TOOLS = {
         { k: 'ellipse', cx: P[0][0], cy: P[0][1], rx: 30, ry: 30, start: -Math.max(0, ang) * Math.PI / 180, end: -Math.min(0, ang) * Math.PI / 180, noFill: true },
         T(P[0][0] + 36, P[0][1] - 8, ang.toFixed(1) + '°')];
     } },
-  hline: { name: 'Horizontal line', group: 'Lines', n: 1, key: 'Alt+H', axisPrice: true, lock: 'p', priceAlert: true, geom: (P, d, ch) => [L([0, P[0][1]], [1, P[0][1]], { ext: [true, true] })] },
-  hray: { name: 'Horizontal ray', group: 'Lines', n: 1, axisPrice: true, priceAlert: true, geom: P => [L(P[0], [P[0][0] + 1, P[0][1]], { ext: [false, true] })] },
-  vline: { name: 'Vertical line', group: 'Lines', n: 1, key: 'Alt+V', axisTime: true, lock: 't', geom: (P, d, ch) => [L([P[0][0], 0], [P[0][0], 1], { ext: [true, true] })] },
+  hline: { name: 'Horizontal line', group: 'Lines', n: 1, key: 'Alt+H', axisPrice: true, lock: 'p', priceAlert: true, label: true, geom: (P, d, ch) => [L([0, P[0][1]], [1, P[0][1]], { ext: [true, true] }), ...lineText([ch.plotX0, P[0][1]], [ch.plotX0 + ch.plotW, P[0][1]], d)] },
+  hray: { name: 'Horizontal ray', group: 'Lines', n: 1, axisPrice: true, priceAlert: true, label: true, geom: (P, d, ch) => [L(P[0], [P[0][0] + 1, P[0][1]], { ext: [false, true] }), ...lineText(P[0], [Math.max(P[0][0] + 1, ch.plotX0 + ch.plotW), P[0][1]], d)] },
+  vline: { name: 'Vertical line', group: 'Lines', n: 1, key: 'Alt+V', axisTime: true, lock: 't', label: true, geom: (P, d, ch) => [L([P[0][0], 0], [P[0][0], 1], { ext: [true, true] }), ...lineText([P[0][0], ch.mainPane.top + ch.mainPane.height], [P[0][0], ch.mainPane.top], d)] },
   crossline: { name: 'Cross line', group: 'Lines', n: 1, axisPrice: true, axisTime: true, geom: P => [L([0, P[0][1]], [1, P[0][1]], { ext: [true, true] }), L([P[0][0], 0], [P[0][0], 1], { ext: [true, true] })] },
 
   // ---------------------------------------------------------------- channels
   parallel: {
-    name: 'Parallel channel', group: 'Channels', n: 3, geom: (P, d) => {
+    name: 'Parallel channel', group: 'Channels', n: 3, label: true, geom: (P, d) => {
       const dy = P[2][1] - P[0][1] - (P[1][1] - P[0][1]) * ((P[2][0] - P[0][0]) / ((P[1][0] - P[0][0]) || 1));
       const a2 = [P[0][0], P[0][1] + dy], b2 = [P[1][0], P[1][1] + dy];
       const ext = [d.style.extendL, d.style.extendR];
-      return [{ k: 'poly', pts: [P[0], P[1], b2, a2], closed: true, fill: true, noStroke: true }, L(P[0], P[1], { ext }), L(a2, b2, { ext }), L(mid(P[0], a2), mid(P[1], b2), { dash: [4, 4], width: 1, ext })];
+      return [{ k: 'poly', pts: [P[0], P[1], b2, a2], closed: true, fill: true, noStroke: true }, L(P[0], P[1], { ext }), L(a2, b2, { ext }), L(mid(P[0], a2), mid(P[1], b2), { dash: [4, 4], width: 1, ext }), ...lineText(P[0], P[1], d)];
     } },
   regression: {
     name: 'Regression channel', group: 'Channels', n: 2, handles: (P, d, ch, g) => { const c = g.find(x => x.k === 'line' && x.dash); return c ? (P[0][0] <= P[1][0] ? [c.a, c.b] : [c.b, c.a]) : P; }, geom: (P, d, ch) => {
@@ -197,19 +203,20 @@ export const TOOLS = {
 
   // ---------------------------------------------------------------- shapes
   rect: {
-    name: 'Rectangle', group: 'Shapes', n: 2, key: 'Alt+Shift+R', border: true, label: true, geom: (P, d) => {
+    name: 'Rectangle', group: 'Shapes', n: 2, key: 'Alt+Shift+R', border: true, label: true, boxText: true, geom: (P, d) => {
       const out = [{ k: 'rect', x: Math.min(P[0][0], P[1][0]), y: Math.min(P[0][1], P[1][1]), w: Math.abs(P[1][0] - P[0][0]), h: Math.abs(P[1][1] - P[0][1]), fill: true, stroke: d.style.border !== false, ext: ext2(d) }];
       return [...out, ...boxText(P[0], P[1], d)];
     } },
   rotrect: {
-    name: 'Rotated rectangle', group: 'Shapes', n: 3, geom: P => {
+    name: 'Rotated rectangle', group: 'Shapes', n: 3, label: true, boxText: true, geom: (P, d) => {
       const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], len = Math.hypot(ux, uy) || 1, nx = -uy / len, ny = ux / len;
       const w = (P[2][0] - P[0][0]) * nx + (P[2][1] - P[0][1]) * ny;
-      return [{ k: 'poly', pts: [P[0], P[1], [P[1][0] + nx * w, P[1][1] + ny * w], [P[0][0] + nx * w, P[0][1] + ny * w]], closed: true, fill: true }];
+      const q = [P[0], P[1], [P[1][0] + nx * w, P[1][1] + ny * w], [P[0][0] + nx * w, P[0][1] + ny * w]];
+      return [{ k: 'poly', pts: q, closed: true, fill: true }, ...shapeText(q, d)];
     } },
-  circle: { name: 'Circle', group: 'Shapes', n: 2, geom: P => { const r = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]); return [{ k: 'ellipse', cx: P[0][0], cy: P[0][1], rx: r, ry: r, fill: true }]; } },
-  ellipse: { name: 'Ellipse', group: 'Shapes', n: 2, geom: P => [{ k: 'ellipse', cx: (P[0][0] + P[1][0]) / 2, cy: (P[0][1] + P[1][1]) / 2, rx: Math.abs(P[1][0] - P[0][0]) / 2, ry: Math.abs(P[1][1] - P[0][1]) / 2, fill: true }] },
-  triangle: { name: 'Triangle', group: 'Shapes', n: 3, geom: P => [{ k: 'poly', pts: P, closed: true, fill: true }] },
+  circle: { name: 'Circle', group: 'Shapes', n: 2, label: true, boxText: true, geom: (P, d) => { const [x, y] = P[0], r = Math.hypot(P[1][0] - x, P[1][1] - y); return [{ k: 'ellipse', cx: x, cy: y, rx: r, ry: r, fill: true }, ...boxText([x - r, y - r], [x + r, y + r], d)]; } },
+  ellipse: { name: 'Ellipse', group: 'Shapes', n: 2, label: true, boxText: true, geom: (P, d) => [{ k: 'ellipse', cx: (P[0][0] + P[1][0]) / 2, cy: (P[0][1] + P[1][1]) / 2, rx: Math.abs(P[1][0] - P[0][0]) / 2, ry: Math.abs(P[1][1] - P[0][1]) / 2, fill: true }, ...boxText(P[0], P[1], d)] },
+  triangle: { name: 'Triangle', group: 'Shapes', n: 3, label: true, boxText: true, geom: (P, d) => [{ k: 'poly', pts: P, closed: true, fill: true }, ...shapeText(P, d)] },
   polyline: { name: 'Polyline', group: 'Shapes', n: -1, partial: true, geom: P => [{ k: 'poly', pts: P, closed: false }] },
   path: { name: 'Path', group: 'Annotation', n: -1, partial: true, geom: P => [{ k: 'poly', pts: P, closed: false }, ...(P.length > 1 ? [L(P[P.length - 2], P[P.length - 1], { arrow: true })] : [])] },
   curve: { name: 'Curve', group: 'Annotation', n: 3, geom: P => { const pts = []; for (let t = 0; t <= 1.0001; t += 0.04) { const a = lerp(P[0], P[2], t), b = lerp(P[2], P[1], t); pts.push(lerp(a, b, t)); } return [{ k: 'poly', pts, closed: false }]; } },
@@ -246,7 +253,7 @@ export const TOOLS = {
   anchoredtext: { name: 'Anchored text', group: 'Annotation', n: 1, text: true, anchored: true, geom: (P, d) => [T(P[0][0], P[0][1], d.style.text || 'Note', { size: d.style.fontSize || 14, color: d.style.color, bg: true, hitBox: true })] },
   note: { name: 'Note', group: 'Annotation', n: 1, text: true, geom: (P, d) => [{ k: 'rect', x: P[0][0] - 7, y: P[0][1] - 7, w: 14, h: 14, fill: d.style.color, stroke: true }, ...(d.style.text ? [T(P[0][0] + 12, P[0][1], d.style.text, { size: 12, bg: true, baseline: 'middle' })] : [])] },
   callout: { name: 'Callout', group: 'Annotation', n: 2, text: true, geom: (P, d) => [L(P[0], P[1], { width: 1 }), T(P[1][0], P[1][1], d.style.text || 'Callout', { size: d.style.fontSize || 13, bg: true, baseline: 'middle', hitBox: true })] },
-  arrow: { name: 'Arrow marker', group: 'Annotation', n: 2, lineLike: true, geom: P => [L(P[0], P[1], { arrow: true, width: 2 })] },
+  arrow: { name: 'Arrow marker', group: 'Annotation', n: 2, lineLike: true, label: true, geom: (P, d) => [L(P[0], P[1], { arrow: true, width: 2 }), ...lineText(P[0], P[1], d)] },
   arrowup: { name: 'Arrow mark up', group: 'Annotation', n: 1, defColor: '#089981', geom: (P, d) => [{ k: 'poly', pts: [[P[0][0], P[0][1]], [P[0][0] - 8, P[0][1] + 12], [P[0][0] - 3, P[0][1] + 12], [P[0][0] - 3, P[0][1] + 22], [P[0][0] + 3, P[0][1] + 22], [P[0][0] + 3, P[0][1] + 12], [P[0][0] + 8, P[0][1] + 12]], closed: true, fill: d.style.color || '#1fbf8f', solid: true }] },
   arrowdown: { name: 'Arrow mark down', group: 'Annotation', n: 1, defColor: '#f23645', geom: (P, d) => [{ k: 'poly', pts: [[P[0][0], P[0][1]], [P[0][0] - 8, P[0][1] - 12], [P[0][0] - 3, P[0][1] - 12], [P[0][0] - 3, P[0][1] - 22], [P[0][0] + 3, P[0][1] - 22], [P[0][0] + 3, P[0][1] - 12], [P[0][0] + 8, P[0][1] - 12]], closed: true, fill: d.style.color || '#f0485b', solid: true }] },
   pricelabel: { name: 'Price label', group: 'Annotation', n: 1, geom: (P, d, ch) => [T(P[0][0] + 6, P[0][1] - 10, fmtPrice(ch.priceAt(ch.mainPane, P[0][1]), ch.priceDec), { bg: true, size: 12, baseline: 'middle', hitBox: true }), L(P[0], [P[0][0] + 6, P[0][1] - 10], { width: 1 })] },
