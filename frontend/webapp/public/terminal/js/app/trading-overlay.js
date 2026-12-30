@@ -218,22 +218,32 @@ export class TradingOverlay {
     if (L.kind === 'past') return { t: `${L.name} ${this._size(L.qty)} @ ${fmtPrice(L.price, this.dec)} · ${this.data.focus.past.status}` };
     if (this.hosted) {
       const dragging = (this.drag || this.pending?.drag);
-      // An unfilled order is a hypothetical entry, so its P&L is marked back to the market.
-      const opening = L.kind === 'order' && !L.reducing;
+      // An order that has not filled has made nothing: its own line shows no money, however the market moves,
+      // and the levels that hang from it are marked as what they would make once it has filled.
+      const unfilled = L.kind === 'order';
+      const opening = unfilled && !L.reducing;
       const entry = opening ? L.price : L.reducing?.avg ?? L.entry;
       // The entry line shows what the position makes now; the other lines, what they would make when reached.
+      // For an opening order only the distance from the market to its price is used.
       const price = opening ? L.entry : L.kind === 'pos' ? this._mark(L.side, L.p) : L.price;
       const side = L.reducing ? (L.reducing.qty > 0 ? 'BUY' : 'SELL') : L.side;
       const { distance, money } = tradePreview({ side, entry, price, quantity: L.qty, rate: L.reducing?.fx ?? L.rate,
         pip: this.data.meta?.pipSize ?? pipSize(this.cell.ins) });
       const active = L.id === 'new' || (dragging?.moved && dragging.line.id === L.id);
-      if (this.data.focus && !active) {
-        // An order that has not filled has made nothing yet, so its entry shows no money.
-        const entryLine = L.kind === 'pos' || L.kind === 'order';
-        return { t: `${L.name} ${entryLine ? this._size(L.qty) + ' @ ' : ''}${fmtPrice(L.price, this.dec)}${opening ? '' : ' · ' + fmtMoney(money)}`, col: opening ? null : money > 0 ? C.up : money < 0 ? C.down : null };
-      }
       const suffix = active ? ` · ${fmtPrice(L.price, this.dec)} · ${distance}` : '';
-      return { t: `${L.name} ${fmtMoney(money)}${suffix}`, col: money > 0 ? C.up : money < 0 ? C.down : null };
+      const compact = this.data.focus && !active;
+      const at = `${this._size(L.qty)} @ ${fmtPrice(L.price, this.dec)}`;
+      if (unfilled) {
+        const state = L.o.status === 'PARTIALLY_FILLED' ? 'Partial · rest pending' : 'Pending';
+        const planned = L.reducing ? ` · if filled ${fmtMoney(money)}` : '';
+        return { t: compact ? `${L.name} ${at} · ${state}${planned}` : `${L.name} · ${state}${planned}${suffix}`, col: null };
+      }
+      // A level of a waiting order (L.o), unlike one of an open position, is only an estimate: no profit colours.
+      const estimate = !!L.o;
+      const shown = estimate ? `if filled ${fmtMoney(money)}` : fmtMoney(money);
+      const col = estimate ? null : money > 0 ? C.up : money < 0 ? C.down : null;
+      if (compact) return { t: `${L.name} ${L.kind === 'pos' ? at : fmtPrice(L.price, this.dec)} · ${shown}`, col };
+      return { t: `${L.name} ${shown}${suffix}`, col };
     }
     if (L.kind === 'draft') {
       const P = this.draft;

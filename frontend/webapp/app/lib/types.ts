@@ -98,6 +98,8 @@ export interface Order {
   cancellable: boolean;
   createdAt: number;
   updatedAt: number;
+  /** When the order filled completely; null or absent while any of it is unfilled. */
+  filledAt?: number | null;
 }
 
 export interface Fill {

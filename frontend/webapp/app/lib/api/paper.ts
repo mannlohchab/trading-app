@@ -264,6 +264,7 @@ function toOrder(o: BackendOrder): Order {
     cancellable: open,
     createdAt,
     updatedAt: time(o.filledAt) || time(o.updatedAt) || createdAt,
+    filledAt: time(o.filledAt) || null,
   };
 }
 

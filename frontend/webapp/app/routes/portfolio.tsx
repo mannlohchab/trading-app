@@ -23,6 +23,8 @@ import { formatDateTime, formatUsd } from "../lib/format";
 import { formatPaperPrice, formatPaperSize } from "../lib/paper-sizing";
 import { useTradingStore } from "../lib/trading-store";
 import type { Order } from "../lib/types";
+import { OrderId } from "../components/trades/OrderId";
+import { fillTimeLabel, orderStatusLabel } from "../lib/order-status";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Portfolio — TradingGurukul" }, { name: "description", content: "Paper positions, orders and trade journal" }];
@@ -201,10 +203,6 @@ function PositionsTable() {
   );
 }
 
-const STATUS_LABEL: Record<string, string> = { open: "Open", filled: "Filled", canceled: "Canceled", rejected: "Rejected", expired: "Expired" };
-
-const statusOf = (o: Order) => (o.rawStatus === "PARTIALLY_FILLED" ? "Partly filled" : STATUS_LABEL[o.status] ?? o.rawStatus);
-
 function SideType({ order }: { order: Order }) {
   return (
     <>
@@ -260,7 +258,11 @@ function HistoryTable() {
                 <td className={`${HTD} text-right`}><ProtectionCell field="stopLoss" value={stopLoss} order={o} position={position} /></td>
                 <td className={`${HTD} text-right`}><ProtectionCell field="takeProfit" value={takeProfit} order={o} position={position} /></td>
                 <td className={`${HTD} text-right`}>{size(o.filledSize)} / {size(o.size)}</td>
-                <td className="px-4 py-3 text-label text-ex-muted" title={o.rejectReason ?? undefined}>{statusOf(o)}</td>
+                <td className="px-4 py-3 text-label text-ex-muted" title={o.rejectReason ?? undefined}>
+                  <div>{orderStatusLabel(o)}</div>
+                  <div className="text-micro">{o.filledAt ? `Filled ${fillTimeLabel(o)}` : fillTimeLabel(o)}</div>
+                  <div className="text-micro">ID <OrderId id={o.id} /></div>
+                </td>
                 <td className="py-3 pl-2 pr-3 text-right">{trade && <ViewOnChartButton trade={trade} />}</td>
               </tr>
             );
@@ -278,7 +280,7 @@ function OpenOrdersTable({ orders }: { orders: Order[] }) {
   if (!orders.length) return <EmptyNote>No open orders.</EmptyNote>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px]">
+      <table className="w-full min-w-[920px]">
         <thead>
           <tr className="border-b border-fg/[0.05]">
             <th className={TH}>Time</th>
@@ -287,6 +289,8 @@ function OpenOrdersTable({ orders }: { orders: Order[] }) {
             <th className={`${TH} text-right`}>Price</th>
             <th className={`${TH} text-right`}>Filled / Size</th>
             <th className={TH}>Status</th>
+            <th className={TH}>Order ID</th>
+            <th className={TH}>Filled at</th>
             <th className={TH} />
           </tr>
         </thead>
@@ -305,8 +309,10 @@ function OpenOrdersTable({ orders }: { orders: Order[] }) {
                 {formatPaperSize(o.filledSize, o.symbol, o.exchange)} / {formatPaperSize(o.size, o.symbol, o.exchange)}
               </td>
               <td className="px-5 py-3 text-label text-ex-muted" title={o.rejectReason ?? undefined}>
-                {statusOf(o)}
+                {orderStatusLabel(o)}
               </td>
+              <td className="px-5 py-3 text-label"><OrderId id={o.id} /></td>
+              <td className="px-5 py-3 text-label text-ex-muted">{fillTimeLabel(o)}</td>
               <td className="whitespace-nowrap px-5 py-3 text-right">
                 {trade && <ViewOnChartButton trade={trade} />}
                 <button

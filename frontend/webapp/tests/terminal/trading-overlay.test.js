@@ -158,3 +158,32 @@ test('a sideways pan that starts on × closes nothing', () => {
   overlay.pointerUp(at(10));
   expect(closed).toEqual(['p1']);
 });
+
+// A sell limit at 1.27150 with the market below it has not filled, so nothing is being won or lost yet.
+function pendingSell(extra = {}) {
+  const { overlay } = setup();
+  overlay.chart.live = { bid: 1.27124, ask: 1.27132, ltp: 1.27124 };
+  overlay.setData({ hosted: true, key, meta, positions: [], fills: [], ...extra,
+    orders: [{ id: 'o1', side: 'SELL', kind: 'limit', qty: 147000, price: 1.2715, sl: 1.27218, tp: 1.27015, editable: true, status: 'OPEN' }] });
+  return overlay;
+}
+
+test('an unfilled sell limit shows no live profit or loss, whatever the price does', () => {
+  const overlay = pendingSell();
+  for (const bid of [1.27124, 1.271, 1.26, 1.27149]) {
+    overlay.chart.live = { bid, ask: bid + 0.00008, ltp: bid };
+    const [entry, sl, tp] = overlay._build();
+    expect(overlay._text(entry)).toEqual({ t: 'Sell limit · Pending', col: null });
+    // Its levels are projections from the order price, marked as such and without profit colours.
+    expect(overlay._text(sl)).toEqual({ t: 'SL if filled -₹99.96', col: null });
+    expect(overlay._text(tp)).toEqual({ t: 'TP if filled +₹198.45', col: null });
+  }
+  expect(overlay._build().some(line => line.kind === 'pos')).toBe(false);
+});
+
+test('a partly filled order stays unpriced, also when opened from the portfolio', () => {
+  const overlay = pendingSell({ focus: { id: 'order:o1' } });
+  expect(overlay._text(overlay._build()[0]).t).toBe('Sell limit 1.47 lots @ 1.27150 · Pending');
+  overlay.data.orders[0].status = 'PARTIALLY_FILLED';
+  expect(overlay._text(overlay._build()[0]).t).toBe('Sell limit 1.47 lots @ 1.27150 · Partial · rest pending');
+});

@@ -12,16 +12,8 @@ import { EmptyState, Skeleton } from "./ui/Skeleton";
 import { Tabs } from "./ui/Tabs";
 import { useToast } from "./ui/Toast";
 import { useTooltip } from "./ui/Tooltip";
-
-const STATUS_LABEL: Record<string, string> = {
-  PENDING: "Pending",
-  OPEN: "Open",
-  PARTIALLY_FILLED: "Partly filled",
-  FILLED: "Filled",
-  CANCELLED: "Cancelled",
-  REJECTED: "Rejected",
-  EXPIRED: "Expired",
-};
+import { OrderId } from "./trades/OrderId";
+import { fillTimeLabel, orderStatusLabel } from "../lib/order-status";
 
 function SideCell({ side }: { side: Side | "long" | "short" }) {
   const up = side === "buy" || side === "long";
@@ -163,6 +155,9 @@ export function BottomPanel({
           price(o, o.takeProfit),
           expiryOf(o),
           formatDateTime(o.createdAt),
+          <OrderId key="id" id={o.id} />,
+          orderStatusLabel(o),
+          fillTimeLabel(o),
         ],
       };
     });
@@ -253,8 +248,8 @@ export function BottomPanel({
             />
           ) : tab === "open" || tab === "stops" ? (
             <Table
-              headers={["Symbol", "Actions", "Side", "Type", "Trigger", "Limit", "Size (filled / total)", "Stop loss", "Take profit", "Expiry", "Time"]}
-              align={["l", "l", "l", "l", "r", "r", "r", "r", "r", "l", "l"]}
+              headers={["Symbol", "Actions", "Side", "Type", "Trigger", "Limit", "Size (filled / total)", "Stop loss", "Take profit", "Expiry", "Time", "Order ID", "Status", "Filled at"]}
+              align={["l", "l", "l", "l", "r", "r", "r", "r", "r", "l", "l", "l", "l", "l"]}
               loading={loading}
               empty={tab === "open" ? "No open orders" : "No stop orders"}
               onRowClick={setSymbol}
@@ -282,8 +277,8 @@ export function BottomPanel({
             />
           ) : (
             <Table
-              headers={["Time", "Symbol", "Side", "Type", "Price", "Avg fill", "Size", "Status"]}
-              align={["l", "l", "l", "l", "r", "r", "r", "l"]}
+              headers={["Time", "Symbol", "Side", "Type", "Price", "Avg fill", "Size", "Status", "Order ID", "Filled at"]}
+              align={["l", "l", "l", "l", "r", "r", "r", "l", "l", "l"]}
               loading={loading}
               empty="No order history"
               onRowClick={setSymbol}
@@ -299,9 +294,11 @@ export function BottomPanel({
                   price(o, o.avgFillPrice),
                   formatPaperSize(o.size, o.symbol, o.exchange),
                   <span key="status" className={o.status === "rejected" ? "text-ex-down" : undefined}>
-                    {STATUS_LABEL[o.rawStatus] ?? o.rawStatus}
+                    {orderStatusLabel(o)}
                     {o.rejectReason && <span className="ml-1.5 font-sans text-ex-muted">· {o.rejectReason}</span>}
                   </span>,
+                  <OrderId key="id" id={o.id} />,
+                  fillTimeLabel(o),
                 ],
               }))}
             />
