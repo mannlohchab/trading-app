@@ -201,6 +201,10 @@ export class Chart extends Emitter {
   /** New bars move the view only while following; a pan in progress moves with it so the drag stays under the mouse. */
   _shiftView(k) { this.view.end += k; if (this._drag?.kind === 'pan') this._drag.end += k; }
   followNewBars(n0) { if (this.follow && this.settings.autoScroll && this.n !== n0) { this._shiftView(this.n - n0); this.invalidate(); } }
+  /** Bars of empty space right of the last bar (negative: scrolled back in history). */
+  get rightGap() { return this.view.end - (this.n - 1); }
+  /** Replay redraws on every tick: keep the space the user dragged open, but never leave the view past it when bars go away. */
+  capRightGap(gap) { this.view.end = Math.min(this.view.end, this.n - 1 + Math.max(this.settings.rightOffset, gap)); }
   /** After a user pan / zoom / scroll: follow again only if the latest bar is visible at the right edge. */
   _userView() { this.follow = this.view.end >= this.n - 1 - 0.5; this._rtShow(); }
   _rtShow() { if (this.rt) this.rt.style.display = this.follow || !this.n ? 'none' : 'grid'; }
@@ -287,7 +291,7 @@ export class Chart extends Emitter {
     this.replayCut = cut == null ? null : clamp(Math.round(cut), -1, this.raw.time.length - 1);
     this.replayBar = this.replayCut == null ? null : partial; this.replayNow = this.replayCut == null ? null : now;
     this._rebuild();
-    if (this.replayCut != null) this.view.end = Math.max(this.view.end, 0), this.view.end = Math.min(this.view.end, this.n - 1 + this.settings.rightOffset);
+    if (this.replayCut != null) this.view.end = Math.max(this.view.end, 0);
     this.invalidate(); this.emit('replay', this.replayCut);
   }
 

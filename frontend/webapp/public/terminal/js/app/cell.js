@@ -44,7 +44,7 @@ export class Cell extends Emitter {
         }
         this.chart.setData(bars, { tf: this.tf, tfSec: tfSeconds(this.tf), instrument: this.ins, reset: true }); this.trading.recentre(); this.showNote(this.feed.info?.note);
       } else {
-        this.chart.view.end += added || 0;
+        this.chart._shiftView(added || 0);   // a drag in progress stays under the mouse
         if (added && this.chart.replayCut != null) this.chart.replayCut += added;   // older bars went in front of the cut
         this.chart.setData(bars, {});
       }

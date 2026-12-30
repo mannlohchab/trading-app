@@ -332,7 +332,7 @@ export class Replay {
     ch.replayTrading = true;
     const span = ch.plotW / ch.view.spacing;
     ch.setReplay(i, null, this.T0);
-    ch.view.end = i + Math.max(8, Math.round(span * 0.3)); ch.follow = true; ch._rtShow?.();
+    ch.view.end = i + Math.min(ch.settings.rightOffset, Math.max(8, Math.round(span * 0.3))); ch.follow = true; ch._rtShow?.();
     this.apply(); this.renderAll();
     await this.loadChunk();
     if (resumeT != null) {
@@ -467,9 +467,10 @@ export class Replay {
   _setCut(ch, cut, partial) {
     // TradingView rule: new replay bars scroll the view only while the latest bar is visible at the right edge; once the
     // user drags / scrolls back in history the view stays put until they return to the edge or press scroll-to-latest
-    const n0 = ch.replayCut != null ? ch.n : null;
+    const n0 = ch.replayCut != null ? ch.n : null, gap = n0 != null ? ch.rightGap : 0;
     ch.setReplay(cut, partial, this.T);
     if (n0 != null) ch.followNewBars(n0);
+    ch.capRightGap(gap);
   }
 
   // ---------------------------------------------------------------- trading
