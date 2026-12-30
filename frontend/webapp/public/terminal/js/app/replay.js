@@ -280,6 +280,7 @@ export class Replay {
     const gen = this.gen, feed = this.cell.feed;
     this._loading = Promise.resolve().then(async () => {
       try {
+        if (gen !== this.gen) return;
         let raw = this.cell.chart.raw, k0 = util.lowerBound(raw.time, this.loadedTo);
         if (feed.windowed && raw.time.length - k0 <= this.chunkBars() + 60) {   // a session chart holds a window: extend it
           const more = feed.loadNewer();
@@ -819,10 +820,12 @@ export class Replay {
     this.pause(); this._moving = true;
     try {
       await this.ensureHistory(T);
+      if (this._destroyed) return;
       const raw = this.cell.chart.raw, k = E.lastLE(raw.time, T);
       if (k < 0) { toast('That moment is not in this chart\'s history', 'warn', 5000); return; }
       this.started = false;
       await this.startAt(k - 1, T);
+      if (this._destroyed) return;
       await this._syncTracks();
     } finally { this._moving = false; }
     this.apply(); this.renderAll();
@@ -850,6 +853,10 @@ export class Replay {
     if (this.session.mode === 'prop') return toast('Rewind is not allowed in prop firm challenges', 'warn');
     const snap = this.snaps.at(target);
     if (!snap) return toast(this.snaps.oldest != null ? `Rewind only goes back to ${util.fmtDate(this.snaps.oldest)} ${util.fmtTime(this.snaps.oldest, true)} in this visit` : 'Nothing to rewind to', 'info', 5000);
+    // Check the chart before voiding trades. A checkpoint can outlive the loaded window.
+    const times = this.cell.chart.raw.time;
+    if (!times.length || snap.T < times[0] || snap.T >= times[times.length - 1] + this.tfSec)
+      return toast('This checkpoint is outside the loaded chart history', 'warn');
     this.pause();
     while (this._saving) await new Promise(resolve => setTimeout(resolve, 25));
     if (this._destroyed) return;
@@ -910,6 +917,8 @@ export class Replay {
     }
     if (gen !== this.gen) return;
     if (!done(this.T)) return toast(`Could not reach ${label} in available data. Stopped at ${this.clockText()}`, 'warn');
+    if (target != null && this.T > target)
+      return toast(`No data at the requested time. Moved to the next available update at ${this.clockText()}`, 'info');
     toast(`${label} · ${this.clockText()}`, 'info');
   }
   gotoMenu(anchor) {
@@ -977,7 +986,7 @@ export class Replay {
     if (!isFinite(t) || util.isoDate(t) !== dd || util.fmtTime(t) !== tt) return toast('Invalid date or time', 'warn');
     if (t * 1000 < this.session.range_start || t * 1000 > this.session.range_end) return toast('Choose a time within the session', 'warn');
     if (t === this.T) return toast('Already at that time', 'info');
-    if (this.review) { await this._reposition(Math.min(t, this.session.range_end / 1000)); this.syncOverlay(); return; }   // read-only: jump, do not step through the candles
+    if (this.review) { await this._reposition(t); this.syncOverlay(); return; }   // read-only: jump, do not step through the candles
     if (t < this.T) return this.rewindTo(t);
     return this.fastForward(T => T >= t, `${util.fmtDate(t)} ${util.fmtTime(t, true)}`, t);
   }
