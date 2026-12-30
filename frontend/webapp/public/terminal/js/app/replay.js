@@ -7,7 +7,7 @@
 //   - Replay Trading: a separate client-side account (replay-account.js) with its own panel, position
 //     line (trading-overlay.js in replay mode); legend BUY/SELL and the "+" menu route here while replay runs.
 import { get, post, put, apiUrl } from './api.js';
-import { toast, menu, modal, closePop } from './ui.js';
+import { ICON, toast, menu, modal, closePop } from './ui.js';
 import * as util from '../core/util.js';
 import { esc, fmtPrice } from '../core/util.js';
 import { tfSeconds, tfLabel } from './feed.js';
@@ -65,6 +65,7 @@ export class Replay {
     this.session = session || null;
     this.review = !!(session && review); this.reviewTrades = []; this.reviewTimes = [];
     this.picking = true; this.started = false; this.playing = false; this.realtime = false; this.gen = 0;
+    this.statsHidden = lsGet('terminal.replay.statsHidden', '0') === '1';
     this.speed = +lsGet('terminal.replay.speed', 1) || 1;
     this.auto = lsGet('terminal.replay.auto', '1') === '1'; this.interval = lsGet('terminal.replay.interval', 'bar');
     this.S = E.emptyStream(); this.pos = -1;
@@ -726,7 +727,7 @@ export class Replay {
     const unr = opens.reduce((s, [k, o]) => { const px = this._priceOf(k), b = this.account.get(k); return px == null ? s : s + (px - o.avg) * o.qty * (b?.k || 1); }, 0);
     const tm = t => `${util.fmtDate(t)} ${util.fmtTime(t, true)}`;
     const P = (v, key) => v == null ? '' : fmtPrice(v, key === this.ins.key ? this.dec : util.decimalsFor(this.account.get(key)?.ins.tick || 0.05));
-    const head = `<div class="rt-head">
+    const head = `<div class="rt-head${this.statsHidden ? ' stats-hidden' : ''}">
         <button class="rt-title" data-a="toggle" title="${this.panelOpen ? 'Minimise' : 'Expand'}">Reviewing ${esc(this.session.name)} <span class="rt-chev${this.panelOpen ? ' open' : ''}">${IC.chev}</span></button>
         ${this.session.symbols.length > 1 ? `<label class="rt-qty" title="Session symbol (the active chart follows it)">Symbol <select class="select" data-a="sym">${this.session.symbols.map(k => `<option value="${esc(k)}" ${k === this.ins.key ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>` : ''}
         <span class="rt-bal" title="Balance at this point of the replay">${esc(this.money(sum.balance))}</span>
@@ -736,7 +737,7 @@ export class Replay {
         <span class="rt-kv"><small>Trades closed</small><b>${sum.closed} of ${sum.total}</b></span>
         <span style="flex:1"></span>
         <button class="btn sm" data-a="rv-prev" title="Previous trade entry or exit">Previous trade</button><button class="btn sm" data-a="rv-next" title="Next trade entry or exit">Next trade</button>
-        <span class="rt-win">${this.panelState === 'min' ? `<button data-a="pmin" title="Restore panel">${IC.pup}</button>` : `<button data-a="pmin" title="Minimise panel">${IC.pmin}</button>`}${this.panelState === 'max' ? `<button data-a="pmax" title="Restore panel size">${IC.prestore}</button>` : `<button data-a="pmax" title="Maximise panel">${IC.pmax}</button>`}<button data-a="phide" title="Hide panel (bring it back with the panel button on the replay toolbar)">${IC.pclose}</button></span>
+        <span class="rt-win">${this._statsButton()}${this.panelState === 'min' ? `<button data-a="pmin" title="Restore panel">${IC.pup}</button>` : `<button data-a="pmin" title="Minimise panel">${IC.pmin}</button>`}${this.panelState === 'max' ? `<button data-a="pmax" title="Restore panel size">${IC.prestore}</button>` : `<button data-a="pmax" title="Maximise panel">${IC.pmax}</button>`}<button data-a="phide" title="Hide panel (bring it back with the panel button on the replay toolbar)">${IC.pclose}</button></span>
       </div>`;
     let body = '';
     if (this.panelOpen) {
@@ -1164,6 +1165,10 @@ export class Replay {
     for (const c of this.app.cells) c.chart.resize();
   }
   renderPanelSoon() { if (this._panelT) return; this._panelT = setTimeout(() => { this._panelT = 0; this.renderPanel(); }, 200); }
+  _statsButton() {
+    const label = this.statsHidden ? 'Show PnL stats' : 'Hide PnL stats';
+    return `<button data-a="stats" title="${label}" aria-label="${label}">${this.statsHidden ? ICON.eyeoff : ICON.eye}</button>`;
+  }
   renderPanel(full = false) {
     const el = this.panel; if (!el) return;
     this.ticketUI?.refresh();
@@ -1174,7 +1179,7 @@ export class Replay {
     const symSel = this.session && syms.length > 1
       ? `<label class="rt-qty" title="Session symbol (the active chart follows it)">Symbol <select class="select" data-a="sym">${syms.map(k => `<option value="${esc(k)}" ${k === this.ins.key ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>`
       : '';
-    const head = `<div class="rt-head">
+    const head = `<div class="rt-head${this.statsHidden ? ' stats-hidden' : ''}">
         <button class="rt-title" data-a="toggle" title="${this.panelOpen ? 'Minimise' : 'Expand'}">${this.session ? esc(this.session.name) : 'Replay Trading'} <span class="rt-chev${this.panelOpen ? ' open' : ''}">${IC.chev}</span></button>
         ${symSel}
         <span class="rt-bal" data-v="bal" title="Balance (starting capital + realized P&L - charges)">${esc(this.money(s.balance))}</span>
@@ -1187,7 +1192,7 @@ export class Replay {
         <button class="rt-btn sell" data-a="sell" title="Market sell at the replay price">Sell</button><button class="rt-btn buy" data-a="buy" title="Market buy at the replay price">Buy</button>
         <button class="btn sm" data-a="ticket" title="Limit / stop order with take profit and stop loss">Order…</button>
         ${this.session ? '' : `<button class="btn sm" data-a="reset" title="Reset the replay account">Reset</button>`}
-        <span class="rt-win">${this.panelState === 'min' ? `<button data-a="pmin" title="Restore panel">${IC.pup}</button>` : `<button data-a="pmin" title="Minimise panel">${IC.pmin}</button>`}${this.panelState === 'max' ? `<button data-a="pmax" title="Restore panel size">${IC.prestore}</button>` : `<button data-a="pmax" title="Maximise panel">${IC.pmax}</button>`}<button data-a="phide" title="Hide panel (bring it back with the panel button on the replay toolbar)">${IC.pclose}</button></span>
+        <span class="rt-win">${this._statsButton()}${this.panelState === 'min' ? `<button data-a="pmin" title="Restore panel">${IC.pup}</button>` : `<button data-a="pmin" title="Minimise panel">${IC.pmin}</button>`}${this.panelState === 'max' ? `<button data-a="pmax" title="Restore panel size">${IC.prestore}</button>` : `<button data-a="pmax" title="Maximise panel">${IC.pmax}</button>`}<button data-a="phide" title="Hide panel (bring it back with the panel button on the replay toolbar)">${IC.pclose}</button></span>
       </div>`;
     if (!full && el.firstElementChild && this.panelState === this._lastOpen && nFills === this._lastFills) {   // cheap path: numbers only
       const set = (k, v, c) => { const x = el.querySelector(`[data-v="${k}"]`); if (x) { x.textContent = v; if (c != null) x.className = c; } };
@@ -1236,6 +1241,11 @@ export class Replay {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const a = b.dataset.a;
     if (a === 'toggle') return this.setPanel(this.panelOpen ? 'min' : 'open');
+    if (a === 'stats') {
+      this.statsHidden = !this.statsHidden;
+      lsSet('terminal.replay.statsHidden', this.statsHidden ? '1' : '0');
+      return this.renderPanel(true);
+    }
     if (a === 'pmin') return this.setPanel(this.panelState === 'min' ? 'open' : 'min');
     if (a === 'pmax') return this.setPanel(this.panelState === 'max' ? 'open' : 'max');
     if (a === 'phide') return this.setPanel('hidden');
