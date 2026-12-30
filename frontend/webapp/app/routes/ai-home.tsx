@@ -175,7 +175,11 @@ export default function AiHome() {
         <div className="mono-ui relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-[10vh]">
           <div className="mx-auto my-auto flex w-full max-w-[672px] shrink-0 flex-col items-center gap-9 py-4">
             <div className="flex flex-col items-center gap-3 text-center">
-              <AiAvatar className="mb-2 size-11" />
+              <div className="relative isolate mb-2 flex">
+                {/* A soft meadow-coloured light behind the mark, in its own greens. */}
+                <span aria-hidden className="pointer-events-none absolute -inset-10 -z-10 bg-[radial-gradient(closest-side,rgb(143_176_52/0.42),rgb(143_176_52/0.14)_55%,transparent)]" />
+                <AiAvatar className="size-11" />
+              </div>
               <h1 className="font-['Newsreader_Variable',serif] text-display font-normal leading-[1.2] text-ex-text max-md:text-title">
                 {greeting()}
                 {name && `, ${name}`}
