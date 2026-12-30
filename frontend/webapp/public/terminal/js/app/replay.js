@@ -134,6 +134,7 @@ export class Replay {
       await this._syncTracks();
     } finally { this._moving = false; }
     this.apply(); this.renderAll();
+    this._markEquity();
     this._snap();
     this._scheduleSave();
     if (this.review) toast(this.reviewTrades.length ? `Replaying ${this.reviewTrades.length} trade${this.reviewTrades.length === 1 ? '' : 's'}: press play, or use Go to → Next trade` : 'This session has no trades to replay', 'info', 6000);
@@ -376,15 +377,21 @@ export class Replay {
       const k0 = E.lastLE(raw.time, this.pos >= 0 ? S.t[this.pos] : this.T0), k1 = E.lastLE(raw.time, nT);
       if (k1 > k0) this._snap();                             // the account as the previous bar ended: a rewind point
     }
-    for (let j = this.pos + 1; j <= a.pos; j++) this.book.onEntry({ t: S.t[j], o: S.o[j], h: S.h[j], l: S.l[j], c: S.c[j] });
+    // Highest equity: entry by entry while one symbol holds all the positions and orders, else at the step's end.
+    const record = !!this.session && !this.review;
+    const live = record ? [...this.account.books.values()].filter(b => b.pos.qty || b.working().length) : [];
+    const solo = live.length === 1 ? live[0] : null;
+    const feed = (b, e) => { b.onEntry(e); if (b === solo) this.account.mark({ [b.ins.key]: e.c }, e.t); };
+    for (let j = this.pos + 1; j <= a.pos; j++) feed(this.book, { t: S.t[j], o: S.o[j], h: S.h[j], l: S.l[j], c: S.c[j] });
     this.pos = a.pos;
     if (this.session) {                                       // every other session symbol moves to the same moment
       const nT = S.t[a.pos];
       for (const x of this.tracks.values()) {
         const b = this.account.bookFor(x.ins);
-        x.track.advanceTo(nT, e => b.onEntry(e));
+        x.track.advanceTo(nT, e => feed(b, e));
         if (x.track.pos > 200000) x.track.trimBefore(nT - x.track.lookbackSec);
       }
+      if (record) this.account.mark({ ...this._prices(), [this.ins.key]: S.c[a.pos] }, nT);
     }
     if (this._ff) this.T = S.t[this.pos]; else this.apply();
     if (this.session ? this._hasEvents() : this.book.events.length) this.drainEvents();
@@ -520,6 +527,7 @@ export class Replay {
       if (f.event === 'breakeven') this.app.fillNotice({ breakeven: true, price: f.price, symbol: name });
       else this.app.fillNotice({ side: f.side, qty: f.qty, symbol: name, fill_price: f.price, bracket: f.bracket, otype: f.otype });
     }
+    if (!this._ff) this._markEquity();                        // fast-forward: stepOnce records, this.price is stale
     this._scheduleSave();                                     // any account change (quick replay: no-op)
     this.syncOverlay(); this.renderPanel(true);
   }
@@ -769,6 +777,8 @@ export class Replay {
 
   // ---------------------------------------------------------------- session: tracks, snapshots, rewind, go-to
   _snap() { if (this.session && !this.review && this.started && this.T != null) this.snaps.push(this.T, this.account.toJSON()); }
+  /** Equity and its highest, saved with the session account. Not in review, nor while the clock is moving. */
+  _markEquity() { if (this.session && !this.review && this.started && !this._moving && this.price != null) this.account.mark(this._prices(), this.T); }
   _hasEvents() { for (const b of this.account.books.values()) if (b.events.length) return true; return false; }
   _display(key) { return key === this.ins.key ? this.ins.display : this.tracks?.get(key)?.ins.display || this.account?.get(key)?.ins.display || key.split(':').pop(); }
   _prices() { const p = { [this.ins.key]: this.price }; for (const [k, x] of this.tracks || []) p[k] = x.track.price; return p; }

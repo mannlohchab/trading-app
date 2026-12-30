@@ -5,6 +5,7 @@
 //   equity   = balance + sum over books of unrealised at that symbol's replay price
 //   sizing   = book.sizeForRisk(session balance, ...) so risk % follows the whole account, not one symbol
 //   seq      = one counter across books, so round trips map 1:1 onto replay_trades (unique per session)
+//   highest  = mark() keeps the equity now and the highest seen; both are saved with the account (and so rewound)
 // Rewind keeps a ring of snapshots (SnapshotRing): the newest snapshot at or before the target time is restored.
 import { ReplayBook } from './replay-account.js';
 
@@ -16,7 +17,10 @@ export class SessionAccount {
   constructor({ capital = 100_000, ccy = 'USD', product = 'MIS', costs = {}, autoBreakeven = null } = {}) {
     this.capital = +capital; this.ccy = ccy; this.product = product; this.costs = costs; this.autoBreakeven = autoBreakeven;
     this.books = new Map(); this.nextSeq = 1;
+    this._forgetEquity();
   }
+  /** equitySince: replay time (seconds) recording began. equityPartial: the session had traded before that. */
+  _forgetEquity() { this.equity = null; this.peakEquity = null; this.equitySince = null; this.equityPartial = false; }
   _make(ins) {
     const b = new ReplayBook({ ins, capital: this.capital, ccy: this.ccy, product: this.product, costs: this.costs, autoBreakeven: this.autoBreakeven });
     b.seqAlloc = () => this.nextSeq++;
@@ -41,6 +45,17 @@ export class SessionAccount {
     for (const [key, b] of this.books) { realized += b.pos.realized; charges += b.pos.charges; unrealized += b.unrealized(prices[key]); }
     const balance = this.capital + realized - charges;
     return { initial: this.capital, balance: r2(balance), equity: r2(balance + unrealized), realized: r2(realized), unrealized: r2(unrealized), charges: r2(charges), net: r2(realized - charges) };
+  }
+  /** Record the equity at these replay prices. Nothing is recorded while an open position has no price. */
+  mark(prices, T) {
+    let balance = this.capital, open = 0;
+    for (const [key, b] of this.books) {
+      if (b.pos.qty && prices[key] == null) return;
+      balance += b.pos.realized - b.pos.charges; open += b.unrealized(prices[key]);
+    }
+    if (this.equitySince == null) { this.equitySince = T; this.equityPartial = [...this.books.values()].some(b => b.fills.length > 0); }
+    this.equity = r2(balance + open);
+    this.peakEquity = Math.max(this.peakEquity ?? this.equity, this.equity, r2(balance));   // never below the balance
   }
   /** Risk-based size on the session balance (not one book's). 0 when the inputs cannot size a position. */
   sizeForRisk(key, riskPct, entry, sl) {
@@ -68,12 +83,17 @@ export class SessionAccount {
   toJSON() {
     const books = {};
     for (const [key, b] of this.books) books[key] = { ins: plainIns(b.ins), book: b.toJSON() };
-    return { v: 2, capital: this.capital, nextSeq: this.nextSeq, books };
+    const equity = this.equitySince == null ? {} : { equity: this.equity, peakEquity: this.peakEquity, equitySince: this.equitySince, equityPartial: this.equityPartial };
+    return { v: 2, capital: this.capital, nextSeq: this.nextSeq, books, ...equity };
   }
   /** Restores v2 state, or a Phase 1 v1 state ({book}) whose single book belongs to `v1Ins`. */
   load(j, v1Ins = null) {
     this.books = new Map(); this.nextSeq = 1;
+    this._forgetEquity();
     if (!j) return this;
+    if (Number.isFinite(j.equity) && Number.isFinite(j.peakEquity) && Number.isFinite(j.equitySince)) {
+      this.equity = j.equity; this.peakEquity = j.peakEquity; this.equitySince = j.equitySince; this.equityPartial = j.equityPartial === true;
+    }
     if (j.v === 2 && j.books) {
       for (const [key, x] of Object.entries(j.books)) {
         const b = this._make({ ...x.ins, key }); b.load(x.book); this.books.set(key, b);

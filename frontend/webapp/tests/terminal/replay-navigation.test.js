@@ -130,3 +130,23 @@ test('Finish saves before locking, removes replay controls, listeners and cut, t
   expect(r.app.replay).toBeNull();
   expect(calls).toEqual(['trades', 'state', 'finish', 'beforeunload', 'unsubscribed', 'bar removed', '', 'results']);
 });
+
+/** One step over the whole stream (100, 101, 110, 90) with a long open from 100. */
+function stepped(review = false) {
+  const r = replay();
+  r.review = review;
+  r.book.place({ side: 'BUY', qty: 1, otype: 'MARKET' }, 100, 59);
+  r._stepUnit = () => ({ sec: 3600, bucketOf: () => 0 });
+  r.stepOnce();
+  return r.account;
+}
+
+test('playing records the highest equity passed inside a step', () => {
+  const account = stepped();
+  expect(account.peakEquity).toBeCloseTo(10_010, 0);                    // 110, on the way to 90
+  expect(account.equity).toBeCloseTo(9990, 0);
+});
+
+test('review mode records no equity', () => {
+  expect(stepped(true).equitySince).toBeNull();
+});

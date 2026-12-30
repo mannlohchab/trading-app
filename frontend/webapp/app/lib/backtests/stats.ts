@@ -13,6 +13,8 @@ export interface ReplayTrade {
   charges: number;
   net: number;
   r_multiple: number | null;
+  /** What the stop set on the entry order risked; null without one. A stop added later is not in it. */
+  initial_risk?: number | null;
   exit_reason: string | null;
   entry_type?: string | null;
   notes?: string | null;
@@ -141,6 +143,8 @@ export interface ReplaySession {
   attempt_no: number;
   created_at: number;
   updated_at: number;
+  /** From GET /sessions/:id only: what the terminal saved, its shape its own. */
+  state?: unknown;
   /** From GET /sessions/:id only: every attempt of this session's family, oldest first. */
   attempts?: ReplayAttempt[];
   /** From the list endpoint only. */

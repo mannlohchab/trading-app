@@ -4,12 +4,15 @@ import { calendarMonth, shiftMonth, tradingDay, type Day } from "../../lib/chall
 import { Panel } from "../shell/Page";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const NAV = "press rounded-lg border border-fg/[0.1] px-2.5 py-1 text-label text-ex-text hover:bg-fg/[0.06]";
+const NAV = "press whitespace-nowrap rounded-lg border border-fg/[0.1] px-2.5 py-1 text-label text-ex-text hover:bg-fg/[0.06]";
 const tone = (n: number) => (n > 0 ? "text-ex-up" : n < 0 ? "text-ex-down" : "text-ex-text");
 const count = (n: number) => `${n} ${n === 1 ? "trade" : "trades"}`;
 
-export function ChallengeCalendar({ days, signed }: { days: Map<string, Day>; signed: (n: number) => string }) {
-  const today = tradingDay(Date.now());
+/** `home` is the day the calendar opens on, outlines and returns to; today unless told otherwise. */
+export function ChallengeCalendar({ days, signed, home, note = "Closed trades only. A day runs from 5 pm to 5 pm New York time, the same as the daily loss limit." }: {
+  days: Map<string, Day>; signed: (n: number) => string; home?: { day: string; label: string }; note?: string;
+}) {
+  const { day: today, label } = home ?? { day: tradingDay(Date.now()), label: "Today" };
   const [month, setMonth] = useState(today.slice(0, 7));
   const { weeks, total } = calendarMonth(month, days);
   const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -25,11 +28,11 @@ export function ChallengeCalendar({ days, signed }: { days: Map<string, Day>; si
         </p>
       }
     >
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <button type="button" aria-label="Previous month" className={NAV} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
         <h3 aria-live="polite" className="min-w-36 text-center text-body font-semibold text-ex-text">{name}</h3>
         <button type="button" aria-label="Next month" className={NAV} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
-        <button type="button" className={NAV} onClick={() => setMonth(today.slice(0, 7))}>Today</button>
+        <button type="button" className={NAV} onClick={() => setMonth(today.slice(0, 7))}>{label}</button>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] table-fixed border-separate border-spacing-1">
@@ -67,7 +70,7 @@ export function ChallengeCalendar({ days, signed }: { days: Map<string, Day>; si
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-micro text-ex-muted">Closed trades only. A day runs from 5 pm to 5 pm New York time, the same as the daily loss limit.</p>
+      <p className="mt-2 text-micro text-ex-muted">{note}</p>
     </Panel>
   );
 }

@@ -7,6 +7,7 @@ import type { Route } from "./+types/backtest-detail";
 import { Journal } from "../components/backtests/Journal";
 import { confirmDelete, playSession } from "../components/backtests/sessionActions";
 import { SessionCharts } from "../components/backtests/SessionCharts";
+import { SessionDashboard } from "../components/backtests/SessionDashboard";
 import { SessionSettings } from "../components/backtests/SessionSettings";
 import { ShareButton } from "../components/backtests/ShareButton";
 import { card, ErrorNote, FilterPill, glassButton, Glyph, Heading, Pager, PHASE, primary, roundButton, toneOf } from "../components/backtests/ui";
@@ -223,7 +224,7 @@ export default function SessionPage() {
         </>
       )}
       {(session.attempts?.length ?? 0) > 1 && <Attempts session={session} />}
-      {editing && <SessionSettings session={session} onClose={() => setEditing(false)} onSaved={setSession} />}
+      {editing && <SessionSettings session={session} onClose={() => setEditing(false)} onSaved={(saved) => setSession((old) => ({ ...old, ...saved }))} />}
     </>
   );
 }
@@ -247,13 +248,16 @@ function Overview({ session, analytics, rows, onJournal }: { session: ReplaySess
     ["Week gain/loss", gain(average.week), "Average over the weeks you traded."],
     ["Daily gain/loss", gain(average.day), "Average over the days you traded."],
   ];
+  const practice = session.mode === "practice";
   const target = session.prop_rules ? (session.starting_balance * session.prop_rules.profitTargetPct) / 100 : null;
 
   return (
     <div className="mt-4 space-y-4">
-      <SessionCharts analytics={analytics} currency={c} startingBalance={session.starting_balance} />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {tiles.map(([name, [value, tone], help]) => (
+      {practice && <SessionDashboard session={session} analytics={analytics} trades={rows} />}
+      <SessionCharts analytics={analytics} currency={c} startingBalance={session.starting_balance} equity={!practice} />
+      <div className={`grid gap-3 md:grid-cols-3 ${practice ? "" : "grid-cols-2 xl:grid-cols-6"}`}>
+        {/* The dashboard above already has the first three. */}
+        {tiles.slice(practice ? 3 : 0).map(([name, [value, tone], help]) => (
           <div key={name} title={help} className={`${card} p-4`}>
             <p className="text-body text-ex-muted">{name}</p>
             <p className={`mt-1.5 break-words text-[18px] font-semibold leading-tight tabular-nums ${tone}`}>{value}</p>

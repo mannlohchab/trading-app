@@ -175,3 +175,42 @@ test('track: endAt stops loading at the session end', async () => {
   expect(tr.noMore).toBe(true);
   expect(f.calls.length).toBe(2);                                        // day 1 and day 2, nothing after the end
 });
+
+test('highest equity: recorded with open positions, saved, restored by a rewind', () => {
+  const a = acct(), b = a.bookFor(BTC), ring = new SnapshotRing();
+  a.mark({}, 1);
+  expect([a.equity, a.peakEquity, a.equitySince, a.equityPartial]).toEqual([10_000, 10_000, 1, false]);
+  b.place({ side: 'BUY', qty: 1, otype: 'MARKET' }, 100, 2);
+  a.mark({ [BTC.key]: 140 }, 3);
+  ring.push(3, a.toJSON());
+  a.mark({ [BTC.key]: 180 }, 4); a.mark({ [BTC.key]: 90 }, 5);
+  expect([a.equity, a.peakEquity]).toEqual([9990, 10_080]);
+  a.mark({}, 6);                                                        // an open position without a price: nothing new
+  expect(a.equity).toBe(9990);
+
+  const back = new SessionAccount({ capital: 10_000 }).load(JSON.parse(JSON.stringify(a.toJSON())));
+  expect([back.equity, back.peakEquity, back.equitySince, back.equityPartial]).toEqual([9990, 10_080, 1, false]);
+  a.load(ring.at(3).data);
+  expect([a.equity, a.peakEquity]).toEqual([10_040, 10_040]);
+});
+
+test('highest equity is never below the balance', () => {
+  const a = acct(), b = a.bookFor(BTC);
+  b.place({ side: 'BUY', qty: 2, otype: 'MARKET' }, 100, 1);
+  b.closePartial(0.5, 150, 2);                                        // +50 banked, the rest then falls
+  a.mark({ [BTC.key]: 60 }, 3);
+  expect(a.peakEquity).toBeCloseTo(a.balance, 2);
+  expect(a.equity).toBeLessThan(a.peakEquity);
+});
+
+test('an old save without equity loads and records from then on, marked as partial', () => {
+  const a = acct(), b = a.bookFor(BTC);
+  b.place({ side: 'BUY', qty: 1, otype: 'MARKET' }, 100, 1); b.closePosition(150, 2);
+  const old = JSON.parse(JSON.stringify(a.toJSON()));
+  expect('peakEquity' in old).toBe(false);
+  const back = new SessionAccount({ capital: 10_000 }).load(old);
+  expect([back.equity, back.peakEquity, back.equitySince]).toEqual([null, null, null]);
+  back.mark({}, 50);
+  expect([back.equitySince, back.equityPartial]).toEqual([50, true]);
+  expect(back.peakEquity).toBeCloseTo(back.balance, 2);
+});
