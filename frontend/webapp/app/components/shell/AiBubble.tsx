@@ -125,7 +125,7 @@ function OrbButton({ open, onClick, className, orb }: { open: boolean; onClick: 
       {/* A slow aurora halo; it quickens and a ripple breathes out while the AI is answering. */}
       <span aria-hidden className={`orb-halo ${busy ? "!opacity-100 [animation-duration:2s]" : "group-hover:!opacity-90"}`} />
       {busy && <span aria-hidden className="orb-breathe absolute inset-0 rounded-full ring-2 ring-[#ff8a3d]/60 mono:ring-ex-text/40" />}
-      <AiAvatar className={`${orb} transition-transform duration-300 ease-(--ease-spring) group-hover:scale-110`} />
+      <AiAvatar className={`${orb} mono:size-full transition-transform duration-300 ease-(--ease-spring) group-hover:scale-110`} />
       {busy && !open && <span className="sr-only">TradingGurukul AI is answering</span>}
       {!open && messages.length > 0 && !busy && <span aria-hidden className="absolute right-1 top-1 size-2.5 rounded-full bg-[#ffc46b] ring-2 ring-ex-bg mono:bg-ex-text" />}
     </button>

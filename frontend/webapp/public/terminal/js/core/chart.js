@@ -37,7 +37,10 @@ export const THEMES = {
     accent: '#2962ff', line: '#2962ff', watermark: 'rgba(19,23,34,0.05)', session: 'rgba(41,98,255,0.3)', bid: '#2962ff', ask: '#ff9800', mark: '#000000', markText: '#ffffff' },
 };
 /** The app's Mono style: its own neutral background and axis lines on the chart canvas. */
-const MONO = { dark: { bg: '#0a0a0a', axisBg: '#0a0a0a', border: '#222224' }, light: { border: '#e5e5e5' } };
+const MONO = {
+  dark: { bg: '#0a0a0a', axisBg: '#0a0a0a', border: '#222224', grid: 'rgba(255,255,255,0.055)', text: '#a3a3a3', textStrong: '#fafafa', cross: '#71717a', crossLabel: '#333336' },
+  light: { border: '#e5e5e5', grid: 'rgba(0,0,0,0.055)', text: '#52525b', textStrong: '#09090b', cross: '#a1a1aa', crossLabel: '#18181b' },
+};
 export const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
 
 const SV = d => `<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;

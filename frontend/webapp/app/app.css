@@ -1776,6 +1776,11 @@ html[data-nav="ai"]::view-transition-new(root) {
     }
   }
 
+  /* The chart page has no frame: its dock and panels take the chart's colour, not a second grey. */
+  .app-shell:not([data-framed]) > main {
+    --color-ex-panel: var(--color-ex-bg);
+  }
+
   /* Sidebar: no divider or gradient. */
   .sidebar {
     background: var(--color-ex-sidebar);
@@ -1809,4 +1814,22 @@ html[data-nav="ai"]::view-transition-new(root) {
 }
 @keyframes mono-drift {
   to { background-position: 0 0, 100% 0; }
+}
+
+/* Mono: the floating AI button is the mark itself, without the glass circle and aurora glow. */
+:root[data-style="mono"] .orb-button,
+:root[data-style="mono"] .orb-button:hover {
+  background: none;
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 0 8px 20px -8px rgb(0 0 0 / 0.45);
+  backdrop-filter: none;
+}
+:root[data-style="mono"] .orb-button::before,
+:root[data-style="mono"] .orb-button::after,
+:root[data-style="mono"] .orb-button > .orb-halo {
+  display: none;
+}
+:root[data-style="mono"] .orb-button > .orb-breathe {
+  border-radius: 14px;
 }

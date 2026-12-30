@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AiMode, ModeUsage } from "../../lib/api/ai";
 import { pickAiMode, refreshAiUsage, useAiMode } from "../../lib/ai-mode";
+import { useStyle } from "../../lib/theme";
+import { ModeMenu } from "./ModeMenu";
 
 const LABEL: Record<AiMode, string> = { fast: "Fast", normal: "Normal", lite: "Lite" };
 const HINT: Record<AiMode, string> = { fast: "Quickest answers", normal: "The standard model", lite: "Free model, no daily limit" };
@@ -20,6 +22,7 @@ const AROUND = 2 * Math.PI * RADIUS;
 
 export function ModeSwitch({ busy }: { busy: boolean }) {
   const { picked, usage } = useAiMode();
+  const mono = useStyle() === "mono";
   // Where the usage panel goes while open: above the circle, on the page itself, because the
   // composer box clips whatever would leave it.
   const [at, setAt] = useState<{ right: number; bottom: number } | null>(null);
@@ -86,7 +89,10 @@ export function ModeSwitch({ busy }: { busy: boolean }) {
           )}
         </svg>
       </button>
-      {modes.length > 1 && (
+      {modes.length > 1 && mono && (
+        <ModeMenu modes={modes} current={current} labels={LABEL} hints={HINT} meter={(m) => (m.limit === null ? "Unlimited" : `${tokens(m.used)} / ${tokens(m.limit)}`)} onPick={pickAiMode} />
+      )}
+      {modes.length > 1 && !mono && (
         <div role="radiogroup" aria-label="AI mode" className="flex items-center rounded-full bg-fg/[0.05] p-0.5">
           {modes.map((m) => (
             <button
