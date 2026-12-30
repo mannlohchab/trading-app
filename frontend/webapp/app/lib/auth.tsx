@@ -25,6 +25,8 @@ export interface AuthUser {
   email: string;
   name: string | null;
   status: AccountStatus;
+  /** ADMIN sees the admin panel; the server checks it on every request. */
+  role: "USER" | "ADMIN";
   phoneNumber: string | null;
 }
 
@@ -33,6 +35,7 @@ type SessionUser = {
   email: string;
   name?: string | null;
   status?: AccountStatus | null;
+  role?: string | null;
   phoneNumber?: string | null;
 };
 
@@ -58,6 +61,7 @@ function fromSession(u: SessionUser): AuthUser {
     email: u.email,
     name: u.name?.trim() || null,
     status: u.status ?? "PENDING_PHONE_VERIFICATION",
+    role: u.role === "ADMIN" ? "ADMIN" : "USER",
     phoneNumber: u.phoneNumber ?? null,
   };
 }

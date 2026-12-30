@@ -21,7 +21,7 @@ import { createHmac } from 'node:crypto';
 export type { AuthVariables, UserGuard } from './http/require-active-user';
 export type { SmsSender } from './application/ports';
 export { ConsoleSmsSender } from './infrastructure/console-sms-sender';
-export { ACCOUNT_PURGE_JOB } from './infrastructure/drizzle-account-deletion.store';
+export { ACCOUNT_PURGE_JOB, DrizzleAccountDeletionStore } from './infrastructure/drizzle-account-deletion.store';
 
 export function createIdentityModule(deps: { db: AppDatabase; config: AuthConfig; sms: SmsSender; clientIp: ClientIpResolver; clock?: Clock }) {
   const clock = deps.clock ?? systemClock;
@@ -44,6 +44,8 @@ export function createIdentityModule(deps: { db: AppDatabase; config: AuthConfig
     routes: new Elysia().use(authRoutes(auth, deps.clientIp)).use(accountRoutes(deletion, signedIn)),
     requireActiveUser: requireActiveUser(auth, phoneVerification),
     requireSignedInUser: signedIn,
+    /** Better Auth's own hash, so a password set by an administrator works at sign-in. */
+    hashPassword: async (password: string) => (await auth.$context).password.hash(password),
   };
 }
 

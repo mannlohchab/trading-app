@@ -232,6 +232,30 @@ Flow: sign in with Google, Apple or email → the user is `PENDING_PHONE_VERIFIC
 - **Mobile app:** `@better-auth/expo` stores the session cookie in SecureStore and sends it as a `Cookie` header (also on the market WebSocket). Its origin, `tradinggurukul://`, must be in `AUTH_TRUSTED_ORIGINS`. Outside production, Expo Go's `exp://` origins are trusted automatically.
 - **Trading terminal (`../frontend/webapp`):** a same-origin web client. The Vite dev proxy, or nginx in its image, forwards `/api` (including the market WebSocket) here, so the browser sends the session cookie itself. Its origin must be in `AUTH_TRUSTED_ORIGINS`: `http://localhost:5173` in dev, the site's public origin in production.
 
+## Admin (`modules/admin`)
+
+User management at `/admin` in the web app, for ACTIVE accounts with `users.role = 'ADMIN'` (403 `ADMIN_ONLY` for everyone else). Every change is written to `admin_audit_log`; passwords never are.
+
+Make the first administrator from the command line (the account must exist; a pending one is activated):
+
+```sh
+bun run admin:set someone@example.com        # on
+bun run admin:set someone@example.com off
+```
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/admin/users` | List: `query`, `status`, `role`, `limit`, `offset`. Deleted accounts only with `status=DELETED` |
+| POST | `/api/v1/admin/users` | Create `{ name, email, password, role? }`. ACTIVE at once: phone verification is waived |
+| GET | `/api/v1/admin/users/:id` | One account with its sign-in methods, session count and history |
+| PATCH | `/api/v1/admin/users/:id` | `{ status?: 'ACTIVE' \| 'SUSPENDED', role?: 'USER' \| 'ADMIN' }`. Activating a pending account waives phone verification; suspending ends its sessions |
+| POST | `/api/v1/admin/users/:id/password` | `{ password }`: set a new password and end the account's other sessions |
+| POST | `/api/v1/admin/users/:id/sign-out` | End every session |
+| DELETE | `/api/v1/admin/users/:id` | Same as the user's own deletion request: disabled now, purge job queued for 30 days later |
+| GET | `/api/v1/admin/audit` | Latest changes |
+
+Administrators can't suspend, demote or delete themselves, so the panel always keeps one.
+
 ## Profile & preferences (`modules/profiles`)
 
 All require an ACTIVE user (signed in, phone verified).

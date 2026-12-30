@@ -11,6 +11,7 @@ import { backtestResearchGateway } from './modules/ai/infrastructure/backtest-re
 import { createLiveTestingGateway } from './modules/ai/infrastructure/live-testing.gateway';
 import { createBacktestingModule } from './modules/backtesting';
 import { verifySandboxIsolation } from './modules/backtesting/workers/backtest.worker-manager';
+import { createAdminModule } from './modules/admin';
 import { ConsoleSmsSender, createIdentityModule, type SmsSender } from './modules/identity';
 import { binanceAdapters, createMarketModule, dhanAdapters, eodhdAdapters, fastForexAdapters, tradingViewAdapters, trueDataAdapters } from './modules/market';
 import { createCommunityModule, marketInstrumentResolver } from './modules/community';
@@ -46,6 +47,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     sms: smsSender(config.sms.provider),
     clientIp: clientIpResolver(config.http.trustedProxyIpHeader),
   });
+  const admin = createAdminModule({ db, requireActiveUser: identity.requireActiveUser, hashPassword: identity.hashPassword });
   const profiles = createProfilesModule({ db, requireActiveUser: identity.requireActiveUser });
   const calendar = createCalendarModule({ db, requireActiveUser: identity.requireActiveUser, earnings: { apiKey: config.dataProviders.alphaVantage?.apiKey } });
   const market = createMarketModule({
@@ -180,7 +182,7 @@ export function composeModules(options: { connectMarketFeeds?: boolean } = {}) {
     account: betterAuthAccount(identity.auth),
   });
   const replay = createReplayModule({ db, requireActiveUser: identity.requireActiveUser, events: calendar.events });
-  return { identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay };
+  return { identity, admin, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay };
 }
 
 /** Starts the job runner after proving the sandbox isolates. Returns a stop function. */

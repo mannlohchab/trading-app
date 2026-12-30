@@ -33,6 +33,8 @@ export default [
     // Notion-style trading journals.
     route("journals", "routes/journals.tsx"),
     route("journals/:id", "routes/journal.tsx"),
+    // User management, for administrators only.
+    route("admin", "routes/admin.tsx"),
     // Community (routes/community*.tsx) waits for the community service; see the community-service branch.
   ]),
 ] satisfies RouteConfig;

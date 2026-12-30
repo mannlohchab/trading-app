@@ -1,6 +1,8 @@
 // Account lifecycle rules. Pure functions: no framework, database or I/O.
 
 export const ACCOUNT_STATUSES = ['PENDING_PHONE_VERIFICATION', 'ACTIVE', 'SUSPENDED', 'DELETED'] as const;
+/** Accepted lengths for a password, at sign-up and when an administrator sets one. */
+export const PASSWORD_LENGTH = { min: 8, max: 128 } as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
 /** A verified phone activates a pending account. Suspended/deleted accounts stay as they are. */

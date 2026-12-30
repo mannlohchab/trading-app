@@ -1,6 +1,7 @@
 import { createApp } from '../../src/app';
 import type { AuthConfig } from '../../src/config';
 import { clientIpResolver } from '../../src/http/client-ip';
+import { createAdminModule } from '../../src/modules/admin';
 import { createIdentityModule, type SmsSender } from '../../src/modules/identity';
 import { createAiModule } from '../../src/modules/ai';
 import { replayTradeHistory } from '../../src/modules/ai/infrastructure/trade-history';
@@ -90,6 +91,7 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   const clock = new FakeClock(options.now);
   // Tests act as a trusted reverse proxy that sets X-Forwarded-For.
   const identity = createIdentityModule({ db: database.appDb, config: authConfig(options.auth), sms, clock, clientIp: clientIpResolver('x-forwarded-for') });
+  const admin = createAdminModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, hashPassword: identity.hashPassword, clock });
   const profiles = createProfilesModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser });
   const calendar = createCalendarModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, request: options.calendarRequest ?? (async () => Response.json([])), now: () => clock.now().getTime() });
   const provider = new FakeProvider();
@@ -134,11 +136,11 @@ export async function createTestApp(options: { auth?: Partial<AuthConfig>; pingD
   });
   const terminal = createTerminalModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, market: { service: market.service, hub: market.hub }, account: betterAuthAccount(identity.auth), clock });
   const replay = createReplayModule({ db: database.appDb, requireActiveUser: identity.requireActiveUser, events: calendar.events });
-  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay });
+  const nativeApp = createApp({ clientOrigin: '*', pingDatabase: options.pingDatabase ?? (async () => true), identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, admin });
   const app = Object.assign(nativeApp, {
     request: (path: string, init?: RequestInit) => nativeApp.handle(new Request(new URL(path, TEST_ORIGIN).href, init)),
   });
-  return { app, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, history, model, describer, provider, feed, sms, clock, ...database };
+  return { app, identity, admin, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, history, model, describer, provider, feed, sms, clock, ...database };
 }
 
 let clientCount = 0;

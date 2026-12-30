@@ -253,6 +253,13 @@
       "when": 1798542802220,
       "tag": "0035_prop_challenge",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798658710471,
+      "tag": "0036_admin_panel",
+      "breakpoints": true
     }
   ]
 }

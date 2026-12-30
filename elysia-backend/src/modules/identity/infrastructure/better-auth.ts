@@ -11,7 +11,7 @@ import { authAccounts, authVerifications, users, userSessions } from '../../../d
 import type { AppDatabase } from '../../../db/types';
 import type { AccountRepository, Clock } from '../application/ports';
 import type { PhoneVerificationService, SendCodeResult } from '../application/phone-verification.service';
-import { ACCOUNT_STATUSES, canSignIn, verificationTimestamps } from '../domain/account';
+import { ACCOUNT_STATUSES, canSignIn, PASSWORD_LENGTH, verificationTimestamps } from '../domain/account';
 import { isE164, OTP_POLICY, type OtpAttemptOutcome } from '../domain/phone-otp';
 
 export const AUTH_BASE_PATH = '/api/v1/auth';
@@ -55,6 +55,7 @@ export function createAuth({ db, config, phoneVerification, accounts, clock }: D
     user: {
       additionalFields: {
         status: { type: [...ACCOUNT_STATUSES], required: false, input: false },
+        role: { type: ['USER', 'ADMIN'], required: false, input: false },
         phoneVerifiedAt: { type: 'date', required: false, input: false },
         emailVerifiedAt: { type: 'date', required: false, input: false },
       },
@@ -66,7 +67,7 @@ export function createAuth({ db, config, phoneVerification, accounts, clock }: D
       accountLinking: { enabled: true, trustedProviders: ['google', 'apple'] },
     },
 
-    emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
+    emailAndPassword: { enabled: true, minPasswordLength: PASSWORD_LENGTH.min, maxPasswordLength: PASSWORD_LENGTH.max, autoSignIn: true },
     socialProviders: {
       ...(config.google && { google: { ...config.google, prompt: 'select_account' as const } }),
       ...(config.apple && { apple: { ...config.apple, ...(config.appleBundleId && { appBundleIdentifier: config.appleBundleId }) } }),

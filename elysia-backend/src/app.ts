@@ -2,6 +2,7 @@ import { Elysia, type Context } from 'elysia';
 import { WS_LIMITS } from './modules/market/http/market.routes';
 import { HttpError } from './http/errors';
 import { httpMetrics } from './http/metrics-middleware';
+import type { AdminModule } from './modules/admin';
 import type { AiModule } from './modules/ai';
 import type { BacktestingModule } from './modules/backtesting';
 import type { CommunityModule } from './modules/community';
@@ -37,6 +38,8 @@ export type AppDeps = {
   terminal: TerminalModule;
   /** Replay sessions for the terminal, mounted under the terminal prefix. */
   replay: ReplayModule;
+  /** User management for administrators. */
+  admin: AdminModule;
   /** Optional Prometheus HTTP metrics (count and latency per route pattern). */
   metrics?: { recordHttp: (method: string, route: string, status: number, seconds: number) => void };
   /** Social sign-ins that have keys configured; the web app shows their buttons as available. */
@@ -58,7 +61,7 @@ const securityHeaders = {
 };
 
 /** Native Elysia routes, compiled once and served through Bun's router in production. */
-export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, metrics, authProviders }: AppDeps) {
+export function createApp({ clientOrigin, pingDatabase, identity, profiles, market, strategies, ai, backtesting, paperTrading, news, community, portfolio, journal, calendar, terminal, replay, admin, metrics, authProviders }: AppDeps) {
   const app = new Elysia({
     name: 'trading-api',
     // Elysia's default is 30 s, which cut AI replies while a slow model was still thinking. The
@@ -99,6 +102,7 @@ export function createApp({ clientOrigin, pingDatabase, identity, profiles, mark
   // Registering only on the parent after .use() misses errors in already registered routes.
   app.group('', group => group
     .use(identity.routes)
+    .use(admin.routes)
     .use(profiles.routes)
     .use(market.routes)
     .use(strategies.routes)

@@ -251,6 +251,15 @@ function Account({ collapsed }: { collapsed: boolean }) {
             <div className="truncate text-label text-ex-muted">{user.email}</div>
           </div>
           <MenuSeparator />
+          {user.role === "ADMIN" && (
+            <MenuItem
+              label="Admin panel"
+              onSelect={() => {
+                setOpen(false);
+                navigate("/admin");
+              }}
+            />
+          )}
           <MenuItem
             label="Appearance…"
             onSelect={() => {

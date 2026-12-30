@@ -20,6 +20,7 @@
     "events:import": "bun src/scripts/import-economic-events.ts",
     "morning-decode:generate": "bun src/scripts/generate-morning-decode.ts",
     "jobs": "bun src/jobs-worker.ts",
+    "admin:set": "bun src/scripts/set-admin.ts",
     "db:seed-test-user": "bun src/db/seed-test-user.ts",
     "dev:setup": "bun run db:up && bun run db:migrate && bun run db:seed-test-user",
     "bench:http": "bun bench/http.ts"
