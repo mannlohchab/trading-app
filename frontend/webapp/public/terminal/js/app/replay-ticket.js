@@ -3,6 +3,7 @@
 // entry, SL and TP can be dragged and the order placed.
 import { esc, fmtPrice } from '../core/util.js';
 import { fmtQty, roundTick, qtyStep } from './paper-math.js';
+import { planOrder, protectionIssue } from './trade-line-math.js';
 import { RISK_PRESETS, defaultStopDistance, levelFor, mirror, typeForEntry, planNumbers } from './ticket-math.js';
 
 const TYPES = [['MARKET', 'Market'], ['LIMIT', 'Limit'], ['STOP', 'Stop']];
@@ -60,6 +61,15 @@ export class ReplayTicket {
   set(changes) { Object.assign(this.s, changes); this.refresh(); }
   _level(kind) {
     const entry = this.entry, other = kind === 'tp' && this.s.slOn && this.s.sl ? Math.abs(entry - this.s.sl) * 2 : null;
+    // Selecting an existing drawing doesn't fire "placed". Borrow only its stop
+    // when enabling risk sizing, keeping the ticket's entry, type and target.
+    if (kind === 'sl') {
+      const drawing = this.r.cell.drawings.selected();
+      const plan = drawing && planOrder(drawing, this.tick, this.r.price);
+      if (plan && plan.side.toUpperCase() === this.s.side && !protectionIssue('sl', this.s.side, +plan.stopLoss, entry)) {
+        return +plan.stopLoss;
+      }
+    }
     const dist = other ?? defaultStopDistance(this.r.cell.chart.bars, this.tick) * (kind === 'tp' ? 2 : 1);
     return levelFor(this.s.side, kind, entry, dist, this.tick);
   }
