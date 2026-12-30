@@ -17,7 +17,8 @@ const toHexColor = c => { if (!c) return '#ff9800'; if (c.startsWith('#')) retur
 const tfShort = tf => { const n = parseInt(tf), u = tf.slice(-1); return u === 'm' ? n + 'm' : u === 'H' ? n + 'h' : u === 's' ? n + 's' : n === 1 ? u : n + u; };
 import { PANELS } from './panels/index.js';
 import { leg as chargeLeg } from './charges.js';
-import { planOrder } from './trade-line-math.js';
+import { planOrder, protectionIssue } from './trade-line-math.js';
+import { defaultStopDistance, levelFor } from './ticket-math.js';
 import { orderTypeAt, roundTick, qtyStep, fmtQty, isGlobal } from './paper-math.js';
 import { scriptToIndicatorDef } from '../quant/script/interp.js';
 import { openFromUrl, rememberSidebar, restoreSidebar } from './replay-layout.js';
@@ -683,7 +684,22 @@ class App extends Emitter {
   hostTrade(cell, { side = 'BUY', otype = 'MARKET', price = null }) {
     if (!cell?.ins) return;
     const type = { LIMIT: 'limit', STOP: 'stop', 'SL-M': 'stop' }[otype] || 'market';
-    this.emit('hosttrade', { key: cell.ins.key, side: side === 'SELL' ? 'sell' : 'buy', type, price: type === 'market' || price == null ? null : price.toFixed(util.decimalsFor(cell.ins.tick || 0.01)) });
+    const tick = cell.ins.tick || 0.01, dec = util.decimalsFor(tick);
+    this.emit('hosttrade', { key: cell.ins.key, side: side === 'SELL' ? 'sell' : 'buy', type, price: type === 'market' || price == null ? null : price.toFixed(dec),
+      ...this.suggestedExits(cell, side, type === 'market' ? null : price, tick, dec) });
+  }
+  /** A stop loss and take profit to review: those of the selected Long / Short drawing on the same side, else 1 : 2 from the candle range. */
+  suggestedExits(cell, side, price, tick, dec) {
+    const entry = price ?? this.marketPrice(cell, side);
+    if (!(entry > 0)) return {};
+    const drawing = cell.drawings?.selected();
+    const plan = drawing && !drawing.hidden && planOrder(drawing, tick, entry);
+    let sl = plan && plan.side.toUpperCase() === side ? +plan.stopLoss : null, tp = sl ? +plan.takeProfit : null;
+    if (!sl || protectionIssue('sl', side, sl, entry) || protectionIssue('tp', side, tp, entry)) {
+      const dist = defaultStopDistance(cell.chart.bars, tick);
+      sl = levelFor(side, 'sl', entry, dist, tick); tp = levelFor(side, 'tp', entry, dist * 2, tick);
+    }
+    return sl > 0 && tp > 0 ? { stopLoss: sl.toFixed(dec), takeProfit: tp.toFixed(dec), suggested: true } : {};
   }
   /** The web app's paper account trades crypto, forex and gold; a backtesting session has its own order panel. */
   canPlanTicket(cell) {
@@ -757,32 +773,22 @@ class App extends Emitter {
     return p || (isGlobal(ins) || ins.type === 'FUT' || ins.type === 'OPT' ? 'NRML' : 'MIS');
   }
   marketPrice(cell, side) { const ch = cell.chart, l = ch.live || {}, r = ch.raw, last = r.close[r.close.length - 1]; return side === 'BUY' ? (l.ask || l.ltp || last) : (l.bid || l.ltp || last); }
+  /** The chart's BUY / SELL buttons fill the order panel; only its own button places the order. */
   quickTrade(cell, side) {
-    const ins = cell.ins; if (!ins) return;
+    if (!cell.ins) return;
     if (this.embedded) return this.hostTrade(cell, { side });
-    const qty = this.tradeQty(ins);
-    if (!qty) { toast('Set the quantity once in the order panel; after that the chart BUY / SELL buttons trade in one click (paper).', 'info', 6000); return this.emit('trade', { side, otype: 'MARKET' }); }
-    return this.paperOrder(cell, { side, otype: 'MARKET', qty });
-  }
-  paperOrder(cell, o) {
-    const ins = cell.ins; if (!ins) return;
-    return this.paperCall(() => post('/api/paper/orders', { key: ins.key, product: this.tradeProduct(ins), client_id: util.uid('ord'), ...o }),
-      r => r && r.status === 'OPEN' ? `${r.side === 'BUY' ? 'Buy' : 'Sell'} ${fmtQty(r.qty)} ${r.symbol} ${r.otype === 'LIMIT' ? 'limit' : 'stop'} @ ${fmtPrice(r.price ?? r.trigger, util.decimalsFor(ins.tick || 0.05))} placed (paper)` : null);
+    return this.emit('trade', { side, otype: 'MARKET' });
   }
   tradeMenuItems(cell, price) {
     if (this.replay?.owns(cell)) return this.replay.menuItems(price);                     // replay account, not paper
     const ins = cell.ins; if (price == null || !ins || !isFinite(price)) return [];
-    const tick = ins.tick || 0.05, px = roundTick(price, tick), qty = this.tradeQty(ins) || qtyStep(ins), P = fmtPrice(px, util.decimalsFor(tick));
-    if (this.embedded) return ins.exch !== 'BINANCE' ? [] : ['SELL', 'BUY'].map(side => {   // the app's paper account trades crypto
+    const tick = ins.tick || 0.05, px = roundTick(price, tick), P = fmtPrice(px, util.decimalsFor(tick));
+    if (this.embedded && ins.exch !== 'BINANCE') return [];   // the app's paper account trades crypto
+    return ['SELL', 'BUY'].map(side => {
       const otype = orderTypeAt(side, px, this.marketPrice(cell, side));
-      return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${ins.display} @ ${P} ${otype.toLowerCase()}…`, icon: 'trade', action: () => this.hostTrade(cell, { side, otype, price: px }) };
+      return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${ins.display} @ ${P} ${otype.toLowerCase()}…`, icon: 'trade',
+        action: () => this.embedded ? this.hostTrade(cell, { side, otype, price: px }) : this.emit('trade', { side, otype: otype === 'STOP' ? 'SL-M' : otype, price: px }) };
     });
-    const mk = side => {
-      const t = orderTypeAt(side, px, this.marketPrice(cell, side));
-      return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${fmtQty(qty)} ${ins.display} @ ${P} ${t.toLowerCase()}`, icon: 'trade',
-        action: () => this.paperOrder(cell, { side, qty, otype: t === 'STOP' ? 'SL-M' : 'LIMIT', price: t === 'LIMIT' ? px : null, trigger: t === 'STOP' ? px : null }) };
-    };
-    return [mk('SELL'), mk('BUY'), { label: 'Create new order…', icon: 'trade', action: () => this.emit('trade', { side: 'BUY', price: px, otype: orderTypeAt('BUY', px, this.marketPrice(cell, 'BUY')) }) }];
   }
   onChartClick(cell, h) {
     if (this.replay?.picking && cell === this.replay.cell) this.replay.pick(h);

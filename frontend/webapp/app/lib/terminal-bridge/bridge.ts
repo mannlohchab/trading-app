@@ -138,7 +138,7 @@ export type TerminalApp = {
     On<"hostpointer", []> &
     On<"liquidity", [string | null]> &
     On<"replay", [boolean]> &
-    On<"hosttrade", [{ key: string; side: "buy" | "sell"; type: "market" | "limit" | "stop"; price: string | null; stopLoss?: string; takeProfit?: string; /** Only for a ticket already open. */ follow?: boolean }]> &
+    On<"hosttrade", [{ key: string; side: "buy" | "sell"; type: "market" | "limit" | "stop"; price: string | null; stopLoss?: string; takeProfit?: string; suggested?: boolean; /** Only for a ticket already open. */ follow?: boolean }]> &
     On<"theme", ["dark" | "light"]> &
     On<"panels", [TerminalPanels]> &
     On<"bar" | "bars" | "tick", [TerminalCell, ...unknown[]]>;

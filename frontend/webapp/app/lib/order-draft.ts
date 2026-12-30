@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { OrderType, Side } from "./types";
 
-export type OrderDraft = { symbol: string; side: Side; type: OrderType; /** Limit or trigger price, as the pair writes it. */ price?: string; /** Prices of a whole trade plan. */ stopLoss?: string; takeProfit?: string };
+export type OrderDraft = { symbol: string; side: Side; type: OrderType; /** Limit or trigger price, as the pair writes it. */ price?: string; /** Prices of a whole trade plan. */ stopLoss?: string; takeProfit?: string; /** The exits are only a starting point: dropped when the order closes a position. */ suggested?: boolean };
 
 let draft: OrderDraft | null = null;
 const listeners = new Set<() => void>();

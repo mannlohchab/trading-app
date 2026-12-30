@@ -129,7 +129,10 @@ function OrderTicket({ exchange: market, onClose }: { exchange: string; onClose?
     setTif("GTC");
     if (draft.price && draft.type === "limit") setLimitPrice(draft.price);
     if (draft.price && draft.type === "stop") setStopPrice(draft.price);
-    if (draft.stopLoss && draft.takeProfit) {
+    const held = account?.positions.find((p) => p.symbol === symbol && (p.exchange ?? "BINANCE") === exchange);
+    if (draft.suggested && orderEffect(draft.side, 0, held, false).opposite) {
+      clearExits();
+    } else if (draft.stopLoss && draft.takeProfit) {
       setReduceOnly(false);
       setStopOn(true);
       setStopUnit("price");

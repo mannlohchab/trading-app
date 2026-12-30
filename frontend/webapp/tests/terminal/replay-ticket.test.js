@@ -48,3 +48,24 @@ test('Trade from a drawing keeps all imported levels across presets', () => {
   expect(t.preview).toMatchObject(levels);
   expect(t.preview.qty).toBeCloseTo(qty / 2, 1);
 });
+
+test('a Buy / Sell button fills the order with exits for review and places nothing', () => {
+  const t = ticketFor('MARKET', null, 'rect');
+  let placed = 0;
+  t.r.order = () => placed++;
+  t.visible = true;
+  t.s.tpOn = false; t.s.tp = null;
+  t.fill({ side: 'SELL' });
+  expect(t.s).toMatchObject({ side: 'SELL', type: 'MARKET', slOn: true, tpOn: true });
+  expect(t.s.sl).toBeGreaterThan(t.r.price);
+  expect(t.s.tp).toBeLessThan(t.r.price);
+  expect(placed).toBe(0);
+});
+
+test('the side that closes the open position gets no exits', () => {
+  const t = ticketFor('MARKET', null, 'rect');
+  t.r.book.pos.qty = 2;
+  t.visible = true;
+  t.fill({ side: 'SELL' });
+  expect(t.s).toMatchObject({ slOn: false, tpOn: false, sl: null, tp: null });
+});

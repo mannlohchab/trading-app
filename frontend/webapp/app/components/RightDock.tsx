@@ -140,7 +140,7 @@ export function RightDock({
   return (
     <nav
       aria-label="Panels"
-      className="relative flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-ex-border bg-ex-panel py-2 [scrollbar-width:none]"
+      className="relative flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden border-l border-ex-border bg-ex-panel py-2 no-scrollbar"
     >
       {onToggleTrade && (
         <button id="chart-trade-button" type="button" aria-expanded={tradeOpen} aria-controls={tradeOpen ? "paper-order-ticket" : undefined}

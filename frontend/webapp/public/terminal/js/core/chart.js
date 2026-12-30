@@ -160,6 +160,7 @@ export class Chart extends Emitter {
       if (e.pointerType === 'touch' && this._touchEnd(e)) return;
       if (['pan', 'pscale', 'tscale', 'sep'].includes(this._drag?.kind)) {
         this._drag = null;
+        this.el?.classList.remove('panning');
         t.style.cursor = 'crosshair';
       }
       if (this._drag?.pointerId === e.pointerId) this.cancelHostedTradeDrag();
@@ -1043,6 +1044,7 @@ export class Chart extends Emitter {
       const dx = h.x - d.x, dy = h.y - d.y;
       if (!d.moved && Math.hypot(dx, dy) <= 2) return;
       d.moved = true;
+      this.el?.classList.add('panning');
       this.view.end = d.end - dx / this.view.spacing;
       const p = d.pane;
       // Ignore small vertical drift during a horizontal history scrub.
@@ -1091,6 +1093,7 @@ export class Chart extends Emitter {
   _up(e) {
     if (this._drag?.kind === 'trading' && this.trading?.hosted && this._drag.pointerId !== e.pointerId) return;
     const d = this._drag; this._drag = null;
+    this.el?.classList.remove('panning');
     try { this.top.releasePointerCapture(e.pointerId); } catch (_) { /* */ }
     this.top.style.cursor = 'crosshair';
     if (d?.kind === 'drawing') { this.drawings.pointerUp(this._snap(this._hit(e)), e); this.invalidate(); return; }

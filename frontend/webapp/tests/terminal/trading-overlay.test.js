@@ -143,3 +143,18 @@ test('a label behind a page control counts as hidden', () => {
   expect(overlay._covered({}, { x: 10, y: 510, w: 100, h: 20 }, covers)).toBe(200);
   expect(overlay._covered({}, { x: 150, y: 510, w: 100, h: 20 }, covers)).toBe(0);
 });
+
+test('a sideways pan that starts on × closes nothing', () => {
+  const { overlay } = setup();
+  const closed = [];
+  overlay.actions.closePosition = (cell, id) => closed.push(id);
+  const line = overlay._build().find(l => l.kind === 'pos');
+  overlay.hits = [{ x: 0, y: 10, w: 20, h: 20, act: 'x', L: line }];
+  const at = x => ({ x, y: 20, price: 1.1, pane: { id: 'main' } });
+  overlay.pointerDown(at(10));
+  overlay.pointerUp(at(200));
+  expect(closed).toEqual([]);
+  overlay.pointerDown(at(10));
+  overlay.pointerUp(at(10));
+  expect(closed).toEqual(['p1']);
+});

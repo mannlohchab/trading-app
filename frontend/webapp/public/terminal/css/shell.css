@@ -122,3 +122,19 @@ html.embedded #bottom { display: none; }
   .chart-nav button { width: 34px; height: 34px; }
   .chart-rt { bottom: 82px; }
 }
+
+/* The legend's values change under the crosshair. A row that wraps on one candle and not the next moves
+   everything below it, the BUY / SELL buttons included, so rows are clipped instead. */
+.chart-legend { container-type: inline-size; }
+.lg-main, .lg-row.lg-ind { flex-wrap: nowrap; }
+.lg-main > *, .lg-ind > * { white-space: nowrap; flex-shrink: 0; }
+.lg-main > .lg-ohlc, .lg-ind > b { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Too narrow for one line: the prices always take their own. */
+@container (max-width: 560px) {
+  .lg-main { flex-wrap: wrap; row-gap: 0; }
+  .lg-main > .lg-ohlc { flex-basis: 100%; }
+}
+/* Nothing floats up beside the pointer while the chart is being dragged. */
+.chart-root.panning :is(.chart-nav, .chart-rt) { visibility: hidden; }
+/* The range bar is one line at any width: a status that wraps changes the chart's height. */
+#rangebar { white-space: nowrap; overflow: hidden; min-width: 0; }

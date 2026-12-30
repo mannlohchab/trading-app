@@ -1,6 +1,6 @@
 // The order panel of a backtesting session, docked beside the chart: side, risk %, order type, units, entry, stop
 // loss, take profit, auto breakeven. The same plan is drawn on the chart (trading-overlay.js "draft" lines), where
-// entry, SL and TP can be dragged and the order placed.
+// entry, SL and TP can be dragged. Only the panel's own button places the order.
 import { esc, fmtPrice } from '../core/util.js';
 import { fmtQty, roundTick, qtyStep } from './paper-math.js';
 import { planOrder, protectionIssue } from './trade-line-math.js';
@@ -134,10 +134,24 @@ export class ReplayTicket {
     this.r._scheduleSave(); this.refresh();
   }
 
-  /** Fill in the panel from a price picked on the chart ("+" menu). */
+  /** Fill in the panel from a Buy / Sell button or a price picked on the chart ("+" menu), for review. */
   fill({ side, price }) {
     if (side) this.setSide(side);
     if (price != null && this.r.price != null) { this.setType(typeForEntry(this.s.side, price, this.r.price)); this.move('entry', roundTick(price, this.tick)); }
+    else if (side) this.setType('MARKET');
+    this._suggestExits();
+    this._open();
+  }
+  /** Stop loss and take profit on the filled order; none when it closes the open position. */
+  _suggestExits() {
+    const open = this.r.book.pos?.qty || 0;
+    if (open && (open > 0) !== (this.s.side === 'BUY')) return this.set({ slOn: false, tpOn: false, sl: null, tp: null });
+    if (!this.s.slOn) this.toggle('sl', true);
+    if (!this.s.tpOn) this.toggle('tp', true);
+  }
+  _open() {
+    if (this.visible) return;
+    if (this.r.app.rightOpen) this.r.app.openRight(null);                 // one side panel at a time
     this.show(true);
   }
 
@@ -146,7 +160,7 @@ export class ReplayTicket {
     if (this.r.price == null || (follow && !this.visible)) return;
     if (!this.s.riskPct && this.s.units == null) this.s.riskPct = 1;   // the stop makes sizing by risk possible; a typed size stays
     this.set({ side: o.side.toUpperCase(), type: o.type.toUpperCase(), entry: +o.price, slOn: true, sl: +o.stopLoss, tpOn: true, tp: +o.takeProfit });
-    if (!this.visible) { if (this.r.app.rightOpen) this.r.app.openRight(null); this.show(true); }
+    this._open();
   }
 
   // ---------------------------------------------------------------- DOM
@@ -174,7 +188,7 @@ export class ReplayTicket {
       if (b.dataset.type) return this.setType(b.dataset.type);
       if (b.dataset.risk) return this.setRisk(+b.dataset.risk);
       if (b.dataset.a === 'close') return this.show(false);
-      if (b.dataset.a === 'place') return this.place();
+      if (b.dataset.a === 'place' && !(e.detail > 1)) { b.blur(); return this.place(); }   // not twice from a double click, nor again from Space
     };
     this.el.onchange = e => {
       const { name, value, checked } = e.target;

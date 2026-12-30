@@ -24,7 +24,7 @@ export class TradingOverlay {
     const s = chart.settings;
     for (const k of ['tradePositions', 'tradeOrders']) if (s[k] === undefined) s[k] = true;
   }
-  /** The order being planned in the session's order panel: {side, type, entry, sl, tp, qty}. `actions`: move, clear, place. */
+  /** The order being planned in the session's order panel: {side, type, entry, sl, tp, qty}. `actions`: move, clear. */
   setDraft(draft, actions) { this.draft = draft; if (actions) this.draftActions = actions; this.chart.invalidate(); }
   setData(d) {
     if (this.mode === 'replay') { this._saved = d; return; }
@@ -361,7 +361,6 @@ export class TradingOverlay {
     if (tx.t) segs.push({ t: tx.t, act: L.kind === 'pos' ? 'info' : 'body', bg: th.bg, fg: tx.col || th.textStrong, border: L.color });
     // A trade opened with "View on chart" has its size in the entry line's text.
     if (!this.focus) segs.push({ t: this.hosted ? this._size(L.qty) : fmtQty(L.qty), act: 'body', bg: L.color, fg: '#fff', border: L.color });
-    if (L.kind === 'draft' && L.field === 'entry') segs.unshift({ t: 'Place order', act: 'place', bg: '#2962ff', fg: '#fff', border: '#2962ff' });
     if (!L.kind.startsWith('n') && !ro) segs.push({ t: '×', act: 'x', bg: th.bg, fg: L.color, border: L.color });
     for (const s of segs) s.w = Math.ceil(c.measureText(s.t).width) + (s.t === '×' ? 12 : 12);
     if (this.hosted) {
@@ -413,7 +412,7 @@ export class TradingOverlay {
     if (!this.on) return null;
     if (this.drag) return 'ns-resize';
     const b = this._hitAt(h); if (!b) return null;
-    return b.act === 'x' || b.act === 'info' || b.act === 'place' ? 'pointer' : (b.act === 'tp' || b.act === 'sl' || b.L.drag) ? 'ns-resize' : 'default';
+    return b.act === 'x' || b.act === 'info' ? 'pointer' : (b.act === 'tp' || b.act === 'sl' || b.L.drag) ? 'ns-resize' : 'default';
   }
   cancelHostedDrag() {
     if (!this.hosted || !this.drag) return false;
@@ -494,11 +493,13 @@ export class TradingOverlay {
   pointerUp(h) {
     if (this.hosted && this.drag?.kind !== 'click' && h?.pane?.id === 'main') this.pointerMove(h);
     const d = this.drag; this.drag = null; if (!d) return;
+    // Like any button, × acts only when released on it: a sideways pan that started there must not close anything.
+    const { x, y, w, h: height } = d.b;
+    if (d.b.act === 'x' && h && (h.x < x || h.x > x + w || h.y < y || h.y > y + height)) { this.chart.invalidate(); return; }
     if (this.hosted) { this._releaseHosted(d); this.chart.invalidate(); return; }
     const L = d.line, A = this.actions;
     if (L.kind === 'draft') {
       if (!d.moved && d.b.act === 'x') this.draftActions.clear(L.field);
-      else if (!d.moved && d.b.act === 'place') this.draftActions.place();
       this.chart.invalidate(); return;
     }
     if (!d.moved) {

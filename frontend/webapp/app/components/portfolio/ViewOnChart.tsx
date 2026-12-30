@@ -1,6 +1,7 @@
 // "View on chart" on the Portfolio page's rows: opens the pair's chart with that trade's levels on it.
 import { useNavigate } from "react-router";
 import { registerExchange } from "../../lib/api/market";
+import { changeTerminalLayout } from "../../lib/layout";
 import { focusTrade, type ChartTrade } from "../../lib/trade-focus";
 import { useTradingStore } from "../../lib/trading-store";
 import { Icon } from "../ui/Icon";
@@ -13,6 +14,8 @@ export function useViewOnChart() {
     if (trade.exchange) registerExchange(trade.symbol, trade.exchange);
     setSymbol(trade.symbol);
     focusTrade(accountId, trade);
+    // Looking at a trade: an order ticket left open earlier stays out of the way.
+    changeTerminalLayout((l) => ({ ...l, orderOpen: false }));
     navigate("/chart");
   };
 }

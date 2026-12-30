@@ -363,7 +363,7 @@ function ChartFrame({
       t.on("hostpanel", (id) => handlers.current.onHostPanel(id)),
       t.on("hosttrade", (o) => {
         if (t.replay || (o.follow && !handlers.current.ticketOpen)) return;
-        setOrderDraft({ symbol: o.key.slice(o.key.indexOf(":") + 1), side: o.side, type: o.type, ...(o.price ? { price: o.price } : {}), stopLoss: o.stopLoss, takeProfit: o.takeProfit });
+        setOrderDraft({ symbol: o.key.slice(o.key.indexOf(":") + 1), side: o.side, type: o.type, ...(o.price ? { price: o.price } : {}), stopLoss: o.stopLoss, takeProfit: o.takeProfit, suggested: o.suggested });
         handlers.current.onTrade();
       }),
       t.on("panels", (p) => handlers.current.onPanels(p)),

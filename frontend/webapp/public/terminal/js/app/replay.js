@@ -19,6 +19,7 @@ import { sessionBookOpts, sessionClock, pendingCancelled, resendCancelled, pendi
 import { SessionAccount, SnapshotRing } from './replay-session-account.js';
 import { SymbolTrack } from './replay-track.js';
 import { ReplayTicket } from './replay-ticket.js';
+import { defaultStopDistance, levelFor } from './ticket-math.js';
 import { liveTrades, openTradeAt, reviewSummary, closedBy, eventTimes, nextEventTime, prevEventTime } from './replay-review.js';
 
 const SV = (d, w = 18) => `<svg viewBox="0 0 18 18" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -518,7 +519,8 @@ export class Replay {
     else if (x.status === 'OPEN') toast(`Replay ${x.side === 'BUY' ? 'buy' : 'sell'} ${fmtQty(x.qty)} ${x.otype === 'LIMIT' ? 'limit' : 'stop'} @ ${fmtPrice(x.price ?? x.trigger, this.dec)} placed`, 'ok');
     this.drainEvents(); return x;
   }
-  market(side) { return this.order({ side, otype: 'MARKET' }); }
+  /** A Buy / Sell button: fills the order panel for review. Only its Place button trades. */
+  market(side) { return this.ticket({ side }); }
   closePosition() { if (!this.canTrade()) return; this._snap(); this.book.closePosition(this.price, this.T); this.drainEvents(); }
   drainEvents(quiet = false) {
     const ev = this.session ? this.account.drainEvents() : this.book.events.splice(0);
@@ -566,8 +568,8 @@ export class Replay {
   menuItems(price) {
     if (this.review) return [{ label: 'Replay of a finished session: trading is off', icon: 'trade', disabled: true }];
     if (!this.started || this.price == null) return [{ label: 'Replay trading: select a starting bar first', icon: 'trade', disabled: true }];
-    const tick = this.ins.tick || 0.05, px = roundTick(price, tick), P = fmtPrice(px, this.dec), q = this.qty;
-    const mk = side => { const t = orderTypeAt(side, px, this.price); return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${fmtQty(q)} ${this.ins.display} @ ${P} ${t.toLowerCase()} (replay)`, icon: 'trade', action: () => this.order({ side, otype: t === 'STOP' ? 'SL-M' : 'LIMIT', price: t === 'LIMIT' ? px : null, trigger: t === 'STOP' ? px : null }) }; };
+    const tick = this.ins.tick || 0.05, px = roundTick(price, tick), P = fmtPrice(px, this.dec);
+    const mk = side => { const t = orderTypeAt(side, px, this.price); return { label: `${side === 'BUY' ? 'Buy' : 'Sell'} ${this.ins.display} @ ${P} ${t.toLowerCase()}… (replay)`, icon: 'trade', action: () => this.ticket({ side, price: px }) }; };
     return [mk('SELL'), mk('BUY'), { label: 'Create new replay order…', icon: 'trade', action: () => this.ticket({ side: 'BUY', price: px }) }];
   }
   async ticket(pre = {}) {
@@ -611,6 +613,13 @@ export class Replay {
       if (e.target.name === 'sl') f('slOn').checked = !!e.target.value;
       if (['risk', 'sl', 'price', 'trigger'].includes(e.target.name)) sizeFromRisk();
     };
+    // A suggested stop and target, unless this order closes the open position.
+    const open = this.book.pos.qty;
+    if (!open || (open > 0) === (side === 'BUY')) {
+      const tick = this.ins.tick || 0.05, entry = pre.price ?? this.price, dist = defaultStopDistance(this.cell.chart.bars, tick);
+      f('sl').value = levelFor(side, 'sl', entry, dist, tick).toFixed(dec); f('slOn').checked = true;
+      f('tp').value = levelFor(side, 'tp', entry, dist * 2, tick).toFixed(dec); f('tpOn').checked = true;
+    }
     sync();
     const v = await modal({ title: `Replay order · ${this.ins.display}`, body: el, buttons: [{ label: 'Cancel', value: null }, { label: 'Place order', primary: true, value: 1 }] });
     if (!v) return;
@@ -1176,7 +1185,7 @@ export class Replay {
     this.panel.onclick = e => this.onPanelClick(e);
     this.panel.onchange = e => {
       const a = e.target.dataset.a;
-      if (a === 'qty') { const q = +e.target.value; if (q > 0) { this.qty = q; if (!this.session) lsSet('terminal.replay.qty.' + this.ins.key, q); } }
+      if (a === 'qty') { const q = +e.target.value; if (q > 0) { this.qty = q; if (!this.session) lsSet('terminal.replay.qty.' + this.ins.key, q); this.ticketUI?.set({ units: q, riskPct: null }); } }
       if (a === 'sym') this.switchSymbol(e.target.value);
     };
     this.renderAll();
@@ -1319,8 +1328,8 @@ export class Replay {
         <span class="rt-kv"><small>Charges</small><b data-v="chg">${esc(this.money(s.charges))}</b></span>
         <span class="rt-kv"><small>Equity</small><b data-v="eq">${esc(this.money(s.equity))}</b></span>
         <span style="flex:1"></span>
-        <label class="rt-qty" title="Quantity for one-click BUY / SELL">Qty <input class="input" data-a="qty" type="number" step="any" min="0" value="${this.qty}"></label>
-        <button class="rt-btn sell" data-a="sell" title="Market sell at the replay price">Sell</button><button class="rt-btn buy" data-a="buy" title="Market buy at the replay price">Buy</button>
+        <label class="rt-qty" title="Quantity filled into the order">Qty <input class="input" data-a="qty" type="number" step="any" min="0" value="${this.qty}"></label>
+        <button class="rt-btn sell" data-a="sell" title="Fill a sell order for review">Sell</button><button class="rt-btn buy" data-a="buy" title="Fill a buy order for review">Buy</button>
         <button class="btn sm" data-a="ticket" title="Limit / stop order with take profit and stop loss">Order…</button>
         ${this.session ? '' : `<button class="btn sm" data-a="reset" title="Reset the replay account">Reset</button>`}
         <span class="rt-win">${this._statsButton()}${this.panelState === 'min' ? `<button data-a="pmin" title="Restore panel">${IC.pup}</button>` : `<button data-a="pmin" title="Minimise panel">${IC.pmin}</button>`}${this.panelState === 'max' ? `<button data-a="pmax" title="Restore panel size">${IC.prestore}</button>` : `<button data-a="pmax" title="Maximise panel">${IC.pmax}</button>`}<button data-a="phide" title="Hide panel (bring it back with the panel button on the replay toolbar)">${IC.pclose}</button></span>
