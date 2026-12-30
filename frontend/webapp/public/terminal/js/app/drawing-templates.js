@@ -72,17 +72,19 @@ async function applySet(app, cell, t) {
   dm.emit('commit'); toast(`${t.name} applied`, 'ok');
 }
 
-const styleItem = (app, cell, t, label) => ({ label, action: () => applyStyle(app, cell, t), onDel: () => removeTemplate(t) });
+const styleItem = (app, cell, t) => ({ label: t.name, action: () => applyStyle(app, cell, t), onDel: () => removeTemplate(t) });
 const setItem = (app, cell, t) => ({ label: `${t.name} (${t.data.display}, ${t.data.drawings.length})`, action: () => run(applySet)(app, cell, t), onDel: () => removeTemplate(t) });
 const saveSetItem = cell => ({ label: 'Save all drawings on this chart…', icon: 'plus', disabled: !cell.drawings.items.length, title: cell.drawings.items.length ? '' : 'Draw something on the chart first', action: () => saveSet(cell) });
 
-/** The drawing sections of the top bar's Templates menu. */
+/** The drawing sections of the top bar's Templates menu. Styles are those of one tool: the one picked up to draw
+ *  with, else the selected drawing's. */
 export function templateMenuItems(app, cell, { styles, sets }) {
-  const d = cell.drawings.selected();
+  const dm = cell.drawings, sel = dm.selected(), tool = TOOLS[dm.tool] ? dm.tool : sel?.tool;
+  const d = sel && sel.tool === tool ? sel : null, mine = styles.filter(t => t.data.tool === tool);
   return [
-    { head: 'Drawing styles' },
-    ...styles.map(t => styleItem(app, cell, t, `${t.name} · ${TOOLS[t.data.tool].name}`)),
-    { label: d ? `Save ${TOOLS[d.tool].name} style as template…` : 'Save selected drawing’s style…', icon: 'plus', disabled: !d, title: d ? '' : 'Select a drawing on the chart first', action: () => saveStyle(d) },
+    { head: tool ? `${TOOLS[tool].name} templates` : 'Drawing styles' },
+    ...(tool ? mine.map(t => styleItem(app, cell, t)) : [{ label: 'Select a drawing or tool to see its templates', disabled: true }]),
+    ...(tool ? [{ label: 'Save as template…', icon: 'plus', disabled: !d, title: d ? '' : `Select a ${TOOLS[tool].name.toLowerCase()} on the chart first`, action: () => saveStyle(d) }] : []),
     { sep: 1 }, { head: 'Drawing sets' },
     ...sets.map(t => setItem(app, cell, t)),
     saveSetItem(cell),
@@ -91,13 +93,10 @@ export function templateMenuItems(app, cell, { styles, sets }) {
 
 /** The Template button of the floating drawing toolbar. */
 export const toolbarMenu = run(async (app, cell, d, anchor) => {
-  const { styles, sets } = await listTemplates(), mine = styles.filter(t => t.data.tool === d.tool);
+  const { styles } = await listTemplates(), mine = styles.filter(t => t.data.tool === d.tool);
   menu(anchor, [
     { head: `${TOOLS[d.tool].name} templates` },
-    ...mine.map(t => styleItem(app, cell, t, t.name)),
+    ...mine.map(t => styleItem(app, cell, t)),
     { label: 'Save as template…', icon: 'plus', action: () => saveStyle(d) },
-    { sep: 1 }, { head: 'Drawing sets' },
-    ...sets.map(t => setItem(app, cell, t)),
-    saveSetItem(cell),
   ]);
 });
