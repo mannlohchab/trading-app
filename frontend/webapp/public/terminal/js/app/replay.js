@@ -873,8 +873,11 @@ export class Replay {
     await this._reposition(snap.T);
     if (this._destroyed || !this.started) return;
     this.drainEvents(true);
-    if (target > this.T && target > snap.T) return this.fastForward(T => T >= target, 'the selected time', target);
-    toast(`Rewound to ${this.clockText()}`, 'info');
+    const advance = target > this.T && target > snap.T;
+    if (advance) await this.fastForward(T => T >= target, 'the selected time', target);
+    // The rewind endpoint changes the clock and voids trades. Persist the matching book before unlocking navigation.
+    await this._saveState();
+    if (!advance && !this._failCount) toast(`Rewound to ${this.clockText()}`, 'info');
   }
   _tracksLoading() { const l = [...(this.tracks?.values() || [])].map(x => x.track._loading).filter(Boolean); return l.length ? Promise.all(l) : null; }
   async _navigate(action) {

@@ -69,7 +69,13 @@ test('trade search stops on the exit tick and rewind restores the bracket and po
   expect(r.T).toBe(62);
   expect(r.book.pos.qty).toBe(0);
   r._reposition = async t => { r.T = t; r.apply(); };
+  const saves = [];
+  setHostApi((_, path, body) => {
+    if (path.endsWith('/state')) saves.push([body.clock_time, body.state.account.books[r.ins.key].book.pos.qty]);
+    return {};
+  });
   await r.rewindTo(59);
+  expect(saves).toEqual([[62000, 0], [59000, 1]]);
   expect(r.cell.chart.now).toBe(59);
   expect(r.book.pos.qty).toBe(1);
   expect(r.book.working()[0].price).toBe(110);
