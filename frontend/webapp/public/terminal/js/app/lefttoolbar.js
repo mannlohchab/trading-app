@@ -1,8 +1,9 @@
 // Left drawing toolbar + floating Favorites bar (TradingView layout). Called from App.renderLeft / App.renderFavBar.
 // Order below the tool groups follows TradingView: Measure, Zoom In, (Zoom Out while zoomed), Magnet (weak / strong),
 // Stay in drawing mode, Lock all drawings, Hide (drawings / indicators / positions and orders / all), Sync drawings, Remove.
-// Magnet, stay, lock and hide apply to every chart in the layout; magnet / stay / lock are remembered in prefs.drawModes.
-import { ICON, menu } from './ui.js';
+// Magnet, stay, lock and hide apply to every chart in the layout; magnet / lock are remembered in prefs.drawModes.
+// Stay in drawing mode lasts until reload: a tool drops after one drawing unless the user turned it on this visit.
+import { ICON, menu, toast } from './ui.js';
 import { TOOL_GROUPS, TOOLS } from '../drawings/tools.js';
 import { TOOL_ICON, TOOLBAR_ICON, toolIcon } from '../drawings/icons.js';
 import { esc, clamp } from '../core/util.js';
@@ -12,7 +13,8 @@ const DEF_FAVS = ['trend', 'hline', 'fibret', 'rect', 'long', 'text'];
 
 export function drawModes(app) {
   const m = app.prefs.drawModes || (app.prefs.drawModes = {});
-  return Object.assign(m, { magnet: !!m.magnet, magnetMode: m.magnetMode === 'strong' ? 'strong' : 'weak', stay: !!m.stay, lockAll: !!m.lockAll, removeLocked: !!m.removeLocked });
+  delete m.stay;   // older versions saved it, and one stray click then kept every tool selected for good
+  return Object.assign(m, { magnet: !!m.magnet, magnetMode: m.magnetMode === 'strong' ? 'strong' : 'weak', lockAll: !!m.lockAll, removeLocked: !!m.removeLocked });
 }
 const hideState = app => app._hide || (app._hide = { drawings: false, indicators: false, trading: false, mode: 'drawings' });
 
@@ -21,7 +23,7 @@ export function applyDrawModes(app) {
   const m = drawModes(app), h = hideState(app);
   for (const c of app.cells || []) {
     const dm = c.drawings, ch = c.chart;
-    dm.magnet = m.magnet; dm.magnetStrong = m.magnet && m.magnetMode === 'strong'; dm.stay = m.stay; dm.locked = m.lockAll;
+    dm.magnet = m.magnet; dm.magnetStrong = m.magnet && m.magnetMode === 'strong'; dm.stay = !!app.stayInDrawing; dm.locked = m.lockAll;
     if (ch.hiddenDrawings !== h.drawings || ch.hiddenIndicators !== h.indicators || ch.hiddenTrading !== h.trading) {
       ch.hiddenDrawings = h.drawings; ch.hiddenIndicators = h.indicators; ch.hiddenTrading = h.trading;
       if (h.drawings && dm.sel) dm.deselect();
@@ -52,7 +54,7 @@ export function renderLeftBar(app) {
     ${zoomed ? `<button class="lt" data-x="zoomout" title="Zoom Out">${TOOLBAR_ICON.zoomOut}</button>` : ''}
     <div class="lt-sep"></div>
     <button class="lt${m.magnet ? ' on' : ''}" data-x="magnet" data-flyout="magnet" title="${m.magnetMode === 'strong' ? 'Strong' : 'Weak'} magnet">${m.magnetMode === 'strong' ? TOOLBAR_ICON.magnetStrong : TOOLBAR_ICON.magnetWeak}<span class="more"></span></button>
-    <button class="lt${m.stay ? ' on' : ''}" data-x="stay" title="Stay in drawing mode">${TOOLBAR_ICON.stay}</button>
+    <button class="lt${app.stayInDrawing ? ' on' : ''}" data-x="stay" title="Stay in drawing mode">${TOOLBAR_ICON.stay}</button>
     <button class="lt${m.lockAll ? ' on' : ''}" data-x="lock" title="${m.lockAll ? 'Unlock' : 'Lock'} all drawings">${m.lockAll ? TOOLBAR_ICON.lockAll : TOOLBAR_ICON.unlockAll}</button>
     <button class="lt${anyHidden ? ' on' : ''}" data-x="hide" data-flyout="hide" title="${anyHidden ? 'Show' : 'Hide'} ${hs.mode === 'all' ? 'all' : hs.mode === 'trading' ? 'positions and orders' : hs.mode}">${anyHidden ? TOOLBAR_ICON.eyeOffDraw : TOOLBAR_ICON.eyeDraw}<span class="more"></span></button>
     <button class="lt${app.ws?.sync.drawings ? ' on' : ''}" data-x="link" title="Sync drawings to all charts with the same symbol">${TOOLBAR_ICON.link}</button>
@@ -107,7 +109,7 @@ export function renderLeftBar(app) {
     if (x === 'zoomin') return app.setTool(cur === 'zoomin' ? 'cursor' : 'zoomin');
     if (x === 'zoomout') { dm.zoomOut(); return renderLeftBar(app); }
     if (x === 'magnet') { m.magnet = !m.magnet; return save(); }
-    if (x === 'stay') { m.stay = !m.stay; return save(); }
+    if (x === 'stay') { app.stayInDrawing = !app.stayInDrawing; toast(app.stayInDrawing ? 'Stay in drawing mode on: tools stay selected' : 'Stay in drawing mode off: tools drop after one drawing'); applyDrawModes(app); return renderLeftBar(app); }
     if (x === 'lock') { m.lockAll = !m.lockAll; save(); app.emit('drawmodes'); const s = dm.selected(); if (s) app.drawBar?.(cell, s); return; }
     if (x === 'hide') return toggleHide(hs.mode || 'drawings');
     if (x === 'link') { app.ws.sync.drawings = !app.ws.sync.drawings; app.dirty(); return renderLeftBar(app); }
