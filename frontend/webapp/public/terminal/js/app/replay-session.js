@@ -36,6 +36,16 @@ export function sessionClock(s) {
   return Number.isFinite(r) ? r : Date.now();
 }
 
+/** Symbol search inside a session: the session's own instruments that match what was typed (all of them for an empty
+ *  search). Every word must match; "gbp/usd" and "gbp usd" both find GBPUSD. */
+export function matchSessionSymbols(rows, query = '') {
+  const words = String(query).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  return rows.filter(r => {
+    const hay = [r.key, r.display, r.symbol, r.name].filter(Boolean).join(' ').toUpperCase();
+    return words.every(w => hay.includes(w));
+  });
+}
+
 // ------------------------------------------------------------------ trade upload
 /** One ReplayBook round trip -> a replay_trades row (strict snake_case body). null when it cannot be sent. */
 export function mapTrade(t) {

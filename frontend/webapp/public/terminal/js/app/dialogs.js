@@ -7,6 +7,7 @@ import { TOOLS, FIB_LEVELS, textPlace } from '../drawings/tools.js';
 import { DEFAULT_STYLE } from '../drawings/manager.js';
 import { esc, fmtPrice, debounce, setTimezone, getTimezone, fmtDateTime } from '../core/util.js';
 import { TF_LIST, tfLabel, tfSeconds } from './feed.js';
+import { matchSessionSymbols } from './replay-session.js';
 
 /** Backtesting session lifecycle, as the replay API reports it. */
 const PHASE_LABEL = { ready: 'Not started', running: 'In progress', finished: 'Finished' };
@@ -16,13 +17,27 @@ export function makeDialogs(app) {
   const D = {};
 
   // ---------------------------------------------------------------- symbol search
+  /** Instruments for a search box. In a backtesting session: only the symbols the session was created with. */
+  const sessionIns = new Map();
+  const findInstruments = async (q, params = {}) => {
+    const keys = app.sessionSymbols();
+    if (!keys) return get('/api/instruments/search?' + new URLSearchParams({ q, ...params }));
+    let failed = null;
+    await Promise.all(keys.filter(k => !sessionIns.has(k)).map(async k => {
+      try { sessionIns.set(k, await get('/api/instruments/get?key=' + encodeURIComponent(k))); } catch (e) { failed = e; }
+    }));
+    const rows = keys.map(k => sessionIns.get(k)).filter(Boolean);
+    if (!rows.length && failed) throw failed;
+    return matchSessionSymbols(rows, q);
+  };
   D.symbolSearch = (initial = '', opts = {}) => new Promise(resolve => {
     const CATS = [['', 'All'], ['EQ', 'Stocks'], ['INDEX', 'Indices'], ['FUT', 'Futures'], ['OPT', 'Options'], ['FOREX', 'Forex'], ['COMMODITY', 'Commodities'], ['CRYPTO', 'Crypto']];
+    const inSession = !!app.sessionSymbols();
     const box = document.createElement('div'); box.className = 'ss';
     box.innerHTML = `<div class="ss-top">${ICON.search}<input id="ss-q" placeholder="Search" autocomplete="off" spellcheck="false"><button class="ss-clear" id="ss-clr">Clear</button></div>
-      <div class="ss-pills">${CATS.map(([v, l]) => `<button class="ss-pill${v === (opts.type || '') ? ' on' : ''}" data-ty="${v}">${l}</button>`).join('')}
-      <select class="ss-pill ss-ex" id="ss-ex"><option value="">All exchanges</option><option>NSE</option><option>BSE</option><option>NFO</option><option>BFO</option><option>MCX</option><option>CDS</option><option>FX</option><option>MT5</option><option>BINANCE</option><option>KRAKEN</option></select></div>
-      <div class="ss-list" id="ss-list"></div><div class="ss-foot">Simply start typing while on the chart to pull up this search box · Markets: crypto, forex and NSE</div>`;
+      ${inSession ? '' : `<div class="ss-pills">${CATS.map(([v, l]) => `<button class="ss-pill${v === (opts.type || '') ? ' on' : ''}" data-ty="${v}">${l}</button>`).join('')}
+      <select class="ss-pill ss-ex" id="ss-ex"><option value="">All exchanges</option><option>NSE</option><option>BSE</option><option>NFO</option><option>BFO</option><option>MCX</option><option>CDS</option><option>FX</option><option>MT5</option><option>BINANCE</option><option>KRAKEN</option></select></div>`}
+      <div class="ss-list" id="ss-list"></div><div class="ss-foot">${inSession ? 'Only the symbols you chose for this backtest session are listed' : 'Simply start typing while on the chart to pull up this search box · Markets: crypto, forex and NSE'}</div>`;
     let rows = [], sel = 0, type = opts.type || '';
     const q = box.querySelector('#ss-q'), list = box.querySelector('#ss-list');
     q.value = initial;
@@ -33,17 +48,17 @@ export function makeDialogs(app) {
       const term = q.value.trim().split(/\s+/)[0] || '';
       list.innerHTML = rows.map((r, i) => `<div class="ss-row${i === sel ? ' on' : ''}" data-i="${i}">${badge(r)}<div class="ss-sym">${hl(r.display, term)}</div>
         <div class="ss-desc">${hl(['EQ', 'INDEX', 'FOREX', 'COMMODITY', 'CRYPTO'].includes(r.type) ? r.name : r.symbol, term)} <span class="ss-tag">${esc(tname[r.type] || r.type.toLowerCase())}</span>${r.expiry ? ` <span class="ss-tag">${esc(r.expiry)}</span>` : ''}</div>
-        <div class="ss-ex2">${esc(r.exch)}</div></div>`).join('') || '<div class="ss-empty">No symbols match your criteria</div>';
+        <div class="ss-ex2">${esc(r.exch)}</div></div>`).join('') || `<div class="ss-empty">${inSession ? 'That symbol is not in this backtest session' : 'No symbols match your criteria'}</div>`;
       list.querySelector('.ss-row.on')?.scrollIntoView({ block: 'nearest' });
     };
     const run = debounce(async () => {
-      const p = new URLSearchParams({ q: q.value, limit: 60 });
-      const ex = box.querySelector('#ss-ex').value; if (ex) p.set('exch', ex); if (type) p.set('type', type);
-      try { rows = await get('/api/instruments/search?' + p); sel = 0; render(); } catch (e) { list.innerHTML = `<div class="ss-empty">${esc(e.message)}</div>`; }
+      const p = { limit: 60 };
+      const ex = box.querySelector('#ss-ex')?.value; if (ex) p.exch = ex; if (type) p.type = type;
+      try { rows = await findInstruments(q.value, p); sel = 0; render(); } catch (e) { list.innerHTML = `<div class="ss-empty">${esc(e.message)}</div>`; }
     }, 120);
-    q.oninput = run; box.querySelector('#ss-ex').onchange = run;
+    q.oninput = run; if (!inSession) box.querySelector('#ss-ex').onchange = run;
     box.querySelector('#ss-clr').onclick = () => { q.value = ''; q.focus(); run(); };
-    box.querySelector('.ss-pills').addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (!b) return; type = b.dataset.ty; box.querySelectorAll('[data-ty]').forEach(x => x.classList.toggle('on', x === b)); run(); });
+    box.querySelector('.ss-pills')?.addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (!b) return; type = b.dataset.ty; box.querySelectorAll('[data-ty]').forEach(x => x.classList.toggle('on', x === b)); run(); });
     let finish = () => { };
     q.onkeydown = e => {
       if (e.key === 'ArrowDown') { sel = Math.min(rows.length - 1, sel + 1); render(); e.preventDefault(); }
@@ -356,8 +371,8 @@ export function makeDialogs(app) {
     box.innerHTML = `<div class="ss-top" style="padding:0 4px">${ICON.search}<input id="cp-q" placeholder="Search a symbol to compare" autocomplete="off"></div><div class="ss-list" id="cp-res" style="max-height:260px"></div><div class="cs-h">Compared</div><div id="cp-list">${drawList()}</div>`;
     let rows = [];
     const q = box.querySelector('#cp-q');
-    const run = debounce(async () => { rows = q.value.trim() ? await get('/api/instruments/search?limit=12&q=' + encodeURIComponent(q.value)).catch(() => []) : []; box.querySelector('#cp-res').innerHTML = rows.map((r, i) => `<div class="ss-row" style="grid-template-columns:150px 1fr auto auto"><b>${esc(r.display)}</b><span class="ss-desc">${esc(r.name)} · ${esc(r.exch)}</span><button class="btn sm" data-ov="${i}">Overlay</button><button class="btn sm" data-np="${i}">New pane</button></div>`).join(''); }, 150);
-    q.oninput = run;
+    const run = debounce(async () => { rows = q.value.trim() || app.sessionSymbols() ? await findInstruments(q.value, { limit: 12 }).catch(() => []) : []; box.querySelector('#cp-res').innerHTML = rows.map((r, i) => `<div class="ss-row" style="grid-template-columns:150px 1fr auto auto"><b>${esc(r.display)}</b><span class="ss-desc">${esc(r.name)} · ${esc(r.exch)}</span><button class="btn sm" data-ov="${i}">Overlay</button><button class="btn sm" data-np="${i}">New pane</button></div>`).join(''); }, 150);
+    q.oninput = run; if (app.sessionSymbols()) run();
     box.onclick = async e => {
       const ov = e.target.closest('[data-ov]'), np = e.target.closest('[data-np]'), rm = e.target.closest('[data-rm]');
       if (ov) { await app.addCompare(cell, rows[+ov.dataset.ov].key); box.querySelector('#cp-list').innerHTML = drawList(); }

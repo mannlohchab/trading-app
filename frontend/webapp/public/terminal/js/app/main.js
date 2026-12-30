@@ -124,7 +124,7 @@ class App extends Emitter {
     try {
       const session = await get('/api/replay/sessions/' + encodeURIComponent(id));
       const review = new URLSearchParams(location.search).get('review') === '1' || session.phase === 'finished';
-      this._anchorAt = (review ? session.range_start : sessionClock(session)) / 1000;
+      this._anchorAt = (review ? session.range_start : sessionClock(session)) / 1000; this._anchorSymbols = session.symbols;
       return session;
     } catch (e) { toast(e.message || 'Could not open that link', 'warn'); return null; }
   }
@@ -210,6 +210,8 @@ class App extends Emitter {
 
   /** A backtesting session is on the chart, or opening. */
   inSession() { return !!this.replay?.session || this._anchorAt != null; }
+  /** The symbols the session on the chart was created with (the only ones its searches offer); null outside a session. */
+  sessionSymbols() { return this.replay?.session?.symbols || (this._anchorAt != null && this._anchorSymbols) || null; }
   renderStrip() {
     rememberSidebar(this);
     const el = document.getElementById('strip');
@@ -817,7 +819,7 @@ class App extends Emitter {
     const c = this.activeCell; if (!c) return;
     const key = session.symbols?.[0] || c.ins?.key;
     // Every chart is (re)loaded around the session's clock, on the interval the session was last traded on.
-    this._anchorAt = (review ? session.range_start : sessionClock(session)) / 1000;
+    this._anchorAt = (review ? session.range_start : sessionClock(session)) / 1000; this._anchorSymbols = session.symbols;
     try {
       const tf = session.state?.tf || '15m';
       if (!(c.ins?.key === key && c.tf === tf && c.feed.anchored && c.chart.raw.time.length)) {

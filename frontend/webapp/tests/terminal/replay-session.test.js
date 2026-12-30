@@ -6,8 +6,25 @@ import {
   tfSeconds,
   sessionBookOpts, sessionClock,
   mapTrade, pendingTrades, chunkTrades, maxSeq,
-  MAX_TRADES_PER_CALL,
+  MAX_TRADES_PER_CALL, matchSessionSymbols,
 } from '../../public/terminal/js/app/replay-session.js';
+
+describe('matchSessionSymbols', () => {
+  const rows = [
+    { key: 'FX:EURUSD', display: 'EURUSD', symbol: 'EURUSD', name: 'Euro / US Dollar' },
+    { key: 'FX:GBPUSD', display: 'GBPUSD', symbol: 'GBPUSD', name: 'British Pound / US Dollar' },
+  ];
+  const keys = q => matchSessionSymbols(rows, q).map(r => r.key);
+  test('an empty search lists every session symbol', () => {
+    expect(keys('')).toEqual(['FX:EURUSD', 'FX:GBPUSD']);
+    expect(keys('  ')).toEqual(['FX:EURUSD', 'FX:GBPUSD']);
+  });
+  test('matches by symbol, name and separated pair', () => {
+    for (const q of ['gbp', 'GBPUSD', 'gbp/usd', 'pound usd']) expect(keys(q)).toEqual(['FX:GBPUSD']);
+    expect(keys('usd')).toHaveLength(2);
+  });
+  test('a symbol outside the session is not found', () => expect(keys('RELIANCE')).toEqual([]));
+});
 
 describe('tfSeconds', () => {
   test('terminal timeframe names', () => {
