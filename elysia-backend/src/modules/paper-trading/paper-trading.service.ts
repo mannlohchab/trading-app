@@ -42,7 +42,7 @@ export function createPaperTradingServices(deps: { db: AppDatabase; market: Mark
   orders.beforeEntry = id => challenges.check(id);
   const accountRepo = new AccountRepository(db);
   const accounts = new AccountService({ db, accounts: accountRepo, clock, log });
-  const portfolio = new PortfolioService({ db, orders: orderRepo, accounts: accountRepo, positions: positionRepo, positionService: positions });
+  const portfolio = new PortfolioService({ db, clock, orders: orderRepo, accounts: accountRepo, positions: positionRepo, positionService: positions });
   const instruments = new InstrumentService({ accounts: accountRepo, repo, rates, clock });
   const evaluator = new StrategyEvaluator({ engine: deps.signals, candles: new BacktestingRepository(db), market: deps.market, clock, log });
   const signalProcessor = new SignalProcessor({ db, orders, repo, prices: quotes, clock, log });

@@ -105,7 +105,7 @@ export function menu(anchor, items, opts = {}) {
   el.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
   el.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
   _pop = el;
-  setTimeout(() => document.addEventListener('pointerdown', _outside, true));
+  document.addEventListener('pointerdown', _outside, true);
   return el;
 }
 

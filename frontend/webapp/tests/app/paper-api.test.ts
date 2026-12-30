@@ -66,7 +66,7 @@ test("portfolio preserves account-currency P&L and server margin on a forex shor
   globalThis.fetch = Object.assign(async () => Response.json({
     accountId: "account", initialBalance: "10000", availableBalance: "7900", reservedBalance: "2400",
     totalEquity: "10300", marginEquity: "8300", usedMargin: "400", marginLevel: "2075",
-    realizedPnl: "25", unrealizedPnl: "300", netPnl: "300", returnPercent: "3", currency: "USDT",
+    realizedPnl: "25", unrealizedPnl: "300", todayPnl: "-12.75", netPnl: "300", returnPercent: "3", currency: "USDT",
     totalFees: "20", totalSwap: "5", marginCallAt: null, unpricedSymbols: [],
     openPositions: [{
       id: "short", exchange: "FOREX", symbol: "USDJPY", side: "SHORT", quantity: "10000",
@@ -76,7 +76,7 @@ test("portfolio preserves account-currency P&L and server margin on a forex shor
   }), { preconnect: originalFetch.preconnect });
   expect(await fetchAccount("portfolio-user")).toMatchObject({
     currency: "USD", available: 7900, equity: 10300, marginEquity: 8300,
-    usedMargin: 400, marginLevel: 2075, totalSwap: 5, totalPnl: 300,
+    usedMargin: 400, marginLevel: 2075, totalSwap: 5, todayPnl: -12.75, totalPnl: 300,
     positions: [{ exchange: "FOREX", side: "short", size: 10000, unrealizedPnl: 300, swap: 5 }],
   });
 });

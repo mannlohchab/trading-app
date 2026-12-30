@@ -86,7 +86,7 @@ export function Panel({
 }
 
 /** A big number with a caption (balance, P&L, counts). */
-export function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: "up" | "down"; hint?: ReactNode }) {
+export function Stat({ label, value, tone, hint }: { label: ReactNode; value: ReactNode; tone?: "up" | "down"; hint?: ReactNode }) {
   return (
     <div className="surface spotlight rounded-2xl px-5 py-4">
       <div className="text-label text-ex-muted">{label}</div>

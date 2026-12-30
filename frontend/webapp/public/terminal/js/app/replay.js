@@ -10,10 +10,10 @@ import { get, post, put, apiUrl } from './api.js';
 import { ICON, toast, menu, modal, closePop } from './ui.js';
 import * as util from '../core/util.js';
 import { esc, fmtPrice } from '../core/util.js';
-import { tfSeconds, tfLabel } from './feed.js';
+import { tfSeconds, tfLabel, bucket } from './feed.js';
 import { qtyStep, fmtQty, roundTick, orderTypeAt, isGlobal } from './paper-math.js';
 import * as E from './replay-engine.js';
-import { ReplayBook } from './replay-account.js';
+import { ReplayBook, panelOrders, panelHistory } from './replay-account.js';
 import { ActivityMeter } from './replay-activity.js';
 import { sessionBookOpts, sessionClock, pendingCancelled, resendCancelled, pendingTrades, chunkTrades, maxSeq, nextSessionOpen, newsCurrencies, rewindTarget } from './replay-session.js';
 import { SessionAccount, SnapshotRing } from './replay-session-account.js';
@@ -130,7 +130,7 @@ export class Replay {
     this._lastSeq = Number(st.lastSeq) || 0;
     this._moving = true;
     try {
-      await this.startAt(Math.max(0, k - 1), Math.max(raw.time[k], t));  // resume at the saved moment, not its bar start
+      await this.startAt(k - 1, Math.max(raw.time[k], t));  // resume at the saved moment, not its bar start
       await this._syncTracks();
     } finally { this._moving = false; }
     this.apply(); this.renderAll();
@@ -278,7 +278,7 @@ export class Replay {
     if (this._loading) return this._loading;
     if (this.noMore || !this.started) return Promise.resolve();
     const gen = this.gen, feed = this.cell.feed;
-    this._loading = (async () => {
+    this._loading = Promise.resolve().then(async () => {
       try {
         let raw = this.cell.chart.raw, k0 = util.lowerBound(raw.time, this.loadedTo);
         if (feed.windowed && raw.time.length - k0 <= this.chunkBars() + 60) {   // a session chart holds a window: extend it
@@ -299,23 +299,27 @@ export class Replay {
         this.loadedTo = to;
         if (b >= R.time.length && !feed.windowed) this.noMore = true;
       } finally { if (gen === this.gen) { this._loading = null; this.renderBar(); } }
-    })();
+    });
     return this._loading;
   }
 
   // ---------------------------------------------------------------- start / stepping
   curInterval() {
     if (this._ivOverride) return this._ivOverride;
-    const src = KIND_SRC[this.kind], ids = E.intervalsFor(this.tfSec, src).map(x => x.id);
-    if (this.auto) return E.autoInterval(this.tfSec, src);
-    return ids.includes(this.interval) ? this.interval : ids[ids.length - 1];
+    return E.resolveInterval(this.tfSec, KIND_SRC[this.kind], this.auto, this.interval);
+  }
+  /** The step advance() takes: longer or shorter candles than the chart's follow this market's candle grid. */
+  _stepUnit() {
+    const u = E.stepUnit(this.curInterval(), this.tfSec);
+    return typeof u === 'object' ? { sec: u.sec, bucketOf: t => bucket(t, u.tf, this.ins.exch, this.cell.feed.tzoff) } : u;
   }
   async startAt(i, resumeT = null) {
     const ch = this.cell.chart;
     if (this.cell.feed.windowed && i >= ch.raw.time.length - 2) await this.cell.feed.loadNewer();
+    if (this._destroyed) return;
     const raw = ch.raw;
     if (!raw.time.length) return;
-    i = util.clamp(Math.round(i), 0, raw.time.length - 1);
+    i = util.clamp(Math.round(i), resumeT == null ? 0 : -1, raw.time.length - 1);
     if (i >= raw.time.length - 1) return toast('Pick an earlier bar: the replay needs bars after its starting point', 'warn');
     this.pause();
     if (this.started && (this.book.pos.qty || this.book.working().length)) {            // time jumps: flatten first
@@ -327,7 +331,7 @@ export class Replay {
     this.gen++; this._loading = null; this._warned = false;
     this.picking = false; this.realtime = false; this.started = true; this.atEnd = false;
     this.hidePick();
-    this.T0 = Math.min(raw.time[i] + this.tfSec, raw.time[i + 1]) - 1;
+    this.T0 = i < 0 ? raw.time[0] - 1 : Math.min(raw.time[i] + this.tfSec, raw.time[i + 1]) - 1;
     this.streamStart = raw.time[i + 1]; this.loadedTo = this.streamStart;
     this.S = E.emptyStream(); this.pos = -1; this.noMore = false;
     ch.replayTrading = true;
@@ -338,10 +342,13 @@ export class Replay {
     await this.loadChunk();
     if (resumeT != null) {
       for (let guard = 0; guard < 200; guard++) {
+        if (this._destroyed) return;
         const j = E.lastLE(this.S.t, resumeT);
-        if (j >= 0 && (j < this.S.t.length - 1 || this.noMore)) { this.pos = j; break; }
-        if (this.noMore) break;
+        if (j >= 0 && (this.loadedTo > resumeT || this.noMore)) { this.pos = j; break; }
+        if (this.noMore || this.S.t[0] > resumeT) break;
+        const before = this.loadedTo;
         await this.loadChunk();
+        if (before === this.loadedTo) { this.pos = j; break; }
       }
       this.book.last = null; this.apply();
     }
@@ -352,10 +359,13 @@ export class Replay {
     if (!this.started) return 'end';
     if (this._pastSessionEnd()) return 'end';
     const raw = this.cell.chart.raw;
-    const a = E.advance(this.S, this.pos, this.curInterval(), raw, this.loadedTo);
+    const a = E.advance(this.S, this.pos, this._stepUnit(), raw, this.loadedTo);
     if (a.needMore && !this.noMore) { this.loadChunk(); return 'wait'; }
     if (a.pos < 0) return this._loading ? 'wait' : 'end';
     const S = this.S;
+    // A coarse step can cross a target even across a weekend or a large chart interval.
+    if (this._seekTarget != null && S.t[a.pos] >= this._seekTarget)
+      a.pos = Math.max(this.pos + 1, util.lowerBound(S.t, this._seekTarget));
     if (this.session) {                                       // never step past the session end, even with a whole-bar step
       const lim = E.lastLE(S.t, this.session.range_end / 1000);
       if (lim <= this.pos) return 'end';
@@ -380,7 +390,7 @@ export class Replay {
     if (this._pastSessionEnd()) return 'end';
     // prefetch ~20 s of playing ahead; trim old entries (keep the bar being formed)
     const per = a.pos - (this._lastPos ?? a.pos - 1); this._lastPos = a.pos;
-    const low = Math.max(900, per * (1000 / E.speedMs(this.speed)) * 20);
+    const low = Math.max(900, Math.min(200_000, per * (1000 / E.speedMs(this.speed)) * 20));   // long steps: a few hours each
     if (!this.noMore && S.t.length - this.pos < low) this.loadChunk();
     if (this.pos > 150000) {
       const k = E.lastLE(raw.time, S.t[this.pos]), cut = Math.max(0, util.lowerBound(S.t, raw.time[Math.max(0, k)]) - 1);
@@ -389,6 +399,7 @@ export class Replay {
     return 'ok';
   }
   async stepForward() {
+    if (this._seeking || this._finishing || this._destroyed) return;
     if (!this.started) return toast('Select a starting bar first', 'info');
     this.pause();
     for (let k = 0; k < 40; k++) {
@@ -399,6 +410,7 @@ export class Replay {
     }
   }
   play() {
+    if (this._seeking || this._finishing || this._destroyed) return;
     if (!this.started) return toast('Select a starting bar first', 'info');
     if (this.atEnd) return this.reachedEnd();
     this.playing = true; this._t0 = performance.now(); this._n = 0; this._loop(); this.renderBar();
@@ -483,6 +495,7 @@ export class Replay {
     return (v < 0 ? '-' : signed && v > 0 ? '+' : '') + s + ' ' + this.ccy;
   }
   canTrade() {
+    if (this._seeking || this._finishing || this._destroyed) return false;
     if (this.review) { toast('This is a replay of a finished session: trading is off. Re-attempt it from the results page to trade it again.', 'info', 5000); return false; }
     if (this.realtime) { toast('Replay is showing real time: select a bar to continue replay trading', 'info'); return false; }
     if (!this.started) { toast('Select a starting bar first', 'info'); return false; }
@@ -660,7 +673,7 @@ export class Replay {
     if (x.speed) this.speed = x.speed; if (x.interval) this.interval = x.interval; if (x.auto != null) this.auto = x.auto; if (x.qty) this.qty = x.qty;
     this.savedId = id;
     const raw = this.cell.chart.raw, k = E.lastLE(raw.time, x.t);
-    await this.startAt(Math.max(0, k - 1), x.t);
+    await this.startAt(k - 1, x.t);
     toast('Saved replay restored', 'ok');
   }
 
@@ -809,7 +822,7 @@ export class Replay {
       const raw = this.cell.chart.raw, k = E.lastLE(raw.time, T);
       if (k < 0) { toast('That moment is not in this chart\'s history', 'warn', 5000); return; }
       this.started = false;
-      await this.startAt(Math.max(0, k - 1), T);
+      await this.startAt(k - 1, T);
       await this._syncTracks();
     } finally { this._moving = false; }
     this.apply(); this.renderAll();
@@ -824,11 +837,12 @@ export class Replay {
     this._reposition(T);
   }
   rewindBar() {
+    if (this._seeking || this._finishing || this._destroyed) return;
     if (!this.session || !this.started) return;
     if (this.review) return this.gotoPrevTrade();
     const t = rewindTarget(this.cell.chart.raw.time, this.T);
     if (t == null) return toast('Nothing to rewind to', 'info');
-    return this.rewindTo(t);
+    return this._navigate(() => this.rewindTo(t));
   }
   /** Back to the newest rewind point at or before `target`: the account as it was then; later trades are voided. */
   async rewindTo(target) {
@@ -837,57 +851,89 @@ export class Replay {
     const snap = this.snaps.at(target);
     if (!snap) return toast(this.snaps.oldest != null ? `Rewind only goes back to ${util.fmtDate(this.snaps.oldest)} ${util.fmtTime(this.snaps.oldest, true)} in this visit` : 'Nothing to rewind to', 'info', 5000);
     this.pause();
-    await this._saveState();                                  // the server's clock must be at or after the rewind point
+    while (this._saving) await new Promise(resolve => setTimeout(resolve, 25));
+    if (this._destroyed) return;
+    await this._saveState();
+    if (this._destroyed || this._failCount) return;
+    try { await post(`/api/replay/sessions/${this.session.id}/rewind`, { to: Math.round(snap.T * 1000) }); }
+    catch (e) { return toast('Could not rewind: ' + e.message, 'warn', 6000); }
+    if (this._destroyed) return;
     this.account.load(snap.data);
     resendCancelled(this.account, snap.T);
     this.snaps.truncateAfter(snap.T);
     this.renderPanel(true); this.syncOverlay();               // show the restored account while the data reloads
     this._lastSeq = Math.min(this._lastSeq, maxSeq(this.account.roundTrips(), 0));   // trips re-made after this point re-upload
-    try { await post(`/api/replay/sessions/${this.session.id}/rewind`, { to: Math.round(snap.T * 1000) }); }
-    catch (e) { toast('Rewound here, but the server could not void the later trades: ' + e.message, 'warn', 6000); }
     await this._reposition(snap.T);
+    if (this._destroyed || !this.started) return;
     this.drainEvents(true);
-    toast(`Rewound to ${util.fmtDate(snap.T)} ${util.fmtTime(snap.T, true)}`, 'info');
-    this._saveState();
+    if (target > this.T && target > snap.T) return this.fastForward(T => T >= target, 'the selected time', target);
+    toast(`Rewound to ${this.clockText()}`, 'info');
   }
   _tracksLoading() { const l = [...(this.tracks?.values() || [])].map(x => x.track._loading).filter(Boolean); return l.length ? Promise.all(l) : null; }
-  /** Fast-forward (no drawing on the way) until done(T) or the session end. Every entry is replayed, so orders fill. */
+  async _navigate(action) {
+    if (this._seeking || this._finishing || this._destroyed || !this.started) return;
+    this.pause(); this._seeking = true; this.renderBar();
+    try { await action(); }
+    catch (e) { if (!this._destroyed) toast('Could not navigate replay: ' + e.message, 'warn'); }
+    finally { this._seeking = false; if (!this._destroyed) this.renderBar(); }
+  }
+  /** Process every fill on the way. A missing target must never auto-finish a session. */
   async fastForward(done, label, target = null) {
-    if (!this.started) return;
-    const coarse = this.kind === 'min' ? '1m' : 'bar';
-    this.pause(); this._ff = true; this._ivOverride = target != null && target - this.T <= 120 ? 'tick' : coarse;
-    toast(`Fast-forwarding to ${label}…`, 'info', 2500);
-    let r = 'ok', n = 0;
+    if (!this.started || this._destroyed) return;
+    if (target != null && target > this.session.range_end / 1000) return toast('No ' + label + ' within this session', 'info');
+    const gen = this.gen;
+    this.pause(); this._ff = true; this._seekTarget = target;
+    this._ivOverride = target == null ? 'tick' : '1m';
+    toast(`Fast-forwarding to ${label}…`, 'info', 2000);
+    let stalled = 0, n = 0;
     try {
-      for (;;) {
-        r = this.stepOnce();
-        if (r === 'wait') { await (this._loading || this._tracksLoading() || new Promise(res => setTimeout(res, 50))); continue; }
-        if (r === 'end' || done(this.T)) break;
-        if (target != null) this._ivOverride = target - this.T <= 120 ? 'tick' : coarse;   // land on the target, not a minute after
-        if (++n % 2000 === 0) await new Promise(res => setTimeout(res, 0));
-        if (n > 2_000_000) break;
+      while (gen === this.gen && !done(this.T)) {
+        const before = this.loadedTo;
+        const r = this.stepOnce();
+        if (r === 'end') break;
+        if (r === 'wait') {
+          const tracks = [...this.tracks.values()].map(({ track }) => [track, track.loadedTo]);
+          await (this._loading || this._tracksLoading());
+          if (this.loadedTo !== before || tracks.some(([track, to]) => track.loadedTo !== to)) stalled = 0;
+          else if (++stalled >= 4) break;
+          continue;
+        }
+        stalled = 0;
+        if (++n % 4000 === 0) await new Promise(res => setTimeout(res, 0));
       }
-    } finally { this._ff = false; this._ivOverride = null; this._lastPos = null; }
-    this.apply(); this.drainEvents(); this.renderAll();
-    if (r === 'end') this.reachedEnd();
+    } finally {
+      this._ff = false; this._ivOverride = null; this._seekTarget = null; this._lastPos = null;
+      if (gen === this.gen) {
+        this.apply(); this.drainEvents(); this.renderAll();
+        for (const c of this.app.cells) if (c.chart.replayCut != null) c.chart.scrollToEnd();
+      }
+    }
+    if (gen !== this.gen) return;
+    if (!done(this.T)) return toast(`Could not reach ${label} in available data. Stopped at ${this.clockText()}`, 'warn');
+    toast(`${label} · ${this.clockText()}`, 'info');
   }
   gotoMenu(anchor) {
+    this.pause();
+    anchor = this.bar?.querySelector('[data-a="goto"]') || anchor;
+    const openMenu = items => menu(anchor, items.map(item => item.action
+      ? { ...item, action: () => this._navigate(item.action) } : item));
     if (this.review) {
-      const el = menu(anchor, [{ head: 'Go to' },
+      const el = openMenu([{ head: 'Go to' },
         { label: 'Next trade entry or exit', icon: IC.step, action: () => this.gotoNextTrade() },
         { label: 'Previous trade entry or exit', icon: IC.rewind, action: () => this.gotoPrevTrade() },
         { label: 'Date…', icon: IC.date, action: () => this.gotoDate() }]);
       return this._up(el, anchor);
     }
     const prop = this.session.mode === 'prop';
+    const open = [...this.account.books.values()].some(b => b.pos.qty);
     const items = [{ head: 'Go to' },
       { label: 'Next session open', icon: IC.step, action: () => this.gotoSessionOpen() },
-      { label: 'Next trade close', icon: IC.step, action: () => this.gotoTradeClose() },
+      { label: 'Next trade close', disabled: !open, key: open ? '' : 'No open trade', title: open ? '' : 'No open trade', icon: IC.step, action: () => this.gotoTradeClose() },
       { label: 'Next high-impact news', icon: IC.date, action: () => this.gotoNews() },
       { label: 'Date…', icon: IC.date, action: () => this.gotoDate() }];
-    if (!prop && this.snaps.size) items.push({ sep: 1 }, { head: 'Rewind to' },
+    if (!prop && this.snaps.oldest != null && this.snaps.oldest < this.T) items.push({ sep: 1 }, { head: 'Rewind to' },
       ...this.snaps.items.filter(x => x.T < this.T).slice(-20).reverse().map(x => ({ label: `${util.fmtDate(x.T)} ${util.fmtTime(x.T, true)}`, icon: IC.rewind, action: () => this.rewindTo(x.T) })));
-    const el = menu(anchor, items); this._up(el, anchor);
+    const el = openMenu(items); this._up(el, anchor);
   }
   gotoSessionOpen() {
     const nx = nextSessionOpen(this.T, this.ins.key);
@@ -895,38 +941,44 @@ export class Replay {
     return this.fastForward(T => T >= nx.t, nx.label, nx.t);
   }
   gotoTradeClose() {
-    if (!this.account.busy()) return toast('No open position or working order, so there is no trade to close', 'info');
-    const n0 = this.account.roundTrips().length, lim = this.T + 30 * 86400;
-    return this.fastForward(T => this.account.roundTrips().length > n0 || T >= lim, 'the next trade close');
+    const open = [...this.account.books.values()].filter(b => b.pos.qty).map(b => [b, b.roundTrips.length]);
+    if (!open.length) return toast('No open trade', 'info');
+    if (!open.some(([b]) => b.working().some(o => o.side === (b.pos.qty > 0 ? 'SELL' : 'BUY'))))
+      return toast('No exit order for an open trade. Set a stop or target first.', 'info');
+    return this.fastForward(() => open.some(([b, n]) => b.roundTrips.length > n), 'the next trade close');
   }
   async gotoNews() {
-    const from = Math.round(this.T * 1000), to = Math.min(from + 92 * 86400e3, this.session.range_end);
     const cur = newsCurrencies(this.session.symbols).join(',');
-    let d;
-    try { d = await get(`/api/replay/events?from=${from}&to=${to}&impact=high&currencies=${encodeURIComponent(cur)}`); }
-    catch (e) { return toast('News events are not available: ' + e.message, 'warn', 5000); }
-    const ev = (d?.events || []).find(x => x.event_time / 1000 > this.T + this.tfSec);
-    if (!ev) {
-      const c = d?.coverage;
-      return toast(c ? `No high-impact ${cur} news stored between now and the session end (stored news covers ${util.fmtDate(c.from / 1000)} to ${util.fmtDate(c.to / 1000)})` : 'No news events are stored yet', 'info', 7000);
+    const end = this.session.range_end;
+    for (let from = Math.floor(this.T * 1000); from < end;) {
+      const to = Math.min(from + 92 * 86400e3, end);
+      const d = await get(`/api/replay/events?from=${from}&to=${to}&impact=high&currencies=${encodeURIComponent(cur)}`);
+      if (this._destroyed) return;
+      const ev = d.events.find(x => x.event_time > this.T * 1000);
+      if (ev) {
+        const stop = ev.event_time / 1000;
+        return this.fastForward(T => T >= stop, `${ev.currency} ${ev.title}`, stop);
+      }
+      if (!d.coverage || d.coverage.to <= to) break;
+      from = to;
     }
-    const stop = ev.event_time / 1000 - this.tfSec;            // one bar before the release, so it can be traded
-    await this.fastForward(T => T >= stop, `${ev.currency} ${ev.title}`, stop);
-    toast(`${ev.currency} ${ev.title} at ${util.fmtTime(ev.event_time / 1000, true)}`, 'info', 8000);
+    toast('No upcoming high-impact events available for this session', 'info');
   }
   async gotoDate() {
     const el = document.createElement('div');
-    const d0 = util.isoDate(this.T + 86400);
-    el.innerHTML = `<label class="field"><span>Date</span><input class="input" type="date" name="d" value="${d0}"></label><label class="field"><span>Time (${esc(util.getTimezone())})</span><input class="input" type="time" name="t" value="${isGlobal(this.ins) ? '00:00' : '09:15'}"></label>
+    const d0 = util.isoDate(this.T);
+    el.innerHTML = `<label class="field"><span>Date</span><input class="input" type="date" name="d" value="${d0}"></label><label class="field"><span>Time (${esc(util.getTimezone())})</span><input class="input" type="time" name="t" value="${util.fmtTime(this.T)}"></label>
       <p class="muted" style="font-size:12px">Later dates fast-forward (orders fill on the way); earlier dates rewind.</p>`;
     const v = await modal({ title: 'Go to date', body: el, buttons: [{ label: 'Cancel', value: null }, { label: 'Go', primary: true, value: 1 }] });
     if (!v) return;
     const dd = el.querySelector('[name=d]').value, tt = el.querySelector('[name=t]').value || '00:00';
     const t = util.zonedEpoch(dd, tt);
-    if (!isFinite(t)) return toast('Date not understood', 'warn');
+    if (this._destroyed) return;
+    if (!isFinite(t) || util.isoDate(t) !== dd || util.fmtTime(t) !== tt) return toast('Invalid date or time', 'warn');
+    if (t * 1000 < this.session.range_start || t * 1000 > this.session.range_end) return toast('Choose a time within the session', 'warn');
+    if (t === this.T) return toast('Already at that time', 'info');
     if (this.review) { await this._reposition(Math.min(t, this.session.range_end / 1000)); this.syncOverlay(); return; }   // read-only: jump, do not step through the candles
     if (t < this.T) return this.rewindTo(t);
-    if (t >= this.session.range_end / 1000) toast('That is after the session end: going to the end', 'info');
     return this.fastForward(T => T >= t, `${util.fmtDate(t)} ${util.fmtTime(t, true)}`, t);
   }
 
@@ -965,7 +1017,7 @@ export class Replay {
    * server locks the session and the page goes to the results. On a failed save nothing is locked.
    */
   async finish({ auto = false } = {}) {
-    if (!this.session || this.review || this._finishing || this._finished) return;
+    if (!this.session || this.review || this._seeking || this._destroyed || this._finishing || this._finished) return;
     this.pause();
     if (!auto) {
       const open = [...this.account.books.values()].some(b => b.pos.qty || b.working().length);
@@ -973,7 +1025,8 @@ export class Replay {
         buttons: [{ label: 'Cancel', value: null }, { label: 'Finish session', primary: true, value: 1 }] });
       if (!v) return;
     }
-    this._finishing = true;
+    if (this._destroyed || this._finishing) return;
+    this._finishing = true; this.renderBar();
     try {
       if (this.started && this.T != null) {
         for (const [key, b] of this.account.books) {
@@ -995,7 +1048,7 @@ export class Replay {
       await this._sendActivity();
       await post(`/api/replay/sessions/${id}/finish`, {});
     } catch (e) {
-      this._finishing = false;
+      this._finishing = false; this.renderBar();
       return toast('Could not finish the session: ' + e.message + '. Nothing was lost; try Finish again.', 'error', 8000);
     }
     this._finished = true; this._finishing = false;          // no more saves: the server would refuse them anyway
@@ -1005,11 +1058,15 @@ export class Replay {
   }
 
   destroy() {
-    this.pause(); this.gen++; clearTimeout(this._panelT);
+    if (this._destroyed) return;
+    this._destroyed = true;
+    if (this._menu?.isConnected) closePop();
+    this._dragOff?.();
+    this.pause(); this.started = false; this.gen++; clearTimeout(this._panelT);
     if (this.session) { clearTimeout(this._saveT); this._saveT = 0; clearTimeout(this._retryT); this._retryT = 0; if (this._unload) { window.removeEventListener('beforeunload', this._unload); this._unload = null; } this._sendActivity(); this._saveState(); }
     document.removeEventListener('visibilitychange', this._vis);
     for (const off of this._offs) off(); this._offs = [];
-    this.hidePick(); this._pickOff?.();
+    this.hidePick(); this._pickOff?.(); this._pickEl?.remove();
     this.ticketUI?.destroy(); this.ticketUI = null; document.body.classList.remove('bt-session');
     this.bar?.remove(); this.panel?.remove();
     for (const c of this.app.cells) { if (c.chart.replayCut != null) { c.chart.setReplay(null); c.chart.scrollToEnd(); } }
@@ -1085,7 +1142,12 @@ export class Replay {
       e.preventDefault();
       const from = { x: e.clientX - this.barShift.x, y: e.clientY - this.barShift.y };
       const move = ev => { this.barShift = { x: ev.clientX - from.x, y: ev.clientY - from.y }; place(); };
-      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+      this._dragOff?.();
+      const up = this._dragOff = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up); this._dragOff = null;
+      };
+      window.addEventListener('pointercancel', up);
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
     };
     this.bar.oninput = e => {
@@ -1105,7 +1167,7 @@ export class Replay {
     const r = anchor.getBoundingClientRect();
     el.style.top = Math.max(4, r.top - el.offsetHeight - 6) + 'px';
     el.style.left = Math.max(4, Math.min(r.left, innerWidth - el.offsetWidth - 4)) + 'px';
-    el.classList.add('rp-menu');
+    this._menu = el; el.classList.add('rp-menu');
   }
   async selectMenu(anchor) {
     const items = [{ head: 'Select starting point' },
@@ -1128,17 +1190,17 @@ export class Replay {
   }
   intervalMenu(anchor) {
     const src = KIND_SRC[this.kind], cur = this.curInterval();
-    const opts = E.intervalsFor(this.tfSec, src).map(o => ({ label: o.label || tfLabel(this.tf), on: !this.auto && o.id === cur, key: this.auto && o.id === cur ? 'auto' : '', action: () => this.setInterval(o.id) }));
+    const opts = E.intervalsFor(this.tfSec, src).map(o => ({ label: o.label || tfLabel(this.tf), on: o.id === cur, key: this.auto && o.id === cur ? 'auto' : '', action: () => this.setInterval(o.id) }));
     const el = menu(anchor, [{ head: 'Update interval' }, ...opts, { sep: 1 },
       { html: `<span class="rp-auto">Auto select interval<i class="rp-sw${this.auto ? ' on' : ''}"></i></span>`, action: () => this.setInterval('auto') }]);
     this._up(el, anchor);
   }
-  ivShort(id) { return id === 'tick' ? '1T' : id === '1s' ? '1s' : id === '1m' ? '1m' : tfShort(this.tf); }
+  ivShort(id) { return E.intervalShort(id) || tfShort(this.tf); }
   renderBar() {
     if (!this.bar) return;
-    const live = this.started, iv = this.curInterval();
-    const ivName = { tick: '1 tick', '1s': '1 second', '1m': '1 minute', bar: tfLabel(this.tf) }[iv];
-    const html = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="${this.review ? 'Replay of a finished session' : 'Backtesting session'}" style="font-weight:600;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis">${this.review ? 'Replay · ' : ''}${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
+    const live = this.started && !this._seeking && !this._finishing, iv = this.curInterval();
+    const ivName = E.intervalsFor(this.tfSec, KIND_SRC[this.kind]).find(o => o.id === iv)?.label || tfLabel(this.tf);
+    const html = `<div class="rb-l">${this.session ? `<span class="rb-sess" title="${this.review ? 'Replay of a finished session' : 'Backtesting session'}" style="font-weight:600;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis">${this.review ? 'Replay · ' : ''}${esc(this.session.name)}</span>` : ''}<span class="rb-clock" title="Replay time">${esc(this.clockText())}</span><span class="rb-src" title="Where the in-bar updates come from">${esc(this._seeking ? 'Navigating…' : this._loading && live ? 'Loading replay data…' : this.srcLabel())}</span></div>
       <div class="rb-m">
         ${this.session ? '' : `<button class="rb-btn rb-sel${this.picking ? ' on' : ''}" data-a="select" title="Select starting point">${IC.select}<span>Select bar</span>${IC.chev}</button>
         <span class="rb-sep"></span>`}
@@ -1152,10 +1214,11 @@ export class Replay {
         <button class="rb-btn rb-txt" data-a="speed" title="Replay speed: ${esc(E.SPEEDS.find(s => s.x === this.speed)?.label || '')}">${this.speed}x</button>
         <button class="rb-btn rb-txt" data-a="interval" title="Update interval: ${esc(ivName)}${this.auto ? ' (auto)' : ''}">${this.ivShort(iv)}</button>
         <span class="rb-sep"></span>
-        ${this.session ? `<button class="rb-btn rb-txt" data-a="goto" title="${this.review ? 'Go to the next or previous trade, or a date' : 'Go to the next session open, trade close, news event or a date'}" ${live ? '' : 'disabled'}>Go to</button>` : `<button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>`}
+        ${this.session ? `<button class="rb-btn rb-txt" data-a="goto" title="${this.review ? 'Go to the next or previous trade, or a date' : 'Go to the next session open, trade close, news event or a date'}" ${live ? '' : 'disabled'}>${this._seeking ? "Seeking…" : "Go to"}</button>` : `<button class="rb-btn" data-a="jump" title="Jump to real time" ${live ? '' : 'disabled'}>${IC.jump}</button>`}
       </div>
       <div class="rb-r">${this.session && !this.review ? `<button class="rb-btn rb-txt" data-a="finish" title="Finish the session and see your results" ${live ? '' : 'disabled'} style="font-weight:600">Finish</button>` : ''}<button class="rb-btn${this.panelState !== 'hidden' ? ' on' : ''}" data-a="panel" title="${this.panelState === 'hidden' ? 'Show' : 'Hide'} the Replay Trading panel">${IC.panel}</button><button class="rb-btn" data-a="exit" title="${this.session ? 'Back to the session page' : 'Exit Bar Replay'}">${IC.close}</button></div>`;
     this.bar.innerHTML = this.session ? `<div class="rb-float"><span class="rb-grip" title="Drag to move">⠿</span>${html}</div>` : html;
+    if (this._seeking || this._finishing) for (const control of this.bar.querySelectorAll('button,input')) control.disabled = true;
     this._placeBar?.();
   }
   clockText() {
@@ -1164,7 +1227,7 @@ export class Replay {
     if (!this.started || this.T == null) return '';
     return `${util.fmtDate(this.T)}  ${util.fmtTime(this.T, true)}`;
   }
-  renderClock() { const el = this.bar?.querySelector('.rb-clock'); if (el) el.textContent = this.clockText(); const s = this.bar?.querySelector('.rb-src'); if (s && !this._loading) s.textContent = this.srcLabel(); }
+  renderClock() { const el = this.bar?.querySelector('.rb-clock'); if (el) el.textContent = this.clockText(); const s = this.bar?.querySelector('.rb-src'); if (s && !this._loading && !this._seeking) s.textContent = this.srcLabel(); }
   get panelOpen() { return this.panelState === 'open' || this.panelState === 'max'; }
   setPanel(state) {
     if (!PANEL_STATES.includes(state) || state === this.panelState) return;
@@ -1211,7 +1274,8 @@ export class Replay {
       return;
     }
     this._lastOpen = this.panelState; this._lastFills = nFills;
-    el.innerHTML = head + (this.panelOpen ? `<div class="rt-tabs">${['positions', 'orders', 'history'].map(t => `<button class="rt-tab${this.tab === t ? ' on' : ''}" data-tab="${t}">${t[0].toUpperCase() + t.slice(1)}${t === 'orders' && this._books().reduce((n, [, b]) => n + b.working().length, 0) ? ` <small>${this._books().reduce((n, [, b]) => n + b.working().length, 0)}</small>` : ''}</button>`).join('')}</div><div class="rt-body">${this.bodyHTML()}</div>` : '');
+    const workingOrders = this._books().reduce((n, [, b]) => n + b.working().filter(o => !o.parent_id).length, 0);
+    el.innerHTML = head + (this.panelOpen ? `<div class="rt-tabs">${['positions', 'orders', 'history'].map(t => `<button class="rt-tab${this.tab === t ? ' on' : ''}" data-tab="${t}">${t[0].toUpperCase() + t.slice(1)}${t === 'orders' && workingOrders ? ` <small>${workingOrders}</small>` : ''}</button>`).join('')}</div><div class="rt-body">${this.bodyHTML()}</div>` : '');
     el.classList.toggle('collapsed', this.panelState === 'min'); el.classList.toggle('max', this.panelState === 'max'); el.classList.toggle('hidden', this.panelState === 'hidden');
   }
   /** [key, book] pairs shown in the panel: every book of a session, else the one replay book. */
@@ -1233,16 +1297,19 @@ export class Replay {
           <td><button class="btn sm" data-a="close" data-key="${k}" title="Close position at the replay price">Close</button>${this.session ? ` <button class="btn sm" data-a="close50" data-key="${k}" title="Close half of the position at the replay price">Close 50%</button>` : ''}</td></tr>`; }).join('')}</tbody></table>`;
     }
     if (this.tab === 'orders') {
-      const rows = books.flatMap(([key, b]) => b.orders.map(o => [key, o])).sort((a, b) => (b[1].created ?? 0) - (a[1].created ?? 0) || b[1].id - a[1].id);
+      const rows = books.flatMap(([key, b]) => panelOrders(b).map(o => [key, o])).sort((a, b) => (b[1].created ?? 0) - (a[1].created ?? 0) || b[1].id - a[1].id);
+      if (!rows.length) return '<div class="rt-none">No orders</div>';
       return `<table class="rt-t"><thead><tr><th>Symbol</th><th>Side</th><th>Type</th><th>Qty</th><th>Limit price</th><th>Stop price</th><th>Fill price</th><th>Take profit</th><th>Stop loss</th><th>Status</th><th>Placed (replay time)</th><th></th></tr></thead><tbody>
-        ${rows.map(([key, o]) => `<tr><td>${esc(this._display(key))}</td><td class="${o.side === 'BUY' ? 'buy' : 'sell'}">${o.side === 'BUY' ? 'Buy' : 'Sell'}</td><td>${o.parent_id ? (o.otype === 'LIMIT' ? 'Take profit' : 'Stop loss') : { MARKET: 'Market', LIMIT: 'Limit', 'SL-M': 'Stop', SL: 'Stop limit' }[o.otype]}</td>
+        ${rows.map(([key, o]) => `<tr><td>${esc(this._display(key))}</td><td class="${o.side === 'BUY' ? 'buy' : 'sell'}">${o.side === 'BUY' ? 'Buy' : 'Sell'}</td><td>${{ MARKET: 'Market', LIMIT: 'Limit', 'SL-M': 'Stop', SL: 'Stop limit' }[o.otype]}</td>
           <td>${fmtQty(o.qty)}</td><td>${P(o.price, key)}</td><td>${P(o.trigger, key)}</td><td>${P(o.fill_price, key)}</td><td>${P(o.tp, key)}</td><td>${P(o.sl, key)}</td>
           <td class="rt-st ${o.status.toLowerCase()}" title="${esc(o.reject_reason || o.note || '')}">${o.status === 'OPEN' ? 'Working' : o.status[0] + o.status.slice(1).toLowerCase()}</td><td>${tm(o.created)}</td>
-          <td>${o.status === 'OPEN' || o.status === 'TRIGGERED' ? `<button class="btn sm" data-a="cancel" data-key="${esc(key)}" data-id="${o.id}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+          <td>${o.status === 'OPEN' || o.status === 'TRIGGERED' ? `<button class="btn sm" data-a="cancel" data-key="${esc(key)}" data-id="${o.id}">Cancel</button>` : ''}${o.children.map(c => `<button class="btn sm" data-a="cancel" data-key="${esc(key)}" data-id="${c.id}">Cancel ${c.otype === 'LIMIT' ? 'TP' : 'SL'}</button>`).join(' ')}</td></tr>`).join('')}</tbody></table>`;
     }
-    const rows = books.flatMap(([key, b]) => b.fills.map(f => [key, f])).sort((a, b) => (b[1].ts ?? 0) - (a[1].ts ?? 0));
-    return `<table class="rt-t"><thead><tr><th>Time (replay)</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Fill price</th><th>Charges</th><th>Realized PnL</th></tr></thead><tbody>
-      ${rows.map(([key, f]) => `<tr><td>${tm(f.ts)}</td><td>${esc(this._display(key))}</td><td class="${f.side === 'BUY' ? 'buy' : 'sell'}">${f.side === 'BUY' ? 'Buy' : 'Sell'}${f.bracket ? (f.otype === 'LIMIT' ? ' (TP)' : ' (SL)') : ''}</td><td>${fmtQty(f.qty)}</td><td>${P(f.price, key)}</td><td>${esc(this.money(f.charges))}</td>
+    const rows = books.flatMap(([key, b]) => panelHistory(b).map(f => [key, f])).sort((a, b) => (b[1].updated ?? 0) - (a[1].updated ?? 0));
+    return `<table class="rt-t"><thead><tr><th>Entry time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Avg fill price</th><th>Take profit</th><th>Stop loss</th><th>Closed qty</th><th>Avg exit price</th><th>Exit time</th><th>Exit reason</th><th>Charges</th><th>Realized PnL</th></tr></thead><tbody>
+      ${rows.map(([key, f]) => `<tr><td>${tm(f.ts)}</td><td>${esc(this._display(key))}</td><td class="${f.side === 'BUY' ? 'buy' : 'sell'}">${f.side === 'BUY' ? 'Buy' : 'Sell'}</td><td>${fmtQty(f.qty)}</td><td>${P(f.price, key)}</td><td>${P(f.tp, key)}</td><td>${P(f.sl, key)}</td>
+        <td>${fmtQty(f.closed)}</td><td>${P(f.exitPrice, key)}</td><td>${f.closed ? tm(f.updatedExit) : '—'}</td>
+        <td>${f.open ? (f.closed ? 'Partial · ' : 'Open') : ''}${esc(f.reason === 'PARTIAL' || f.reason === 'MANUAL' ? 'Manual' : f.reason || '')}</td><td>${esc(this.money(f.charges))}</td>
         <td class="${f.realized > 0 ? 'up' : f.realized < 0 ? 'down' : ''}">${f.realized == null ? '—' : esc(this.money(f.realized, true))}</td></tr>`).join('')}</tbody></table>`;
   }
   async onPanelClick(e) {

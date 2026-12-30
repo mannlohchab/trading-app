@@ -3,8 +3,10 @@
 import { test, expect } from 'bun:test';
 import {
   candlePath, buildEntries, replayView, advance, hashSeed, emptyStream,
+  intervalsFor, resolveInterval, stepUnit, intervalShort,
   SRC_MIN, SRC_BAR,
 } from '../../public/terminal/js/app/replay-engine.js';
+import { bucket } from '../../public/terminal/js/app/feed.js';
 
 const T0 = 1_700_000_040;                       // minute-aligned unix seconds
 
@@ -197,4 +199,58 @@ test('buildEntries: the bar-fallback path is seeded by symbol key + candle time 
   // the seed carries the symbol key: another symbol never reuses the path
   const other = buildEntries(raw, 0, 1, 3600, [], 'min', { key: 'NSE:OTHER', tick: 0.01 });
   expect(other.c).not.toEqual(S.c);
+});
+
+// ---------------------------------------------------------------- update intervals
+/** One entry per minute-end (t = start + 59) from `from`, `n` minutes long. */
+function minuteStream(from, n) {
+  const S = emptyStream();
+  for (let i = 0; i < n; i++) { S.t.push(from + i * 60 + 59); S.o.push(1); S.h.push(1); S.l.push(1); S.c.push(1); S.v.push(1); S.src.push(SRC_MIN); }
+  return S;
+}
+const at = iso => Date.parse(iso) / 1000;
+const unit = (tf, sec, exch) => ({ sec, bucketOf: t => bucket(t, tf, exch) });
+/** Replay times after each of `steps` steps. */
+function stepTimes(S, pos, u, steps) {
+  const out = [];
+  for (let i = 0; i < steps; i++) { pos = advance(S, pos, u, null, Infinity).pos; out.push(new Date(S.t[pos] * 1000).toISOString().slice(11, 19)); }
+  return out;
+}
+
+test('advance by 5m / 1H / 4H completes the candle in progress, then moves one whole candle at a time', () => {
+  const S = minuteStream(at('2026-11-10T00:00:00Z'), 720);
+  const from = 126;                                             // inside 02:06
+  expect(stepTimes(S, from, unit('5m', 300, 'FX'), 2)).toEqual(['02:09:59', '02:14:59']);
+  expect(stepTimes(S, from, unit('1H', 3600, 'FX'), 2)).toEqual(['02:59:59', '03:59:59']);
+  expect(stepTimes(S, from, unit('4H', 14400, 'FX'), 2)).toEqual(['03:59:59', '07:59:59']);
+});
+
+test('advance follows the market grid: NSE hours open at 09:15 IST', () => {
+  const S = minuteStream(at('2026-11-10T03:45:00Z'), 180);      // 09:15 IST
+  expect(stepTimes(S, -1, unit('1H', 3600, 'NSE'), 2)).toEqual(['04:44:59', '05:44:59']);
+});
+
+test('advance by a candle reports needMore while it runs past the loaded data', () => {
+  const S = minuteStream(at('2026-11-10T00:00:00Z'), 30), u = unit('1H', 3600, 'FX');
+  expect(advance(S, 0, u, null, at('2026-11-10T00:30:00Z'))).toEqual({ pos: 29, needMore: true });
+  expect(advance(S, 0, u, null, at('2026-11-10T02:00:00Z'))).toEqual({ pos: 29, needMore: false });
+});
+
+test('intervalsFor lists the fixed intervals in order and adds the chart timeframe when it is not one of them', () => {
+  expect(intervalsFor(900, SRC_MIN).map(x => x.id)).toEqual(['tick', '1s', '1m', '5m', '15m', '1h', '4h']);
+  expect(intervalsFor(1800, SRC_MIN).map(x => x.id)).toEqual(['tick', '1s', '1m', '5m', '15m', 'bar', '1h', '4h']);
+  expect(intervalsFor(86400, SRC_MIN).map(x => x.id)).toEqual(['tick', '1s', '1m', '5m', '15m', '1h', '4h', 'bar']);
+  expect(intervalsFor(604800, SRC_BAR).map(x => x.id)).toEqual(['tick', 'bar']);
+});
+
+test('a manual interval stays through chart changes; auto follows the chart', () => {
+  for (const tf of [60, 900, 3600, 86400]) expect(resolveInterval(tf, SRC_MIN, false, '4h')).toBe('4h');
+  expect(resolveInterval(900, SRC_MIN, true, '4h')).toBe('1m');
+  expect(resolveInterval(60, SRC_MIN, true, '4h')).toBe('1s');
+  expect(resolveInterval(900, SRC_MIN, false, 'bar')).toBe('15m');     // 'bar' (and older saved choices) follow the chart
+  expect(resolveInterval(3600, SRC_MIN, false, 'bar')).toBe('1h');
+  expect(resolveInterval(604800, SRC_BAR, false, '1h')).toBe('bar');   // weekly chart: not offered
+  expect(stepUnit('15m', 900)).toBe('bar');
+  expect(stepUnit('1h', 900)).toEqual({ sec: 3600, tf: '1H' });
+  expect([intervalShort('1h'), intervalShort('4h'), intervalShort('bar')]).toEqual(['1H', '4H', null]);
 });

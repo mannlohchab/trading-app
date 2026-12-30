@@ -1,7 +1,7 @@
 // Unit tests for public/terminal/js/app/replay-account.js (pure: no DOM, no network; it imports only
 // charges.js). Run with: bun run test:terminal   (bun test tests/terminal)
 import { test, expect } from 'bun:test';
-import { ReplayBook, applyFill, newPos } from '../../public/terminal/js/app/replay-account.js';
+import { ReplayBook, applyFill, newPos, panelOrders, panelHistory } from '../../public/terminal/js/app/replay-account.js';
 
 // BINANCE settles in USDT and charges CRYPTO_FEE: 0.1% of turnover on every fill, both sides.
 // 2 @ 100 -> 0.2, 1 @ 110 -> 0.11: easy to check by hand.
@@ -192,4 +192,39 @@ test('summary: balance = capital + realised - charges, equity = balance + unreal
   expect(s.equity).toBe(10014.69);
   expect(s.net).toBe(9.69);
   expect(s.balance).toBeCloseTo(s.initial + s.realized - s.charges, 10);
+});
+
+test('panel keeps edited brackets on one parent and shows the recorded stop fill', () => {
+  const b = mkBook();
+  const limit = b.place({ side: 'BUY', qty: 1, otype: 'LIMIT', price: 90 }, 100, 0);
+  b.cancel(limit.id);
+  b.place({ side: 'BUY', qty: 2, otype: 'MARKET', sl: 95, tp: 110 }, 100, 1);
+  b.setBrackets({ sl: 96 }, 100, 2);
+  expect(panelOrders(b)).toHaveLength(1);
+  expect(panelOrders(b)[0].children).toHaveLength(2);
+  b.onEntry({ t: 3, o: 94, h: 94, l: 94, c: 94 });
+  expect(panelOrders(b)).toMatchObject([{ sl: 96, tp: 110, children: [] }]);
+  expect(panelHistory(b)).toMatchObject([{ price: 100, qty: 2, closed: 2, exitPrice: b.fills[1].price, reason: 'SL', realized: b.fills[1].realized, sl: 96, tp: 110 }]);
+  expect(b.fills).toHaveLength(2);
+});
+
+test('panel combines partial closes and apportions reversal fees', () => {
+  const b = mkBook();
+  b.place({ side: 'SELL', qty: 3, otype: 'MARKET' }, 100, 1);
+  b.place({ side: 'BUY', qty: 1, otype: 'MARKET' }, 94, 2);
+  expect(panelHistory(b)).toMatchObject([{ open: true, closed: 1, realized: 6 }]);
+  b.place({ side: 'BUY', qty: 4, otype: 'MARKET' }, 97, 3);
+  b.closePosition(99, 4);
+  const rows = panelHistory(b);
+  expect(rows).toMatchObject([{ qty: 3, exitPrice: 96, realized: 12, reason: 'REVERSAL' }, { qty: 2, price: 97, realized: 4, reason: 'MANUAL' }]);
+  rows.forEach((row, i) => expect(row.charges).toBeCloseTo(b.roundTrips[i].charges, 9));
+});
+
+test('panel clears removed stops and merges a short take profit', () => {
+  const b = mkBook();
+  b.place({ side: 'SELL', qty: 2, otype: 'MARKET', sl: 105, tp: 90 }, 100, 1);
+  b.setBrackets({ sl: null }, 100, 2);
+  expect(panelOrders(b)[0].sl).toBeNull();
+  b.onEntry({ t: 3, o: 100, h: 100, l: 89, c: 90 });
+  expect(panelHistory(b)).toMatchObject([{ side: 'SELL', qty: 2, exitPrice: 90, reason: 'TP', realized: 20 }]);
 });

@@ -1,5 +1,5 @@
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
-import { paperAccounts, paperOrders, paperPositions, paperStrategyInstances } from '../../../db/schema';
+import { and, asc, count, desc, eq, inArray, lt } from 'drizzle-orm';
+import { paperTransactions, paperAccounts, paperOrders, paperPositions, paperStrategyInstances } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
 import type { Db, Tx } from '../paper-trading.repository';
 
@@ -12,6 +12,13 @@ export class AccountRepository {
   async countForUser(userId: string, db: Db = this.db) {
     const [r] = await db.select({ n: count() }).from(paperAccounts).where(and(eq(paperAccounts.userId, userId), inArray(paperAccounts.status, ['ACTIVE', 'PAUSED'])));
     return r?.n ?? 0;
+  }
+  async cashBefore(accountId: string, boundary: Date) {
+    const t = paperTransactions;
+    const [last] = await this.db.select({ balance: t.balanceAfter }).from(t)
+      .where(and(eq(t.paperAccountId, accountId), lt(t.createdAt, boundary)))
+      .orderBy(desc(t.createdAt), desc(t.sequence)).limit(1);
+    return last?.balance;
   }
   async getForUser(userId: string, id: string) {
     const [r] = await this.db.select().from(paperAccounts).where(and(eq(paperAccounts.id, id), eq(paperAccounts.userId, userId)));

@@ -33,6 +33,8 @@ const toneOf = (n: number | null | undefined): "up" | "down" | undefined => (n =
 
 export default function PortfolioPage() {
   const { accounts, account, accountStatus, accountError, accountStale, positions, openOrders, stopOrders, orders } = useTradingStore();
+  const [today, setToday] = useState(true);
+  const pnl = today ? account?.todayPnl : account?.totalPnl;
   const [tab, setTab] = useState<"open" | "history" | "journal">("open");
   const journal = useMemo(() => journalTrades(orders, positions), [orders, positions]);
   const [accountsDialog, setAccountsDialog] = useState<AccountsDialogMode | null>(null);
@@ -77,10 +79,22 @@ export default function PortfolioPage() {
             <Stat label="Used margin" value={paperMoney(account, account.usedMargin)} />
             <Stat label="Margin level" value={account.marginLevel == null ? "—" : `${formatUsd(account.marginLevel)}%`} />
             <Stat
-              label="Total P&L"
-              value={account.totalPnl == null ? "—" : signed(account.totalPnl)}
-              tone={toneOf(account.totalPnl)}
-              hint={account.totalPnlPct == null ? undefined : `${account.totalPnlPct >= 0 ? "+" : ""}${account.totalPnlPct.toFixed(2)}% since start`}
+              label={
+                <button
+                  type="button"
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded after:absolute after:inset-0 hover:text-ex-text focus-visible:outline"
+                  onClick={() => setToday(current => !current)}
+                  title={today ? "Show total P&L" : "Show today's P&L"}
+                >
+                  {today ? "Today's P&L" : "Total P&L"}
+                  <span aria-hidden="true">⇄</span>
+                </button>
+              }
+              value={pnl == null ? "—" : signed(pnl)}
+              tone={toneOf(pnl)}
+              hint={today
+                ? account.challenge ? "Since 5 PM New York" : "Net cash change since 5 PM NY + full open P&L"
+                : account.totalPnlPct == null ? undefined : `${account.totalPnlPct >= 0 ? "+" : ""}${account.totalPnlPct.toFixed(2)}% since start`}
             />
             <Stat label="Realized" value={signed(account.realizedPnl)} tone={toneOf(account.realizedPnl)} hint={`${paperMoney(account, account.fees)} paid in fees`} />
             {account.totalSwap != null && <Stat label="Overnight costs" value={paperMoney(account, account.totalSwap)} hint="Included in total P&L" />}

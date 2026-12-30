@@ -155,6 +155,7 @@ export interface Account extends Partial<PaperAccountSettings> {
   equity: number | null;
   realizedPnl: number;
   unrealizedPnl: number | null;
+  todayPnl?: number | null;
   totalPnl: number | null;
   totalPnlPct: number | null;
   fees: number;

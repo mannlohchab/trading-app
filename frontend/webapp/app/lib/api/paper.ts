@@ -45,7 +45,7 @@ type BackendPortfolio = Partial<PaperAccountSettings> & Pick<Account, "name" | "
   challenge?: Challenge | null;
   accountId: string; initialBalance: string; cashBalance: string; availableBalance: string;
   reservedBalance: string; totalEquity: string; realizedPnl: string; unrealizedPnl: string;
-  totalFees: string; netPnl: string; returnPercent: string; openPositions: BackendPosition[];
+  totalFees: string; todayPnl?: string | null; netPnl: string; returnPercent: string; openPositions: BackendPosition[];
   unpricedSymbols: string[];
 };
 type BackendOrder = {
@@ -221,6 +221,7 @@ function toAccount(b: BackendPortfolio): Account {
     equity: priced ? Number(b.totalEquity) : null,
     realizedPnl: Number(b.realizedPnl),
     unrealizedPnl: priced ? Number(b.unrealizedPnl) : null,
+    todayPnl: priced && b.todayPnl != null ? Number(b.todayPnl) : null,
     totalPnl: priced ? Number(b.netPnl) : null,
     totalPnlPct: priced ? Number(b.returnPercent) : null,
     fees: Number(b.totalFees),

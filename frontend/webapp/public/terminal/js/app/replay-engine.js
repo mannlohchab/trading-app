@@ -9,7 +9,7 @@
 //   way (src tells which, so the UI can say so).
 // - replayView(): what the chart may show at replay time T: every bar that closed before T plus the bar being formed,
 //   aggregated from the stream entries with t <= T only (no look-ahead).
-// - advance(): the next stream position for an update interval (tick / 1s / 1m / one chart bar).
+// - advance(): the next stream position for an update interval (tick / 1s / 1m / 5m ... 4h / one chart bar).
 
 export const SRC_REAL = 0, SRC_MIN = 1, SRC_BAR = 2;
 export const SRC_LABEL = ['Real 1-second data', 'Seconds simulated from 1-minute candles', 'Simulated inside chart bars (no finer data)'];
@@ -174,31 +174,66 @@ export function aggregateBars(B, from, T, time) {
 
 /**
  * Next stream position after `pos` for an update interval: 'tick' | '1s' -> next entry; '1m' -> last entry of the next
- * entry's minute; 'bar' -> last entry of the next entry's chart bar. Returns -1 when the stream has no next entry, and
- * `needMore: true` when the unit may continue past the loaded data (load more before stepping).
+ * entry's minute; 'bar' -> last entry of the next entry's chart bar; { sec, bucketOf } -> last entry of the next entry's
+ * candle of that length, on the market's candle grid (bucketOf(t) = start of the candle holding t). A step taken from
+ * inside a candle therefore completes it. Returns -1 when the stream has no next entry, and `needMore: true` when the
+ * unit may continue past the loaded data (load more before stepping).
  */
 export function advance(S, pos, interval, raw, loadedTo) {
   const j = pos + 1, n = S.t.length;
   if (j >= n) return { pos: -1, needMore: true };
   if (interval === 'tick' || interval === '1s') return { pos: j, needMore: false };
-  let unitEnd;
-  if (interval === '1m') unitEnd = Math.floor(S.t[j] / 60) * 60 + 60;
-  else { const k = lastLE(raw.time, S.t[j]); unitEnd = k + 1 < raw.time.length ? raw.time[k + 1] : Infinity; }
-  let q = j;
-  while (q + 1 < n && S.t[q + 1] < unitEnd) q++;
+  let q = j, unitEnd;
+  if (typeof interval === 'object') {
+    const start = interval.bucketOf(S.t[j]);
+    unitEnd = start + interval.sec;
+    while (q + 1 < n && interval.bucketOf(S.t[q + 1]) === start) q++;
+  } else {
+    if (interval === '1m') unitEnd = Math.floor(S.t[j] / 60) * 60 + 60;
+    else { const k = lastLE(raw.time, S.t[j]); unitEnd = k + 1 < raw.time.length ? raw.time[k + 1] : Infinity; }
+    while (q + 1 < n && S.t[q + 1] < unitEnd) q++;
+  }
   return { pos: q, needMore: q + 1 >= n && unitEnd > loadedTo };
 }
 
-/** Update intervals that make sense for a chart timeframe (seconds) and stream source. */
+/** Fixed update intervals (candle lengths); `tf` names the candle grid. */
+const STEPS = [
+  { id: '1m', sec: 60, tf: '1m', label: '1 minute', short: '1m' },
+  { id: '5m', sec: 300, tf: '5m', label: '5 minutes', short: '5m' },
+  { id: '15m', sec: 900, tf: '15m', label: '15 minutes', short: '15m' },
+  { id: '1h', sec: 3600, tf: '1H', label: '1 hour', short: '1H' },
+  { id: '4h', sec: 14400, tf: '4H', label: '4 hours', short: '4H' },
+];
+const stepOf = id => STEPS.find(s => s.id === id);
+/** The id that means "one chart bar": the fixed interval of that length, else 'bar'. */
+const barId = tfSec => STEPS.find(s => s.sec === tfSec)?.id || 'bar';
+/** Short name of an update interval for the toolbar; null for the chart's own timeframe ('bar'). */
+export function intervalShort(id) { return id === 'tick' ? '1T' : id === '1s' ? '1s' : stepOf(id)?.short || null; }
+
+/** Update intervals for a chart timeframe (seconds) and stream source, shortest first. A null label is the chart timeframe. */
 export function intervalsFor(tfSec, src) {
-  const out = [{ id: 'tick', label: '1 tick' }];
-  if (src !== SRC_BAR) out.push({ id: '1s', label: '1 second' });
-  if (src !== SRC_BAR && tfSec > 60) out.push({ id: '1m', label: '1 minute' });
-  out.push({ id: 'bar', label: null });                         // label = chart timeframe, filled by the UI
-  return out;
+  const tick = { id: 'tick', label: '1 tick' };
+  if (src === SRC_BAR) return [tick, { id: 'bar', label: null }];   // no finer data to cut into candles
+  const steps = STEPS.map(({ id, label, sec }) => ({ id, label, sec }));
+  if (barId(tfSec) === 'bar') steps.push({ id: 'bar', label: null, sec: tfSec });
+  return [tick, { id: '1s', label: '1 second' }, ...steps.sort((a, b) => a.sec - b.sec).map(({ id, label }) => ({ id, label }))];
 }
 /** Auto-selected interval: a 5-minute (or shorter) bar forms second by second, up to 4 hours minute by minute, else bar by bar. */
 export function autoInterval(tfSec, src) { if (src === SRC_BAR) return tfSec <= 3600 ? 'tick' : 'bar'; return tfSec <= 300 ? '1s' : tfSec <= 14400 ? '1m' : 'bar'; }
+/** The interval in effect: the automatic one, else the user's choice, else (not offered on this chart) one chart bar. */
+export function resolveInterval(tfSec, src, auto, choice) {
+  const ids = intervalsFor(tfSec, src).map(x => x.id);
+  const own = ids.includes(barId(tfSec)) ? barId(tfSec) : 'bar';
+  const id = auto ? autoInterval(tfSec, src) : choice;
+  return id !== 'bar' && ids.includes(id) ? id : own;
+}
+/** What advance() steps by: the id itself, 'bar' for the chart's own length, else the candle grid to follow. */
+export function stepUnit(id, tfSec) {
+  const s = stepOf(id);
+  if (!s) return id;
+  if (s.sec === tfSec) return 'bar';
+  return id === '1m' ? id : { sec: s.sec, tf: s.tf };
+}
 
 /** TradingView speeds: Nx = N updates per real second; below 1x one update every 1/N seconds (0.3x = every 3 s, 0.2x = 5 s). */
 export const SPEEDS = [

@@ -31,3 +31,7 @@ test('rewindTarget: start of the forming bar, or the previous bar at a boundary'
   expect(rewindTarget(bars, 50)).toBeNull();
   expect(rewindTarget(bars, 999)).toBe(300);
 });
+
+test.each(['MCX', 'CDS'])('%s opens at 09:00 IST', ex => {
+  expect(nextSessionOpen(at('2026-11-13T05:00:00Z'), ex + ':TEST').t).toBe(at('2026-11-16T03:30:00Z'));
+});

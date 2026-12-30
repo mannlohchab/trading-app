@@ -80,7 +80,7 @@ describe('positions (one-way mode)', () => {
     const p = (await c.get(`/api/v1/paper/accounts/${id}/portfolio`)).body;
     expect(p).toMatchObject({
       initialBalance: '10000', cashBalance: '9992.9965', reservedBalance: '7003.5', availableBalance: '2989.4965',
-      unrealizedPnl: '196.5', totalEquity: '10189.4965', totalExposure: '7200', totalFees: '7.0035', realizedPnl: '0', returnPercent: '1.894965', unpricedSymbols: [],
+      todayPnl: '189.4965', unrealizedPnl: '196.5', totalEquity: '10189.4965', totalExposure: '7200', totalFees: '7.0035', realizedPnl: '0', returnPercent: '1.894965', unpricedSymbols: [],
     });
   });
 

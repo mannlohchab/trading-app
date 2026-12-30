@@ -123,17 +123,18 @@ const exchOf = key => String(key || '').split(':')[0].toUpperCase();
 
 /**
  * The next trading-session open strictly after T (unix seconds).
- * Indian exchanges: 09:15 IST on the next weekday. Forex: Asia 00:00, London 07:00, New York 13:30 UTC on weekdays.
+ * Indian exchanges: 09:00 (MCX/CDS) or 09:15 IST on the next weekday. Forex: Asia 00:00, London 07:00, New York 13:30 UTC on weekdays.
  * Crypto (24/7): the same three opens, every day. Returns {t, label}.
  */
 export function nextSessionOpen(T, key) {
   const ex = exchOf(key), day = 86400;
   const d0 = Math.floor(T / day) * day;
   if (INDIAN.includes(ex)) {
+    const early = ex === 'MCX' || ex === 'CDS';
     for (let d = 0; d < 10; d++) {
-      const t = d0 + d * day + 3 * 3600 + 45 * 60;                        // 09:15 IST = 03:45 UTC
+      const t = d0 + d * day + 3 * 3600 + (early ? 30 : 45) * 60;
       const wd = new Date(t * 1000).getUTCDay();
-      if (t > T && wd !== 0 && wd !== 6) return { t, label: 'Market open (09:15 IST)' };
+      if (t > T && wd !== 0 && wd !== 6) return { t, label: early ? 'Market open (09:00 IST)' : 'Market open (09:15 IST)' };
     }
   }
   const opens = [[0, 'Asia open (00:00 UTC)'], [7 * 3600, 'London open (07:00 UTC)'], [13.5 * 3600, 'New York open (13:30 UTC)']];

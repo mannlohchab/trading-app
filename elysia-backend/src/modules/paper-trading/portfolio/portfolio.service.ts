@@ -1,5 +1,6 @@
 // Portfolio aggregation: balances come from the account row (kept in step with the ledger in the same
 // transaction as every change), positions are marked with current prices. No ledger replay per request.
+import { DAY_MS, newYorkClose } from '../execution/new-york-close';
 import { dec } from '../../backtesting';
 import { accountView } from '../accounts/account.service';
 import { marginState } from '../accounts/margin';
@@ -15,13 +16,25 @@ import { returnPercent } from './pnl.service';
 import { pastTrades, tradeAnalytics } from './trade-analytics';
 
 export class PortfolioService {
-  constructor(private readonly deps: { db: AppDatabase; orders: OrderRepository; accounts: AccountRepository; positions: PositionRepository; positionService: PositionService }) {}
+  constructor(private readonly deps: { db: AppDatabase; clock: { now(): Date }; orders: OrderRepository; accounts: AccountRepository; positions: PositionRepository; positionService: PositionService }) {}
 
   async summary(userId: string, accountId: string) {
     const account = await this.deps.accounts.getForUser(userId, accountId);
     if (!account) throw new PaperError('NOT_FOUND', 'Paper account not found.');
     const a = accountView(account);
-    const [openOrders, open] = await Promise.all([this.deps.orders.countOpen(this.deps.db, accountId), this.deps.positions.openForAccount(accountId)]);
+    const now = this.deps.clock.now().getTime();
+    const day = Math.floor(now / DAY_MS) * DAY_MS;
+    const close = newYorkClose(day);
+    const start = new Date(now >= close ? close : newYorkClose(day - DAY_MS));
+    const [openOrders, open, priorCash] = await Promise.all([
+      this.deps.orders.countOpen(this.deps.db, accountId),
+      this.deps.positions.openForAccount(accountId),
+      a.challenge ? undefined : this.deps.accounts.cashBefore(accountId, start),
+    ]);
+    // Standard accounts record cash, so the daily result includes the full floating P&L.
+    const opening = a.challenge
+      ? (a.challenge.dayEnd > now ? a.challenge.dayStartEquity : null)
+      : (priorCash == null ? a.initialBalance : dec.from(priorCash));
     const positions = await Promise.all(open.map(p => this.deps.positionService.view(p)));
     const unpriced = positions.filter(p => p.unrealizedPnl === null).map(p => p.symbol);
     const unrealized = dec.sum(positions.map(p => p.unrealizedPnl ?? '0'));
@@ -49,6 +62,7 @@ export class PortfolioService {
       unrealizedPnl: dec.round(unrealized, 8),
       totalFees: a.totalFees,
       totalSwap: a.totalSwap,
+      todayPnl: opening == null || unpriced.length ? null : dec.round(dec.sub(equity, opening), 8),
       netPnl: dec.round(dec.sub(equity, a.initialBalance), 8),
       returnPercent: returnPercent(equity, a.initialBalance),
       totalExposure: dec.round(dec.sum(positions.map(p => p.exposure)), 8),
@@ -61,7 +75,7 @@ export class PortfolioService {
       openPositions: positions,
       challenge: a.challenge,
       unpricedSymbols: unpriced,
-      valuedAt: new Date().toISOString(),
+      valuedAt: new Date(now).toISOString(),
     };
   }
 
