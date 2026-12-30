@@ -149,8 +149,8 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
 
   return (
     <div>
-      <div className="jr-content">
-        <div style={{ marginLeft: GUTTER }}>
+      <div className="jr-content jr-content--bar">
+        <div className="jr-indent">
           <Toolbar
           columns={columns}
           view={view}
@@ -166,17 +166,17 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
       </div>
 
       <div className="jr-bleed overflow-x-auto pb-3" role="grid" aria-label={journal.title} aria-rowcount={rows.length + 1}>
-        <div style={{ width: GUTTER + tableWidth + 34 }}>
+        <div className="jr-sheet" style={{ width: GUTTER + tableWidth + 34 }}>
           {/* Header */}
           <div className="flex" role="row">
-            <div style={{ width: GUTTER }} className="shrink-0" />
+            <div style={{ width: GUTTER }} className="jr-gutter shrink-0" />
             <div className="jr-head flex border-b border-[var(--jr-line)]">
               {visible.map((c) => (
                 <div key={c.id} role="columnheader" className="jr-cell relative shrink-0" style={{ width: widthOf(c) }}>
                   <button
                     type="button"
                     onClick={(e) => setColumnMenu({ id: c.id, anchor: e.currentTarget })}
-                    className="flex h-[34px] w-full items-center gap-1.5 px-2 text-left text-body text-ex-muted transition-colors hover:bg-fg/[0.04]"
+                    className="flex h-[34px] w-full items-center gap-1.5 px-2 text-left text-body text-ex-muted mono:h-9 mono:px-3 transition-colors hover:bg-fg/[0.04]"
                   >
                     <span className="shrink-0 opacity-80">
                       <TypeIcon type={c.type} />
@@ -197,7 +197,7 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
                 aria-label="Add a property"
                 title="Add a property"
                 onClick={(e) => setAddProperty(e.currentTarget)}
-                className="flex h-[34px] w-[34px] shrink-0 items-center justify-center text-ex-muted hover:bg-fg/[0.04] hover:text-ex-text"
+                className="flex h-[34px] w-[34px] shrink-0 items-center justify-center mono:h-9 text-ex-muted hover:bg-fg/[0.04] hover:text-ex-text"
               >
                 {I.plus}
               </button>
@@ -216,13 +216,13 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
               {drop?.id === entry.id && (
                 <div className="pointer-events-none absolute right-0 z-10 h-[3px] rounded-full bg-ex-accent/80" style={{ left: GUTTER, [drop.after ? "bottom" : "top"]: -2 }} />
               )}
-              <div style={{ width: GUTTER }} className="flex shrink-0 items-start justify-end gap-0.5 pr-1 pt-[7px] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <div style={{ width: GUTTER }} className="jr-gutter flex shrink-0 items-start justify-end gap-0.5 pr-1 pt-[7px] opacity-0 transition-opacity mono:pr-1.5 mono:pt-2.5 mono:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
                 <button
                   type="button"
                   aria-label="Add a row below"
                   title="Add a row below"
                   onClick={() => insertNear(entry.id, true)}
-                  className="flex size-5 items-center justify-center rounded text-ex-faint hover:bg-fg/[0.07] hover:text-ex-text"
+                  className="flex size-5 items-center justify-center rounded text-ex-faint mono:opacity-0 mono:focus-visible:opacity-100 mono:group-hover:opacity-100 hover:bg-fg/[0.07] hover:text-ex-text"
                 >
                   {I.plus}
                 </button>
@@ -289,12 +289,12 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
                             }
                           : undefined
                       }
-                      className={`jr-cell flex shrink-0 cursor-default px-2 text-body text-ex-text outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--color-ex-accent)] ${
-                        wrap ? "items-start py-[7px]" : "h-[34px] items-center overflow-hidden"
+                      className={`jr-cell flex min-h-[34px] shrink-0 cursor-default px-2 mono:min-h-10 mono:px-3 text-body text-ex-text outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--color-ex-accent)] ${
+                        wrap ? "items-start py-[7px] mono:py-2.5" : "h-[34px] items-center overflow-hidden mono:h-10"
                       } ${isEditing ? "shadow-[inset_0_0_0_2px_var(--color-ex-accent)]" : ""} ${
                         dropImages === `${entry.id}:${c.id}` ? "bg-ex-accent/10 shadow-[inset_0_0_0_2px_var(--color-ex-accent)]" : ""
                       } ${c.type === "number" ? "justify-end" : ""}`}
-                      style={{ width: widthOf(c), minHeight: 34 }}
+                      style={{ width: widthOf(c) }}
                     >
                       {c.type === "checkbox" ? (
                         <Checkbox checked={value === true} onChange={(v) => void actions.setCell(entry.id, c.id, v)} />
@@ -310,11 +310,11 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
 
           {/* New row */}
           <div className="flex">
-            <div style={{ width: GUTTER }} className="shrink-0" />
+            <div style={{ width: GUTTER }} className="jr-gutter shrink-0" />
             <button
               type="button"
               onClick={newAtBottom}
-              className="flex h-[34px] items-center gap-2 border-b border-[var(--jr-line)] px-2 text-body text-ex-muted transition-colors hover:bg-fg/[0.035] hover:text-ex-text"
+              className="jr-new flex h-[34px] items-center gap-2 border-b border-[var(--jr-line)] px-2 mono:h-10 mono:px-3 text-body text-ex-muted transition-colors hover:bg-fg/[0.035] hover:text-ex-text"
               style={{ width: tableWidth + 34 }}
             >
               {I.plus} New

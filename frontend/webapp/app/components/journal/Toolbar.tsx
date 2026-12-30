@@ -71,8 +71,8 @@ export function Toolbar({
   }, [searching]);
 
   return (
-    <div className="flex items-center gap-1 border-b border-[var(--jr-line)] pb-1.5">
-      <div className="flex h-7 items-center gap-1.5 rounded-full bg-fg/[0.06] px-3 text-label font-medium text-ex-text">
+    <div className="jr-toolbar flex items-center gap-1 border-b border-[var(--jr-line)] pb-1.5">
+      <div className="flex h-7 items-center gap-1.5 rounded-full bg-fg/[0.06] px-3 text-label font-medium text-ex-text mono:rounded-md mono:border mono:border-ex-border mono:bg-[var(--mono-active)] mono:px-2.5 mono:text-[13px] mono:font-normal">
         {I.table}
         Table
       </div>
@@ -123,8 +123,8 @@ export function Toolbar({
         <ToolButton label="Properties and layout" onClick={() => setOpen(open === "settings" ? null : "settings")} buttonRef={settingsRef}>
           {I.settings}
         </ToolButton>
-        <div className="ml-1.5 flex h-7 overflow-hidden rounded-md bg-ex-accent text-ex-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-          <button type="button" onClick={onNew} className="px-2.5 text-label font-semibold hover:bg-white/10">
+        <div className="ml-1.5 flex h-7 overflow-hidden rounded-md bg-ex-accent text-ex-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] mono:shadow-none">
+          <button type="button" onClick={onNew} className="px-2.5 text-label font-semibold hover:bg-white/10 mono:hover:bg-ex-on-accent/15">
             New
           </button>
           <button
@@ -132,7 +132,7 @@ export function Toolbar({
             type="button"
             aria-label="More ways to add"
             onClick={() => setOpen(open === "new" ? null : "new")}
-            className="border-l border-white/25 px-1.5 hover:bg-white/10"
+            className="border-l border-white/25 px-1.5 hover:bg-white/10 mono:border-ex-on-accent/20 mono:hover:bg-ex-on-accent/15"
           >
             {I.chevron}
           </button>

@@ -5,12 +5,14 @@ import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/journals";
 import { CoverView } from "../components/journal/JournalHeader";
 import { I } from "../components/journal/icons";
+import { MonoFrame } from "../components/shell/MonoFrame";
 import { Page } from "../components/shell/Page";
 import { Button } from "../components/ui/Button";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { humanizeApiError } from "../lib/api/client";
 import { createJournal, listJournals, type JournalSummary } from "../lib/api/journal";
+import { useStyle } from "../lib/theme";
 import "../components/journal/journal.css";
 
 export function meta({}: Route.MetaArgs) {
@@ -50,6 +52,7 @@ export default function JournalsPage() {
   const creatingRef = useRef(false);
   const navigate = useNavigate();
   const { toast } = useToast();
+  const mono = useStyle() === "mono";
 
   const load = () => {
     setError(null);
@@ -72,6 +75,92 @@ export default function JournalsPage() {
       creatingRef.current = false;
     }
   };
+
+  if (mono) {
+    const head = "flex min-h-11 items-center border-b border-ex-border px-5 py-2 text-[13px] text-ex-text max-md:px-3";
+    return (
+      <MonoFrame
+        title="Journal"
+        icon="journal"
+        className="jr h-full"
+        actions={
+          journals && journals.length > 0 ? (
+            <button type="button" className="flex items-center gap-1.5 px-2.5 text-ex-text disabled:opacity-50" onClick={() => void create("live")} disabled={!!creating}>
+              {I.plus} New journal
+            </button>
+          ) : undefined
+        }
+      >
+        {error && (
+          <div role="alert" className="flex items-center gap-3 border-b border-ex-border px-5 py-3 text-[13px] text-ex-down max-md:px-3">
+            {error}
+            <Button size="sm" className="ml-auto" onClick={load}>
+              Try again
+            </Button>
+          </div>
+        )}
+
+        {!journals && !error && (
+          <div className="space-y-2 p-5 max-md:px-3">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-8 rounded-md" />
+            ))}
+          </div>
+        )}
+
+        {journals && journals.length > 0 && (
+          <table className="w-full table-fixed tabular-nums">
+            <thead>
+              <tr>
+                <th aria-label="Row" className="w-11" />
+                <th className="text-left text-ex-muted">Name</th>
+                <th className="w-[120px] !text-right text-ex-muted max-sm:hidden">Rows</th>
+                <th className="w-[180px] text-left text-ex-muted max-sm:w-[112px]">Edited</th>
+              </tr>
+            </thead>
+            <tbody>
+              {journals.map((j, i) => (
+                <tr key={j.id} onClick={() => navigate(`/journals/${j.id}`)} className="cursor-pointer text-ex-text transition-colors hover:bg-fg/[0.02]">
+                  <td className="row-no">{i + 1}</td>
+                  <td>
+                    <Link to={`/journals/${j.id}`} onClick={(e) => e.stopPropagation()} className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex w-5 shrink-0 justify-center text-[16px] leading-none text-ex-muted">{j.icon ?? I.book}</span>
+                      <span className="truncate">{j.title}</span>
+                    </Link>
+                  </td>
+                  <td className="text-right max-sm:hidden">{j.entryCount}</td>
+                  <td className="text-ex-muted">{ago(j.updatedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        {journals && (
+          <section className={journals.length ? "mt-8 border-t border-ex-border" : ""}>
+            <h2 className={head}>{journals.length ? "Start another" : "Start your first journal"}</h2>
+            <div className="grid grid-cols-2 border-b border-ex-border max-md:grid-cols-1">
+              {TEMPLATES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  disabled={!!creating}
+                  onClick={() => void create(t.id)}
+                  className="flex gap-3 px-5 py-4 text-left transition-colors last:border-l last:border-ex-border hover:bg-fg/[0.02] disabled:opacity-60 max-md:px-3 max-md:last:border-l-0 max-md:last:border-t"
+                >
+                  <span className="text-[20px] leading-none">{t.icon}</span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] text-ex-text">{creating === t.id ? "Creating…" : t.title}</span>
+                    <span className="mt-1 block text-label leading-snug text-ex-muted">{t.blurb}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </MonoFrame>
+    );
+  }
 
   return (
     <Page

@@ -2,6 +2,7 @@
 // description, each edited in place.
 import { useEffect, useRef, useState } from "react";
 import { GRADIENTS, imageUrl, type Cover, type Journal } from "../../lib/api/journal";
+import { useStyle } from "../../lib/theme";
 import { I } from "./icons";
 import { Popover, PopItem } from "./Popover";
 import type { PageFields } from "./useJournal";
@@ -34,7 +35,7 @@ export function JournalHeader({
   return (
     <div className="group/header">
       {journal.cover ? (
-        <div className="group/cover relative h-[30vh] max-h-[280px] min-h-[160px] w-full overflow-hidden">
+        <div className="group/cover relative h-[30vh] max-h-[280px] min-h-[160px] w-full mono:h-28 mono:min-h-0 overflow-hidden">
           <CoverView cover={journal.cover} />
           <div className="absolute bottom-3 right-4 flex gap-1 opacity-0 transition-opacity group-hover/cover:opacity-100 max-md:opacity-100">
             <button
@@ -50,23 +51,23 @@ export function JournalHeader({
           </div>
         </div>
       ) : (
-        <div className="h-16" />
+        <div className="h-16 mono:h-4" />
       )}
 
       <div className="jr-content">
-        <div style={{ paddingLeft: 52 }}>
+        <div className="jr-indent">
         {journal.icon ? (
           <button
             type="button"
             aria-label="Change icon"
             onClick={(e) => setIconMenu(e.currentTarget)}
-            className={`relative z-10 flex size-[78px] items-center justify-center rounded-lg text-[64px] leading-none transition-colors hover:bg-fg/[0.06] ${journal.cover ? "-mt-[42px]" : ""}`}
+            className={`relative z-10 flex size-[78px] items-center justify-center rounded-lg text-[64px] leading-none transition-colors hover:bg-fg/[0.06] mono:-ml-1 mono:size-12 mono:text-[36px] ${journal.cover ? "-mt-[42px] mono:-mt-6" : ""}`}
           >
             {journal.icon}
           </button>
         ) : null}
 
-        <div className="flex h-9 items-center gap-1 pt-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/header:opacity-100 max-md:opacity-100">
+        <div className="flex h-9 items-center gap-1 pt-1 opacity-0 mono:-ml-2 mono:h-8 mono:empty:h-2 transition-opacity focus-within:opacity-100 group-hover/header:opacity-100 max-md:opacity-100">
           {!journal.icon && (
             <button type="button" onClick={(e) => setIconMenu(e.currentTarget)} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-label text-ex-muted hover:bg-fg/[0.06] hover:text-ex-text">
               {I.smile} Add icon
@@ -207,6 +208,7 @@ function EmojiPicker({ onPick, onRemove }: { onPick: (emoji: string) => void; on
 
 function TitleInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [text, setText] = useState(value);
+  const style = useStyle(); // The text size follows it, so the height is measured again.
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setText(value), [value]);
   useEffect(() => {
@@ -214,7 +216,7 @@ function TitleInput({ value, onSave }: { value: string; onSave: (v: string) => v
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+  }, [text, style]);
   const save = () => {
     const next = text.trim().slice(0, 120) || "Untitled";
     if (next !== value) onSave(next);
@@ -239,13 +241,14 @@ function TitleInput({ value, onSave }: { value: string; onSave: (v: string) => v
           requestAnimationFrame(() => ref.current?.blur());
         }
       }}
-      className="block w-full resize-none overflow-hidden bg-transparent font-display text-[40px] font-bold leading-[1.2] tracking-[-0.02em] text-ex-text outline-none placeholder:text-ex-faint max-md:text-[30px]"
+      className="block w-full resize-none overflow-hidden bg-transparent font-display text-[40px] font-bold leading-[1.2] tracking-[-0.02em] text-ex-text outline-none placeholder:text-ex-faint max-md:text-[30px] mono:font-[family-name:inherit] mono:text-[24px] mono:font-[550] mono:leading-[1.3]"
     />
   );
 }
 
 function DescriptionInput({ value, onSave }: { value: string; onSave: (v: string | null) => void }) {
   const [text, setText] = useState(value);
+  const style = useStyle(); // The text size follows it, so the height is measured again.
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setText(value), [value]);
   useEffect(() => {
@@ -253,7 +256,7 @@ function DescriptionInput({ value, onSave }: { value: string; onSave: (v: string
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+  }, [text, style]);
   return (
     <textarea
       ref={ref}
@@ -269,7 +272,7 @@ function DescriptionInput({ value, onSave }: { value: string; onSave: (v: string
         if (!next) onSave(null);
         else if (next !== value) onSave(next);
       }}
-      className="mt-1 block w-full resize-none overflow-hidden bg-transparent text-control leading-relaxed text-ex-muted outline-none placeholder:text-ex-faint"
+      className="mt-1 block w-full resize-none overflow-hidden bg-transparent text-control leading-relaxed text-ex-muted outline-none placeholder:text-ex-faint mono:max-w-[760px] mono:text-[13px]"
     />
   );
 }

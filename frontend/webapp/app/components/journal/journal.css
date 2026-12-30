@@ -121,3 +121,57 @@
    sideways when it is wider, as Notion's do. */
 .jr-content { max-width: 1180px; margin-inline: auto; padding-inline: max(16px, 4vw); }
 .jr-bleed { padding-left: calc(max(0px, (100% - 1180px) / 2) + max(16px, 4vw)); padding-right: max(16px, 2vw); }
+/* Clear of the table's gutter, so the text lines up with the first column. */
+.jr-indent { padding-left: 52px; }
+
+/* Mono: Inter, hairlines in the frame's colour, quiet tags, and a table that runs edge to edge
+   with each row's handle in view, like Market's and Portfolio's. Popovers are .jr too, so they follow. */
+:root[data-style="mono"][data-theme] .jr {
+  --jr-line: var(--color-ex-border);
+  --jr-row-hover: color-mix(in srgb, var(--color-ex-text) 2.5%, transparent);
+  font-family: "Inter Variable", var(--font-sans);
+}
+:root[data-style="mono"][data-theme="dark"] .jr {
+  --tag-default-bg: #262626;
+  --tag-default-fg: #d4d4d4;
+  --tag-gray-bg: #303033;
+  --tag-gray-fg: #d4d4d8;
+  --tag-brown-bg: #35281f;
+  --tag-brown-fg: #d9b9a3;
+  --tag-orange-bg: #3d2715;
+  --tag-orange-fg: #f0b27a;
+  --tag-yellow-bg: #3a3016;
+  --tag-yellow-fg: #e6c866;
+  --tag-green-bg: #17331f;
+  --tag-green-fg: #86d19b;
+  --tag-blue-bg: #17293f;
+  --tag-blue-fg: #8dbdf0;
+  --tag-purple-bg: #2c2140;
+  --tag-purple-fg: #c0a2ee;
+  --tag-pink-bg: #3b1d2d;
+  --tag-pink-fg: #ee9fc4;
+  --tag-red-bg: #3f1f1d;
+  --tag-red-fg: #f29b93;
+}
+:root[data-style="mono"] {
+  .jr-tag { height: 22px; padding-inline: 7px; border-radius: 5px; font-size: 12px; }
+  .jr-content { max-width: none; padding-inline: 20px; }
+  .jr-content--bar { padding-inline: 0; }
+  .jr-indent { padding-left: 0; }
+  .jr-toolbar { min-height: 44px; border-top: 1px solid var(--jr-line); padding: 7px 20px 7px 12px; }
+  .jr-bleed { padding-inline: 0; }
+  .jr-cell, .jr-head button, .jr-new { font-size: 13px; }
+  .jr-cell .font-medium { font-weight: 500; }
+
+  /* Lines reach the frame's edge even when the columns don't. */
+  .jr-sheet { min-width: 100%; }
+  .jr-head, .jr-row, .jr-new { flex: 1; }
+  .jr-row .jr-cell:last-child { border-right: 1px solid var(--jr-line); }
+  .jr-gutter { border-right: 1px solid var(--jr-line); border-bottom: 1px solid var(--jr-line); }
+}
+@media (max-width: 767px) {
+  :root[data-style="mono"] {
+    .jr-content:not(.jr-content--bar) { padding-inline: 12px; }
+    .jr-toolbar { padding-inline: 12px; }
+  }
+}
