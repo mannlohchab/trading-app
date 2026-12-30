@@ -15,6 +15,10 @@ const CURSOR_TOOLS = new Set(['cursor', 'cross', 'dot']);
 const LOOK = new Set(['color', 'width', 'dash', 'fill', 'fillOpacity', 'opacity', 'border', 'extendL', 'extendR', 'fontSize', 'textColor', 'bold', 'italic', 'alignV', 'alignH', 'textOnSelect', 'levels', 'reverse', 'showExt', 'devs']);
 // A whole look replaces the saved default too, so settings it leaves alone are written out as unset.
 const PLAIN = { opacity: 1, border: true, textColor: null, bold: false, italic: false, alignV: null, alignH: null, textOnSelect: false, levels: null, reverse: false, showExt: true, devs: 2 };
+/** The look in `style`; whole = every look setting, the unset ones written out. */
+export function lookOf(style, whole = false) {
+  return JSON.parse(JSON.stringify(Object.fromEntries(Object.entries({ ...(whole ? PLAIN : {}), ...style }).filter(([k, v]) => LOOK.has(k) && v !== undefined))));
+}
 const CLICK_SLOP = 6;     // px a press may move and still count as a click
 let MC = null;            // shared measuring context for text boxes (hit-testing needs the same box as drawing)
 function measureCtx() { if (!MC && typeof document !== 'undefined') MC = document.createElement('canvas').getContext('2d'); return MC; }

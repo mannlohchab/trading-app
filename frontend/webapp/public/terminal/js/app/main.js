@@ -37,6 +37,7 @@ const brandIcon = () => `<img class="brand-ic" src="${assetUrl('icon.png')}" alt
 const brandText = () => `<span class="brand-txt"><b>${BRAND.name}</b></span>`;
 
 import { LAYOUT_ROWS, parseLayout, layoutIcon, isLayout } from './layouts.js';
+import { listTemplates, templateMenuItems, toolbarMenu } from './drawing-templates.js';
 const DEFAULT_WS = { layout: '1', cells: [{ key: 'NSE:NIFTY', tf: '1D', settings: { type: 'candles' }, indicators: [{ def: 'ema', inputs: { length: 20 } }] }],
   sync: { symbol: false, tf: false, crosshair: true, time: false, drawings: true, range: false }, drawings: [] };
 
@@ -159,7 +160,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="interval" title="Interval" style="padding:0 2px">${ICON.chevron}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="type" title="${esc(CHART_TYPES.find(t => t.id === s?.type)?.name || 'Chart type')}">${typeIcon}</button><div class="tb-sep"></div>
       <button class="tb-btn" data-a="indicators" title="Indicators, metrics, and strategies (/)">${ICON.indicators}<span>Indicators</span></button>
-      <button class="tb-btn" data-a="templates" title="Save and apply indicator templates">${ICON.templates}<span>Templates</span></button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
+      <button class="tb-btn" data-a="templates" title="Save and apply drawing, indicator and chart templates">${ICON.templates}<span>Templates</span></button>${this.embedded ? this.flowButtons(c) : ''}<div class="tb-sep"></div>
       ${this.canAlert() ? `<button class="tb-btn" data-a="alert" title="Create alert (Alt+A)">${ICON.alert}<span>Alert</span></button>` : ''}<div class="tb-sep"></div>
       <button class="tb-btn" data-a="undo" title="Undo (Ctrl+Z)" ${this.undo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.undo}</button><button class="tb-btn" data-a="redo" title="Redo (Ctrl+Shift+Z)" ${this.redo.length ? '' : 'disabled style="opacity:.35"'}>${ICON.redo}</button>
       <div style="flex:1"></div>
@@ -330,6 +331,7 @@ class App extends Emitter {
       ${T?.text || T?.label ? `<button class="db-btn" data-a="text" title="${st.text ? 'Edit text' : 'Add text'}">T</button>` : ''}
       <span class="db-sep"></span>
       ${this.canPlanTicket(cell) && T?.position ? '<button class="db-btn" data-a="trade" title="Fill the order panel with this entry, stop loss and take profit">Trade</button>' : ''}
+      <button class="db-btn" data-a="templates" title="Templates">${ICON.templates}</button>
       <button class="db-btn" data-a="settings" title="Settings">${ICON.settings}</button>
       <button class="db-btn" data-a="alert" title="Add alert on ${esc(T?.name || '')}" ${T?.priceAlert && this.canAlert() ? '' : 'style="display:none"'}>${ICON.alert}</button>
       <button class="db-btn" data-a="lock" title="${d.locked ? 'Unlock' : 'Lock'}">${d.locked ? ICON.lock : ICON.unlock}</button>
@@ -342,6 +344,7 @@ class App extends Emitter {
       if (a === 'dash') return menu(e.target.closest('button'), ['solid', 'dashed', 'dotted'].map(x => ({ html: `<span class="db-dash ${x}" style="width:60px"></span> ${x}`, on: st.dash === x, action: () => { dm.setStyle(d, { dash: x }); dm.remember(d.tool, { dash: x }); this.drawBar(cell, d); } })));
       if (a === 'text') return this.dialogs.drawingText(cell, d);
       if (a === 'trade') return this.planToTicket(cell, d);
+      if (a === 'templates') return toolbarMenu(this, cell, d, e.target.closest('button'));
       if (a === 'settings') return this.dialogs.drawingSettings(cell, d);
       if (a === 'alert') return this.drawingAlert(cell, d);
       if (a === 'lock') { dm.toggleLock(d); return this.drawBar(cell, d); }
@@ -902,7 +905,7 @@ class App extends Emitter {
   }
   async templatesMenu(anchor) {
     const c = this.activeCell, D = this.dialogs, api = '/api/docs/indicator_template';
-    let list; try { list = await get(api); } catch (e) { return toast('Could not load your templates: ' + e.message, 'error'); }
+    let list, drawn; try { [list, drawn] = await Promise.all([get(api), listTemplates()]); } catch (e) { return toast('Could not load your templates: ' + e.message, 'error'); }
     const apply = async t => {
       const d = await get(`${api}/${t.id}`);
       this.history(c);
@@ -922,7 +925,7 @@ class App extends Emitter {
     };
     const run = f => (...a) => f(...a).catch(e => toast(e.message, 'error'));
     const none = !c.chart.indicators.size;
-    menu(anchor, [{ head: 'Indicator templates' },
+    menu(anchor, [...templateMenuItems(this, c, drawn), { sep: 1 }, { head: 'Indicator templates' },
       ...(list.length ? list.map(t => ({ label: t.name, action: () => run(apply)(t), onDel: () => run(remove)(t) })) : [{ label: 'No templates yet', disabled: true }]),
       { label: 'Save current indicators as template…', icon: 'plus', disabled: none, title: none ? 'Add an indicator to the chart first' : '', action: run(save) },
       { sep: 1 }, { head: 'Chart templates' }, { label: 'Apply chart template…', action: () => D.templates(c) }, { label: 'Save chart style as template…', action: () => D.chartSettings(c) }]);

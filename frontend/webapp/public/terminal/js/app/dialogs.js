@@ -5,6 +5,7 @@ import { INDICATORS, INDICATOR_GROUPS } from '../indicators/registry.js';
 import { CHART_TYPES } from '../core/series.js';
 import { TOOLS, FIB_LEVELS, textPlace } from '../drawings/tools.js';
 import { DEFAULT_STYLE } from '../drawings/manager.js';
+import { listTemplates, saveStyle, removeTemplate } from './drawing-templates.js';
 import { esc, fmtPrice, debounce, setTimezone, getTimezone, fmtDateTime } from '../core/util.js';
 import { TF_LIST, tfLabel, tfSeconds } from './feed.js';
 import { matchSessionSymbols } from './replay-session.js';
@@ -302,9 +303,15 @@ export function makeDialogs(app) {
       else if (e.target.closest('[data-fib-add]')) { box.querySelector('.fib-rows').insertAdjacentHTML('beforeend', fibRow({ v: '', c: d.style.color })); box.querySelector('.fib-rows').lastElementChild.querySelector('[data-lv=v]').focus(); }
     });
     const v = await modal({ title: T.name, body: box, cls: 'tbd-modal', footLeft: `<button class="btn" data-tpl="1">Template ${ICON.chevron}</button>`,
-      onOpen: m => m.querySelector('[data-tpl]').onclick = e => menu(e.currentTarget, [{ label: 'Save as default for ' + T.name, action: () => { cell.drawings.saveDefault(d); toast('Default saved', 'ok'); } },
+      onOpen: m => m.querySelector('[data-tpl]').onclick = async e => {
+        const button = e.currentTarget, mine = await listTemplates().then(x => x.styles.filter(t => t.data.tool === d.tool), err => { toast(err.message, 'error'); return []; });
+        menu(button, [{ head: `${T.name} templates` },
+        ...mine.map(t => ({ label: t.name, action: () => applyLook({ ...DEFAULT_STYLE, ...t.data.style }), onDel: () => removeTemplate(t) })),
+        { label: 'Save as template…', icon: 'plus', action: () => saveStyle(d) }, { sep: 1 },
+        { label: 'Save as default for ' + T.name, action: () => { cell.drawings.saveDefault(d); toast('Default saved', 'ok'); } },
         { label: 'Apply saved default', disabled: !cell.drawings.styleDefaults[d.tool], action: () => applyLook({ ...DEFAULT_STYLE, ...(T.defColor ? { color: T.defColor } : {}), ...cell.drawings.styleDefaults[d.tool] }) },
-        { label: 'Reset to original style', action: () => applyLook({ ...DEFAULT_STYLE, ...(T.defColor ? { color: T.defColor } : {}) }) }]),
+        { label: 'Reset to original style', action: () => applyLook({ ...DEFAULT_STYLE, ...(T.defColor ? { color: T.defColor } : {}) }) }]);
+      },
       buttons: [{ label: 'Cancel', value: null }, { label: 'Ok', contrast: true, value: 'ok' }] });
     if (!v) { const b0 = JSON.parse(before); d.style = b0.s; d.pts = b0.p; d.vis = b0.v; cell.chart.invalidate(); return; }
     if (!String(d.style.text || '').trim() && d.style.text != null) d.style.text = '';
