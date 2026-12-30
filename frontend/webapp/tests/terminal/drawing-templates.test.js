@@ -2,12 +2,12 @@ import { expect, test } from 'bun:test';
 import { templateMenuItems, withLook } from '../../public/terminal/js/app/drawing-templates.js';
 import { DEFAULT_STYLE, lookOf } from '../../public/terminal/js/drawings/manager.js';
 
-test('a saved style holds the look, not the words or position size', () => {
+test('automatic style inheritance holds the look, not the words or position size', () => {
   const look = lookOf({ ...DEFAULT_STYLE, color: '#123456', text: 'entry', qty: 5, riskAmount: 100 }, true);
   expect([look.color, look.width, look.bold, 'text' in look, 'qty' in look, 'riskAmount' in look]).toEqual(['#123456', 2, false, false, false, false]);
 });
 
-test('applying a style changes the look and keeps the drawing’s own words', () => {
+test('merging an unnamed style without text changes the look and keeps the drawing’s own words', () => {
   const saved = lookOf({ ...DEFAULT_STYLE, color: '#00ff00', width: 4 }, true);
   const s = withLook({ ...DEFAULT_STYLE, bold: true, text: 'support', qty: 3 }, saved);
   expect([s.color, s.width, s.bold, s.text, s.qty]).toEqual(['#00ff00', 4, false, 'support', 3]);

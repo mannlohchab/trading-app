@@ -7,10 +7,20 @@ import { DEFAULT_STYLE, lookOf } from '../drawings/manager.js';
 
 const API = '/api/docs/drawing_template';
 
-/** `style` under a saved look: the drawing keeps its own words and position size. */
+// Explicit templates include words and timeframe visibility. Automatic style inheritance stays visual only.
+export function templateData(d) {
+  return { type: 'style', tool: d.tool, style: { ...lookOf(d.style, true), text: d.style.text ?? '' }, vis: structuredClone(d.vis ?? {}) };
+}
+
 export function withLook(style, look) {
-  const own = Object.fromEntries(Object.entries(style).filter(([k]) => !(k in lookOf(style))));
-  return JSON.parse(JSON.stringify({ ...DEFAULT_STYLE, ...look, ...own }));
+  return { ...DEFAULT_STYLE, ...style, ...lookOf(look, false), text: look?.text ?? style.text ?? '' };
+}
+
+export function applyTemplate(d, { name, data }) {
+  d.style = withLook(d.style, data.style);
+  // Older templates saved only the look. An explicit empty label still clears the text.
+  if (data.style?.text == null && TOOLS[d.tool]?.label && name) d.style.text = name;
+  if (data.vis != null) d.vis = structuredClone(data.vis);
 }
 
 const run = f => (...a) => f(...a).catch(e => toast(e.message, 'error'));
@@ -31,8 +41,8 @@ async function save(title, suggested, list, data) {
 }
 
 export const saveStyle = run(async d => {
-  const { styles } = await listTemplates(), T = TOOLS[d.tool];
-  await save(`${T.name} template`, `My ${T.name.toLowerCase()}`, styles.filter(t => t.data.tool === d.tool), { type: 'style', tool: d.tool, style: lookOf(d.style, true) });
+  const data = templateData(d), { styles } = await listTemplates(), T = TOOLS[d.tool];
+  await save(`${T.name} template`, `My ${T.name.toLowerCase()}`, styles.filter(t => t.data.tool === d.tool), data);
 });
 
 export const removeTemplate = run(async t => {
@@ -41,15 +51,16 @@ export const removeTemplate = run(async t => {
 });
 
 /** Restyles the selected drawing of that tool; with none selected, picks the tool up with the look. */
-function applyStyle(app, cell, t) {
+function applyStyle(app, cell, t, target) {
   const dm = cell.drawings, d = dm.selected(), { tool, style } = t.data;
-  dm.remember(tool, style, true);
+  if (target && (d?.id !== target.id || d.tool !== tool)) return toast('Select the drawing again', 'warn');
+  dm.remember(tool, style ?? {}, true);
   if (d?.tool !== tool) { dm.deselect(); dm.setTool(tool); return toast(`Draw your ${TOOLS[tool].name.toLowerCase()} now: it uses “${t.name}”`, 'ok'); }
-  d.style = withLook(d.style, style); dm.store.update(d, 'style'); dm.emit('commit');
+  applyTemplate(d, t); dm.store.update(d, 'style'); dm.emit('commit');
   app.drawBar(cell, d);
 }
 
-const styleItem = (app, cell, t) => ({ label: t.name, action: () => applyStyle(app, cell, t), onDel: () => removeTemplate(t) });
+const styleItem = (app, cell, t, d) => ({ label: t.name, action: () => applyStyle(app, cell, t, d), onDel: () => removeTemplate(t) });
 /** The top bar's Templates menu. Styles are those of one tool: the one picked up to draw
  *  with, else the selected drawing's. */
 export function templateMenuItems(app, cell, { styles }) {
@@ -57,7 +68,7 @@ export function templateMenuItems(app, cell, { styles }) {
   const d = sel && sel.tool === tool ? sel : null, mine = styles.filter(t => t.data.tool === tool);
   return [
     { head: tool ? `${TOOLS[tool].name} templates` : 'Drawing styles' },
-    ...(tool ? mine.map(t => styleItem(app, cell, t)) : [{ label: 'Select a drawing or tool to see its templates', disabled: true }]),
+    ...(tool ? mine.map(t => styleItem(app, cell, t, d)) : [{ label: 'Select a drawing or tool to see its templates', disabled: true }]),
     ...(tool ? [{ label: 'Save as template…', icon: 'plus', disabled: !d, title: d ? '' : `Select a ${TOOLS[tool].name.toLowerCase()} on the chart first`, action: () => saveStyle(d) }] : []),
   ];
 }
@@ -67,7 +78,7 @@ export const toolbarMenu = run(async (app, cell, d, anchor) => {
   const { styles } = await listTemplates(), mine = styles.filter(t => t.data.tool === d.tool);
   menu(anchor, [
     { head: `${TOOLS[d.tool].name} templates` },
-    ...mine.map(t => styleItem(app, cell, t)),
+    ...mine.map(t => styleItem(app, cell, t, d)),
     { label: 'Save as template…', icon: 'plus', action: () => saveStyle(d) },
   ]);
 });

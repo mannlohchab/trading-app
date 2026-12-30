@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { templateData, templateMenuItems } from '../../public/terminal/js/app/drawing-templates.js';
 import { DrawingManager, DrawingStore } from '../../public/terminal/js/drawings/manager.js';
 import { TOOLS } from '../../public/terminal/js/drawings/tools.js';
 import { applyDrawModes, drawModes } from '../../public/terminal/js/app/lefttoolbar.js';
@@ -54,4 +55,50 @@ test('a saved Stay in drawing mode is dropped; turning it on lasts for this visi
   expect(cell.drawings.magnet).toBe(true);
   app.stayInDrawing = true; applyDrawModes(app);
   expect(cell.drawings.stay).toBe(true);
+});
+
+for (const tool of ['trend', 'ray']) test(`Templates updates the selected ${tool} and redraws its label without moving it`, () => {
+  const dm = setup();
+  draw(dm, tool);
+  const source = dm.selected();
+  Object.assign(source.style, { text: 'Swing High', color: '#123456', width: 4, dash: 'dashed', qty: 8 });
+  source.vis = { H: { on: false, min: 1, max: 24 } };
+  const saved = { name: 'High', data: templateData(source) };
+  draw(dm, tool);
+  const d = dm.selected(), pts = structuredClone(d.pts), id = d.id;
+  d.style.text = 'old';
+  let redraws = 0, commits = 0, toolbar;
+  dm.ch.invalidate = () => redraws++;
+  dm.on('commit', () => commits++);
+  const items = templateMenuItems({ drawBar: (_, drawing) => toolbar = drawing }, { drawings: dm }, { styles: [saved] });
+  items.find(item => item.label === 'High').action();
+  expect(dm.selected()).toBe(d);
+  expect(toolbar).toBe(d);
+  expect([d.id, d.pts]).toEqual([id, pts]);
+  expect(d.style).toMatchObject({ color: '#123456', width: 4, dash: 'dashed', text: 'Swing High' });
+  expect(d.style.qty).toBeUndefined();
+  expect(dm.geom(d).some(p => p.k === 'text' && p.text === 'Swing High')).toBe(true);
+  expect(d.vis).toEqual(source.vis);
+  expect(d.vis).not.toBe(saved.data.vis);
+  expect(redraws).toBeGreaterThan(0);
+  expect(commits).toBe(1);
+});
+
+for (const tool of ['trend', 'ray']) test(`legacy ${tool} templates use their name unless text was explicitly saved`, () => {
+  const dm = setup();
+  draw(dm, tool);
+  const d = dm.selected(), pts = structuredClone(d.pts);
+  d.style.text = 'old';
+  const styles = [
+    { name: 'Swing High', data: { tool, style: { color: '#123456' } } },
+    { name: 'Clear', data: { tool, style: { text: '' } } },
+  ];
+  const items = templateMenuItems({ drawBar() {} }, { drawings: dm }, { styles });
+  items.find(item => item.label === 'Swing High').action();
+  expect(dm.geom(d).some(p => p.k === 'text' && p.text === 'Swing High')).toBe(true);
+  expect(d.style.color).toBe('#123456');
+  expect(dm.selected()).toBe(d);
+  expect(d.pts).toEqual(pts);
+  items.find(item => item.label === 'Clear').action();
+  expect(d.style.text).toBe('');
 });

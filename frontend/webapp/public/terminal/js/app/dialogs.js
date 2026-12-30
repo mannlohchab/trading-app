@@ -5,7 +5,7 @@ import { INDICATORS, INDICATOR_GROUPS } from '../indicators/registry.js';
 import { CHART_TYPES } from '../core/series.js';
 import { TOOLS, FIB_LEVELS, textPlace } from '../drawings/tools.js';
 import { DEFAULT_STYLE } from '../drawings/manager.js';
-import { listTemplates, saveStyle, removeTemplate } from './drawing-templates.js';
+import { applyTemplate, listTemplates, saveStyle, removeTemplate } from './drawing-templates.js';
 import { esc, fmtPrice, debounce, setTimezone, getTimezone, fmtDateTime } from '../core/util.js';
 import { TF_LIST, tfLabel, tfSeconds } from './feed.js';
 import { matchSessionSymbols } from './replay-session.js';
@@ -279,10 +279,21 @@ export function makeDialogs(app) {
     const opened = read();
     let whole = false;   // a default was applied: its whole look is what was last used
     /** Puts `look` on the drawing and into the fields (which would otherwise write the old values back). */
-    const applyLook = look => {
-      d.style = JSON.parse(JSON.stringify({ ...look, text: d.style.text, qty: d.style.qty, riskAmount: d.style.riskAmount })); whole = true;
+    const applyLook = (look, template) => {
+      if (template) {
+        applyTemplate(d, template);
+        for (const [u, , min, max] of TF_UNITS) {
+          const v = d.vis?.[u];
+          box.querySelector(`[data-vu="${u}"]`).checked = v?.on ?? true;
+          box.querySelector(`[data-vmin="${u}"]`).value = v?.min ?? min;
+          box.querySelector(`[data-vmax="${u}"]`).value = v?.max ?? max;
+        }
+      } else {
+        d.style = JSON.parse(JSON.stringify({ ...look, text: d.style.text, qty: d.style.qty, riskAmount: d.style.riskAmount }));
+      }
+      whole = true;
       const s = d.style, at = textPlace(d);
-      const shown = { color: s.color, width: s.width, dash: s.dash, fill: s.fill || s.color, fillOpacity: s.fillOpacity ?? 0.12, opacity: s.opacity ?? 1, border: s.border !== false, extendL: !!s.extendL, extendR: !!s.extendR, devs: s.devs || 2, showExt: s.showExt !== false, reverse: !!s.reverse, textColor: s.textColor || s.color, fontSize: s.fontSize || 14, bold: !!s.bold, italic: !!s.italic, alignV: at.v, alignH: at.h, textOnSelect: !!s.textOnSelect };
+      const shown = { text: s.text, color: s.color, width: s.width, dash: s.dash, fill: s.fill || s.color, fillOpacity: s.fillOpacity ?? 0.12, opacity: s.opacity ?? 1, border: s.border !== false, extendL: !!s.extendL, extendR: !!s.extendR, devs: s.devs || 2, showExt: s.showExt !== false, reverse: !!s.reverse, textColor: s.textColor || s.color, fontSize: s.fontSize || 14, bold: !!s.bold, italic: !!s.italic, alignV: at.v, alignH: at.h, textOnSelect: !!s.textOnSelect };
       for (const e of box.querySelectorAll('[data-k]')) { const v = shown[e.dataset.k]; if (v === undefined) continue; if (e.type === 'checkbox') e.checked = v; else e.value = e.type === 'color' ? toHex(v) : v; }
       if (fibRows) box.querySelector('.fib-rows').innerHTML = (s.levels || FIB_LEVELS).map(fibRow).join('');
       cell.chart.invalidate();
@@ -306,7 +317,7 @@ export function makeDialogs(app) {
       onOpen: m => m.querySelector('[data-tpl]').onclick = async e => {
         const button = e.currentTarget, mine = await listTemplates().then(x => x.styles.filter(t => t.data.tool === d.tool), err => { toast(err.message, 'error'); return []; });
         menu(button, [{ head: `${T.name} templates` },
-        ...mine.map(t => ({ label: t.name, action: () => applyLook({ ...DEFAULT_STYLE, ...t.data.style }), onDel: () => removeTemplate(t) })),
+        ...mine.map(t => ({ label: t.name, action: () => applyLook(null, t), onDel: () => removeTemplate(t) })),
         { label: 'Save as template…', icon: 'plus', action: () => saveStyle(d) }, { sep: 1 },
         { label: 'Save as default for ' + T.name, action: () => { cell.drawings.saveDefault(d); toast('Default saved', 'ok'); } },
         { label: 'Apply saved default', disabled: !cell.drawings.styleDefaults[d.tool], action: () => applyLook({ ...DEFAULT_STYLE, ...(T.defColor ? { color: T.defColor } : {}), ...cell.drawings.styleDefaults[d.tool] }) },
