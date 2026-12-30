@@ -1006,7 +1006,7 @@ class App extends Emitter {
       if (this.replay && e.shiftKey && k === 'ArrowRight') { e.preventDefault(); return this.replay.stepForward(); }
       if (this.replay?.session && e.shiftKey && k === 'ArrowLeft') { e.preventDefault(); return this.replay.rewindBar(); }
       if (k === 'ArrowLeft' || k === 'ArrowRight') { c.chart.view.end += (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1); c.chart._userView?.(); c.chart.invalidate(); return; }
-      if (k === 'ArrowUp' || k === 'ArrowDown') { c.chart.view.spacing = util.clamp(c.chart.view.spacing * (k === 'ArrowUp' ? 1.15 : 0.87), 0.5, 80); c.chart.invalidate(); e.preventDefault(); return; }
+      if (k === 'ArrowUp' || k === 'ArrowDown') { c.chart.zoomBy(k === 'ArrowUp' ? 1.15 : 1 / 1.15); e.preventDefault(); return; }
       if (k === '/') { e.preventDefault(); return this.dialogs.indicators(c); }
       if (k.toLowerCase() === 'f' && e.shiftKey && !mod) { e.preventDefault(); return this.toggleFullscreen(); }   // Shift+F (TradingView); plain F opens symbol search
       if (/^[0-9]$/.test(k) && !mod) { e.preventDefault(); return this.dialogs.customTf(c, k); }

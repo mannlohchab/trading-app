@@ -173,7 +173,7 @@ export function renderSeries(ch, c, p, a, b) {
   // bar-like types
   let vmax = 0;
   if (type === 'volcandles') for (let i = a; i <= b; i++) vmax = Math.max(vmax, d.volume[i]);
-  const thin = bw < 3;
+
   const { up, barCol, color } = candleColors(ch, th);
   for (let i = a; i <= b; i++) {
     const x = Math.round(X(i)), o = d.open[i], h = d.high[i], l = d.low[i], cl = d.close[i], isUp = up(i);
@@ -192,9 +192,12 @@ export function renderSeries(ch, c, p, a, b) {
     // wick
     c.strokeStyle = isUp ? th.wickUp : th.wickDown; c.lineWidth = 1;
     c.beginPath(); c.moveTo(x + 0.5, yh); c.lineTo(x + 0.5, yl); c.stroke();
-    const top = Math.min(yo, yc), hh = Math.max(1, Math.abs(yo - yc));
-    if (thin) { c.fillStyle = col; c.fillRect(x, top, 1, hh); continue; }
-    const xl = Math.round(x - w / 2), ww = Math.round(w);
+    // Keep a gap between neighbours and centre the body on the one-pixel wick.
+    const limit = Math.max(1, Math.floor(sp) - 1);
+    const ww = Math.min(limit, Math.max(3, Math.round(w)));
+    const xl = x - Math.floor(ww / 2);
+    const hh = Math.max(o === cl ? 1 : 2, Math.round(Math.abs(yo - yc)));
+    const top = Math.round((yo + yc - hh) / 2);
     if (type === 'hollow') {
       // hollow: close>open hollow; color by close vs previous close
       const pc = i > 0 ? d.close[i - 1] : o, colH = cl >= pc ? th.up : th.down;

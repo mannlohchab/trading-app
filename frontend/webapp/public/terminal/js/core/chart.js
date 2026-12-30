@@ -44,11 +44,12 @@ const EYEOFF_SVG = SV('<path d="M2 2l14 14M7.5 4A7 7 0 0 1 9 3.5C13.5 3.5 16.5 9
 const GEAR_SVG = SV('<circle cx="9" cy="9" r="2.2"/><path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4"/>');
 const X_SVG = SV('<path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/>');
 const MORE_SVG = SV('<circle cx="4" cy="9" r=".8" fill="currentColor"/><circle cx="9" cy="9" r=".8" fill="currentColor"/><circle cx="14" cy="9" r=".8" fill="currentColor"/>');
+const MIN_SPACING = 4, MAX_SPACING = 80;
 const AXIS_W = 70, TIME_H = 28, SEP = 4, MIN_PANE = 40;
 
 /** Candle spacing while the time axis is dragged from x0 to x: the candle grabbed at x0 stays under the pointer. */
 export function timeScaleSpacing(spacing, x0, x, right) {
-  const from = Math.max(20, right - x0), to = Math.max(1, right - x);
+  const from = Math.max(20, right - x0), to = from + x0 - x;
   return clamp(spacing * to / from, 0.5, 80);
 }
 
@@ -113,7 +114,7 @@ export class Chart extends Emitter {
     this.legend = document.createElement('div'); this.legend.className = 'chart-legend';
     this.badges = document.createElement('div'); this.badges.className = 'chart-badges';
     this.nav = document.createElement('div'); this.nav.className = 'chart-nav';
-    this.nav.innerHTML = ['zoomout:−:Zoom out', 'zoomin:+:Zoom in', 'left:‹:Scroll left', 'right:›:Scroll right', 'reset:⟲:Reset chart view'].map(x => { const [a, t, h] = x.split(':'); return `<button data-nav="${a}" title="${h}">${t}</button>`; }).join('');
+    this.nav.innerHTML = ['zoomout:−:Zoom out', 'zoomin:+:Zoom in', 'left:‹:Scroll left', 'right:›:Scroll right', 'reset:⟲:Reset chart view'].map(x => { const [a, t, h] = x.split(':'); return `<button data-nav="${a}" aria-label="${h}" title="${h}">${t}</button>`; }).join('');
     this.plus = document.createElement('button'); this.plus.className = 'chart-plus'; this.plus.textContent = '+'; this.plus.title = 'Add alert / order / line at this price';
     this.rt = document.createElement('button'); this.rt.className = 'chart-rt'; this.rt.title = 'Scroll to the most recent bar'; this.rt.style.display = 'none';
     this.rt.innerHTML = '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l4 4-4 4M9 5l4 4-4 4"/></svg>';
@@ -121,24 +122,51 @@ export class Chart extends Emitter {
     this.rt.addEventListener('pointerdown', e => e.stopPropagation());
     this.rt.addEventListener('click', e => { e.stopPropagation(); this.scrollToEnd(); this.emit('viewport', this.visibleRange()); });
     this.nav.addEventListener('click', e => { const a = e.target.closest('[data-nav]')?.dataset.nav; if (!a) return; const v = this.view;
-      if (a === 'zoomin' || a === 'zoomout') { const anchor = this.n - 1, ax = this.xOf(anchor); v.spacing = clamp(v.spacing * (a === 'zoomin' ? 1.25 : 0.8), 0.5, 80); v.end = anchor + (this.plotX0 + this.plotW - v.spacing / 2 - ax) / v.spacing; }
+      if (a === 'zoomin' || a === 'zoomout') return this.zoomBy(a === 'zoomin' ? 1.25 : 0.8);
       if (a === 'left' || a === 'right') v.end += (a === 'left' ? -1 : 1) * Math.max(3, this.plotW / v.spacing / 6);
       if (a === 'reset') this.fit();
-      this._userView(); this.invalidate(); this.emit('viewport', this.visibleRange()); });
+      this._viewportChanged(); });
     this.plus.addEventListener('pointerdown', e => e.stopPropagation());
     this.plus.addEventListener('click', e => { e.stopPropagation(); this.emit('plus', this._plusPrice, e); });
     this.el.addEventListener('pointerleave', () => { this.plus.style.display = 'none'; });
     this.ctx = this.cv.getContext('2d'); this.tctx = this.top.getContext('2d');
     const t = this.top;
-    t.addEventListener('pointerdown', e => this._down(e));
-    t.addEventListener('pointermove', e => this._move(e));
-    t.addEventListener('pointerup', e => this._up(e));
+    // Coalesce passive hover only. Drawing and order drags need the full pointer stream.
+    this._touches = new Map();
+    const primary = e => e.pointerType !== 'touch' || this._touches.has(e.pointerId);
+    const clearHover = () => { cancelAnimationFrame(this._hoverFrame); this._hoverFrame = 0; };
+    t.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' && this._touchDown(e)) return;
+      clearHover();
+      this._down(e);
+    });
+    t.addEventListener('pointermove', e => {
+      if (!primary(e)) return;
+      if (e.pointerType === 'touch' && this._touchMove(e)) return;
+      if (this._drag || e.buttons) return this._move(e);
+      this._pointer = e;
+      if (!this._hoverFrame) this._hoverFrame = requestAnimationFrame(() => {
+        this._hoverFrame = 0;
+        this._move(this._pointer);
+      });
+    });
+    t.addEventListener('pointerup', e => {
+      if (!primary(e)) return;
+      if (e.pointerType === 'touch' && this._touchEnd(e)) return;
+      this._up(e);
+    });
     const cancelTrade = e => {
+      if (!primary(e)) return;
+      if (e.pointerType === 'touch' && this._touchEnd(e)) return;
+      if (['pan', 'pscale', 'tscale', 'sep'].includes(this._drag?.kind)) {
+        this._drag = null;
+        t.style.cursor = 'crosshair';
+      }
       if (this._drag?.pointerId === e.pointerId) this.cancelHostedTradeDrag();
     };
     t.addEventListener('pointercancel', cancelTrade);
     t.addEventListener('lostpointercapture', cancelTrade);
-    t.addEventListener('pointerleave', () => { if (!this._drag) { this.hover = null; this._drawTop(); this.emit('crosshair', null); this._legend(); } });
+    t.addEventListener('pointerleave', () => { clearHover(); if (!this._drag) { this.hover = null; this._drawTop(); this.emit('crosshair', null); this._legend(); } });
     t.addEventListener('wheel', e => this._wheel(e), { passive: false });
     t.addEventListener('dblclick', e => this._dbl(e));
     t.addEventListener('contextmenu', e => { e.preventDefault(); this.emit('contextmenu', this._hit(e), e); });
@@ -158,7 +186,7 @@ export class Chart extends Emitter {
     });
   }
 
-  destroy() { this._ro.disconnect(); cancelAnimationFrame(this._raf); this.el.innerHTML = ''; this._h = {}; }
+  destroy() { this._ro.disconnect(); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._hoverFrame); this.el.innerHTML = ''; this._h = {}; }
 
   resize() {
     const r = this.el.getBoundingClientRect();
@@ -199,7 +227,8 @@ export class Chart extends Emitter {
 
   _atEnd() { return this.view.end >= this.bars.time.length - 1 - 0.5; }
   /** New bars move the view only while following; a pan in progress moves with it so the drag stays under the mouse. */
-  _shiftView(k) { this.view.end += k; if (this._drag?.kind === 'pan') this._drag.end += k; }
+  _shiftView(k) { this.view.end += k; if (['pan', 'tscale'].includes(this._drag?.kind)) this._drag.end += k;
+    if (this._drag?.kind === 'pinch') this._drag.anchor += k; }
   followNewBars(n0) { if (this.follow && this.settings.autoScroll && this.n !== n0) { this._shiftView(this.n - n0); this.invalidate(); } }
   /** Bars of empty space right of the last bar (negative: scrolled back in history). */
   get rightGap() { return this.view.end - (this.n - 1); }
@@ -296,18 +325,51 @@ export class Chart extends Emitter {
   }
 
   // ------------------------------------------------------------------ viewport
-  get plotW() { return this.W - AXIS_W - (this.settings.leftAxis ? AXIS_W : 0); }
+  get plotW() { return Math.max(1, this.W - AXIS_W - (this.settings.leftAxis ? AXIS_W : 0)); }
   get plotX0() { return this.settings.leftAxis ? AXIS_W : 0; }
+  // Explicit fit-all and date ranges may be denser. Ease back out of them without a jump.
+  _spacing(value, initial = this.view.spacing) {
+    return clamp(value, Math.min(initial, MIN_SPACING), MAX_SPACING);
+  }
+  _boundEnd(end) {
+    const count = this.plotW / this.view.spacing;
+    const keep = Math.min(3, this.n, count / 2);
+    return clamp(end, keep - 1, this.n - 1 + count - keep);
+  }
+  zoomBy(factor, x = this.plotX0 + this.plotW / 2) {
+    const anchor = this.indexAtX(x);
+    this.view.spacing = this._spacing(this.view.spacing * factor);
+    this.view.end += anchor - this.indexAtX(x);
+    this._viewportChanged();
+  }
+  _viewportChanged() {
+    this.view.end = this._boundEnd(this.view.end);
+    this._userView();
+    this._pendingViewport = true;
+    this.invalidate();
+  }
+  _scalePrice(p, min, max, factor, pivot = (min + max) / 2) {
+    const span = max - min, base = p.autoSpan || span;
+    if (!(span > 0)) return;
+    const next = clamp(span * factor, base / 64, base * 12);
+    const lo = pivot + (min - pivot) * next / span;
+    if (!Number.isFinite(lo + next) || lo + next <= lo) return;
+    p.autoSpan = base;
+    p.auto = false;
+    p.min = lo;
+    p.max = lo + next;
+    this.invalidate();
+  }
   fit() {
     const n = this.n;
-    this.view.spacing = clamp(this.plotW / Math.min(Math.max(n, 20), 160), 2, 40);
-    this.view.end = n - 1 + this.settings.rightOffset;
+    this.view.spacing = clamp(this.plotW / Math.min(Math.max(n + this.settings.rightOffset, 20), 160), MIN_SPACING, 40);
+    this.view.end = this._boundEnd(n - 1 + this.settings.rightOffset);
     for (const p of this.panes) p.auto = true;
     this.follow = true; this._rtShow();
     this.invalidate();
   }
   fitAll() { const n = this.n; this.view.spacing = clamp(this.plotW / Math.max(n + this.settings.rightOffset, 10), 0.5, 40); this.view.end = n - 1 + this.settings.rightOffset; this.follow = true; this._rtShow(); this.invalidate(); }
-  scrollToEnd() { this.view.end = this.n - 1 + this.settings.rightOffset; this.follow = true; this._rtShow(); this.invalidate(); }
+  scrollToEnd() { this.view.end = this._boundEnd(this.n - 1 + this.settings.rightOffset); this.follow = true; this._rtShow(); this.invalidate(); }
   goToTime(t) { const i = this.timeToIndex(t); this.view.end = i + Math.floor(this.plotW / this.view.spacing / 2); this._userView(); this.invalidate(); }
   setVisibleRange(t0, t1) {
     const a = this.timeToIndex(t0), b = this.timeToIndex(t1);
@@ -431,7 +493,7 @@ export class Chart extends Emitter {
       }
       if (lo === Infinity) { lo = 0; hi = 1; }
       if (hi - lo < 1e-9) { const d = Math.abs(hi) * 0.01 || 1; lo -= d; hi += d; }
-      p.min = lo; p.max = hi;
+      p.min = lo; p.max = hi; p.autoSpan = hi - lo;
     }
   }
 
@@ -447,6 +509,20 @@ export class Chart extends Emitter {
       if (inst._vk !== k) { inst._vk = k; this._calcOne(inst); }
     }
     this._autoscale();
+    if (this._pendingViewport) {
+      this._pendingViewport = false;
+      this.emit('viewport', this.visibleRange());
+    }
+    if (this.hover && !this.hover.synced && !this._drag) {
+      const h = this.hover;
+      h.i = Math.round(this.indexAtX(h.x));
+      h.pane = this.paneAt(h.y);
+      h.price = this.priceAt(h.pane, h.y);
+      h.t = this.indexToTime(h.i);
+      if (h.area === 'plot' && h.pane.id === 'main') this._plusPrice = h.price;
+      delete h.snapY;
+      this._snap(h);
+    }
     const c = this.ctx, th = this.theme, dpr = this.dpr;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.fillStyle = th.bg; c.fillRect(0, 0, this.W, this.H);
@@ -861,6 +937,54 @@ export class Chart extends Emitter {
     return true;
   }
 
+  _touchDown(e) {
+    const touches = this._touches;
+    const h = this._hit(e);
+    if (!touches.size) {
+      touches.set(e.pointerId, h);
+      return false; // Ordinary single-pointer tools, axes and pan.
+    }
+    // Never steal a drawing, pane resize, alert or order drag.
+    if (touches.size !== 1 || this._drag?.kind !== 'pan' || h.area !== 'plot') return true;
+    this.top.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, h);
+    const [a, b] = touches.values();
+    this._drag = {
+      kind: 'pinch', spacing: this.view.spacing,
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+      anchor: this.indexAtX((a.x + b.x) / 2),
+    };
+    this.hover = null;
+    this.plus.style.display = 'none';
+    this.emit('crosshair', null);
+    this.invalidate();
+    return true;
+  }
+
+  _touchMove(e) {
+    this._touches.set(e.pointerId, this._hit(e));
+    const d = this._drag;
+    if (d?.kind !== 'pinch') return false;
+    const [a, b] = this._touches.values();
+    const distance = Math.hypot(a.x - b.x, a.y - b.y);
+    // TradingView touch calibration: ~34% more spacing per 60 CSS pixels.
+    this.view.spacing = this._spacing(d.spacing * Math.exp((distance - d.distance) / 205), d.spacing);
+    this.view.end += d.anchor - this.indexAtX((a.x + b.x) / 2);
+    this._viewportChanged();
+    return true;
+  }
+
+  _touchEnd(e) {
+    this._touches.delete(e.pointerId);
+    if (this._drag?.kind !== 'pinch') return false;
+    // Either finger can lift first. Rebase the pan and suppress a tap on release.
+    const [h] = this._touches.values();
+    const pane = h.pane;
+    this._drag = { kind: 'pan', x: h.x, y: h.y, end: this.view.end,
+      pane, min: pane.min, max: pane.max, moved: true };
+    return true;
+  }
+
   _down(e) {
     if (this.trading?.hosted && this._drag?.kind === 'trading' && this._drag.pointerId !== e.pointerId) return;
     this.top.setPointerCapture(e.pointerId);
@@ -880,8 +1004,8 @@ export class Chart extends Emitter {
     if (e.button === 0 && h.area === 'plot' && this.drawings?.pointerDown(h, e)) { this._drag = { kind: 'drawing' }; return; }
     if (e.button !== 0) return;
     if (h.sep >= 0) { this._drag = { kind: 'sep', k: h.sep, y: h.y, h0: this.panes[h.sep].h, h1: this.panes[h.sep + 1].h }; return; }
-    if (h.area === 'price') { this._drag = { kind: 'pscale', cx: e.clientX, cy: e.clientY, y: h.y, pane: h.pane, min: h.pane.min, max: h.pane.max }; h.pane.auto = false; return; }
-    if (h.area === 'time') { this._drag = { kind: 'tscale', cx: e.clientX, cy: e.clientY, x: h.x, sp: this.view.spacing }; return; }
+    if (h.area === 'price') { this._drag = { kind: 'pscale', cx: e.clientX, cy: e.clientY, y: h.y, pane: h.pane, min: h.pane.min, max: h.pane.max }; return; }
+    if (h.area === 'time') { this._drag = { kind: 'tscale', cx: e.clientX, cy: e.clientY, x: h.x, end: this.view.end, sp: this.view.spacing }; return; }
     this._drag = { kind: 'pan', x: h.x, y: h.y, end: this.view.end, pane: h.pane, min: h.pane.min, max: h.pane.max, moved: false };
   }
   _move(e) {
@@ -902,21 +1026,44 @@ export class Chart extends Emitter {
       this.panes[d.k].h = clamp(d.h0 + dh, 0.05 * total, tot - 0.05 * total); this.panes[d.k + 1].h = tot - this.panes[d.k].h;
       this.invalidate(); return;
     }
-    if (d?.kind === 'pscale' && !this.settings.lockScale) {
-      const f = Math.exp((h.y - d.y) / 120), mid = (d.min + d.max) / 2, half = (d.max - d.min) / 2 * f;
-      d.pane.min = mid - half; d.pane.max = mid + half; this.invalidate(); return;
+    if (d?.kind === 'pscale') {
+      if (!this.settings.lockScale && (d.scaled || Math.abs(h.y - d.y) > 2)) {
+        d.scaled = true;
+        this._scalePrice(d.pane, d.min, d.max, Math.exp((h.y - d.y) / 180));
+      }
+      return;
     }
-    if (d?.kind === 'tscale') {   // TradingView: the right edge stays, the grabbed candle follows the pointer (right = squeeze, left = stretch)
-      this.view.spacing = timeScaleSpacing(d.sp, d.x, h.x, this.plotX0 + this.plotW);
-      this._userView(); this.invalidate(); this.emit('viewport', this.visibleRange()); return;
+    if (d?.kind === 'tscale') {
+      this.view.end = d.end;
+      this.view.spacing = this._spacing(timeScaleSpacing(d.sp, d.x, h.x, this.plotX0 + this.plotW), d.sp);
+      this._viewportChanged();
+      return;
     }
     if (d?.kind === 'pan') {
-      const dx = h.x - d.x; if (Math.abs(dx) > 2 || Math.abs(h.y - d.y) > 2) d.moved = true;
-      this.view.end = clamp(d.end - dx / this.view.spacing, -5, this.n - 1 + 0.9 * this.plotW / this.view.spacing);
-      if (d.moved) this._userView();
-      if (!d.pane.auto) { const dy = (h.y - d.y) / (d.pane.height * 0.84) * (d.max - d.min); d.pane.min = d.min + dy; d.pane.max = d.max + dy; }
+      const dx = h.x - d.x, dy = h.y - d.y;
+      if (!d.moved && Math.hypot(dx, dy) <= 2) return;
+      d.moved = true;
+      this.view.end = d.end - dx / this.view.spacing;
+      const p = d.pane;
+      // Ignore small vertical drift during a horizontal history scrub.
+      if (!this.settings.lockScale && p.auto && Math.abs(dy) > Math.max(5, Math.abs(dx) * 0.2)) {
+        p.auto = false;
+        d.min = p.min; d.max = p.max;
+      }
+      if (!p.auto && !this.settings.lockScale) {
+        const [top, bottom] = this._pads(p);
+        const direction = p.id === 'main' && this.settings.inverted ? -1 : 1;
+        const shift = direction * dy * (d.max - d.min) / Math.max(1, p.height * (1 - top - bottom));
+        p.min = d.min + shift; p.max = d.max + shift;
+      }
       this.top.style.cursor = 'grabbing';
-      this.invalidate(); this.emit('viewport', this.visibleRange());
+      if (this.hover) {
+        this.hover = null;
+        this.plus.style.display = 'none';
+        this.emit('crosshair', null);
+      }
+      this._viewportChanged();
+      return;
     }
     this.hover = this._snap(h);
     const alh = h.area === 'plot' && (!this.drawings || ['cursor', 'cross', 'dot'].includes(this.drawings.tool)) ? alertAt(this._alertHit, h.x, h.y) : null;
@@ -949,6 +1096,14 @@ export class Chart extends Emitter {
     if (d?.kind === 'drawing') { this.drawings.pointerUp(this._snap(this._hit(e)), e); this.invalidate(); return; }
     if (d?.kind === 'trading') { this.trading.pointerUp(this._hit(e), e); this.invalidate(); return; }
     if (d?.kind === 'alert') { if (d.moved && d.a.price !== d.price0) this.emit('alertline', 'move', d.a, d.a.price, d.price0); else if (!d.moved && d.part === 'label') this.emit('alertline', 'edit', d.a); this.invalidate(); return; }
+    if (d?.kind === 'pan' && d.moved && e.pointerType === 'mouse') {
+      const h = this._hit(e);
+      if (h.area === 'plot' && h.x >= 0 && h.y >= 0) {
+        this.hover = this._snap(h);
+        this._updatePlus(h);
+        this.invalidate();
+      }
+    }
     if (d?.kind === 'pan' && !d.moved) this.emit('click', this._hit(e), e);
     // a plain click on an axis is a click outside the selected drawing (dragging one to rescale keeps it selected)
     if ((d?.kind === 'pscale' || d?.kind === 'tscale') && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 4) this.drawings?.deselect();
@@ -956,24 +1111,26 @@ export class Chart extends Emitter {
   _wheel(e) {
     e.preventDefault();
     const h = this._hit(e);
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.H : 1;
+    const delta = clamp(e.deltaY * unit, -120, 120);
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
-      const dx = (e.shiftKey ? e.deltaY : e.deltaX);
-      this.view.end = clamp(this.view.end + dx / this.view.spacing, -5, this.n - 1 + 0.9 * this.plotW / this.view.spacing);
-    } else if (h.area === 'price' && !this.settings.lockScale) {
-      const p = h.pane; p.auto = false; const f = Math.exp(e.deltaY / 400), mid = (p.min + p.max) / 2, half = (p.max - p.min) / 2 * f; p.min = mid - half; p.max = mid + half;
-    } else {
-      const f = Math.exp(-e.deltaY / (e.ctrlKey ? 100 : 300));
-      const anchor = this.settings.autoScroll && this._atEnd() ? this.n - 1 : this.indexAtX(h.x);
-      const ax = this.xOf(anchor);
-      this.view.spacing = clamp(this.view.spacing * f, 0.5, 80);
-      this.view.end = anchor + (this.plotX0 + this.plotW - this.view.spacing / 2 - ax) / this.view.spacing;
+      this.view.end += (e.deltaX || e.deltaY) * unit / this.view.spacing;
+      this._viewportChanged();
+    } else if (h.area === 'price') {
+      const p = h.pane;
+      if (delta && !this.settings.lockScale)
+        this._scalePrice(p, p.min, p.max, Math.exp(delta / 500), this._tf(p, h.price));
+    } else if (delta) {
+      // One wheel detent (100–120 CSS pixels) changes spacing by 10%.
+      // Fractional steps preserve trackpad precision. Ctrl+wheel carries pinch gestures.
+      const steps = clamp(delta / 100, -1, 1);
+      this.zoomBy(1.1 ** -steps, h.x);
     }
-    this._userView(); this.invalidate(); this.emit('viewport', this.visibleRange());
   }
   _dbl(e) {
     const h = this._hit(e);
     if (h.area === 'price') { h.pane.auto = true; this.invalidate(); return; }
-    if (h.area === 'time') { this.fit(); return; }
+    if (h.area === 'time') { this.fit(); this._viewportChanged(); return; }
     if (this.drawings?.dblclick(h, e)) return;
     this.emit('dblclick', h, e);
   }
@@ -983,7 +1140,7 @@ export class Chart extends Emitter {
   // ------------------------------------------------------------------ legend
   _legend() {
     if (this._pressed) return;
-    if (!this.settings.showLegend) { this.legend.innerHTML = ''; this.badges.innerHTML = ''; return; }
+    if (!this.settings.showLegend) { this.legend.innerHTML = this._legendHtml = ''; this.badges.innerHTML = this._badgeHtml = ''; return; }
     const S = this.settings, d = this.disp, n = this.n, th = this.theme;
     const i = this.hover && this.hover.i != null ? clamp(this.hover.i, 0, n - 1) : n - 1;
     const ins = this.meta.instrument;
@@ -1013,9 +1170,10 @@ export class Chart extends Emitter {
     }
     for (const cmp of this.compares) html += `<div class="lg-row lg-ind"><span style="color:${cmp.color}">${esc(cmp.label)}</span><span class="lg-tools"><button class="lg-btn" data-act="rmcompare" data-id="${esc(cmp.key)}" title="Remove">${X_SVG}</button></span></div>`;
     for (const inst of this.indicators.values()) if (inst.pane === 'main') html += this._indLegend(inst, i);
-    this.legend.innerHTML = html;
-    this.badges.innerHTML = this.panes.slice(1).map((p, k) => `<div class="pane-legend" style="top:${p.top + 4}px">${p.ind.map(id => this._indLegend(this.indicators.get(id), i)).join('')}</div>`
+    if (html !== this._legendHtml) this.legend.innerHTML = this._legendHtml = html;
+    const badges = this.panes.slice(1).map((p, k) => `<div class="pane-legend" style="top:${p.top + 4}px">${p.ind.map(id => this._indLegend(this.indicators.get(id), i)).join('')}</div>`
       + `<div class="pane-btns" style="top:${p.top + 4}px;right:${AXIS_W + 8}px">${k > 0 ? `<button data-pane="up" data-k="${k + 1}" title="Move pane up">↑</button>` : ''}${k < this.panes.length - 2 ? `<button data-pane="down" data-k="${k + 1}" title="Move pane down">↓</button>` : ''}<button data-pane="max" data-k="${k + 1}" title="${p._max ? 'Restore' : 'Maximize'} pane">${p._max ? '▭' : '□'}</button><button data-pane="close" data-k="${k + 1}" title="Remove pane">×</button></div>`).join('');
+    if (badges !== this._badgeHtml) this.badges.innerHTML = this._badgeHtml = badges;
   }
   paneAction(act, k) {
     const P = this.panes, p = P[k]; if (!p) return;

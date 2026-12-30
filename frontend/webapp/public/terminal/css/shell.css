@@ -89,3 +89,36 @@
 html.embedded { --strip: 0px; }
 html.embedded #strip { display: none; }
 html.embedded #bottom { display: none; }
+
+/* Keep the chart controls on the same rhythm as the drawing rail. */
+.tb-scroll .tb-btn:not(.pill, .round, .solid, .tf) {
+  height: 32px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+.tb-scroll .tb-btn > svg, #leftbar .lt > svg { width: 24px; height: 24px; }
+.tb-scroll .tb-btn.tf.on, #leftbar .lt.on { color: var(--accent); }
+.tb-scroll .tb-sep { margin-inline: 6px; height: 20px; }
+.chart-root .lg-ohlc { color: var(--muted); font-size: 12px; }
+.chart-root .lg-ohlc b { font-weight: 500; margin-inline: 3px 7px; }
+.chart-nav {
+  padding: 3px;
+  gap: 2px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #0002;
+  pointer-events: none;
+}
+.chart-root:hover .chart-nav, .chart-nav:focus-within { opacity: 1; pointer-events: auto; }
+.chart-nav button { background: transparent; border-radius: 5px; box-shadow: none; }
+.chart-nav button:last-child { color: var(--accent); }
+:is(.chart-nav button, .chart-rt, .tb-btn, .lt):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: none) {
+  .chart-nav { opacity: 1; pointer-events: auto; bottom: 34px; }
+  .chart-nav button { width: 34px; height: 34px; }
+  .chart-rt { bottom: 82px; }
+}
