@@ -123,7 +123,7 @@ export function Toolbar({
         <ToolButton label="Properties and layout" onClick={() => setOpen(open === "settings" ? null : "settings")} buttonRef={settingsRef}>
           {I.settings}
         </ToolButton>
-        <div className="ml-1.5 flex h-7 overflow-hidden rounded-md bg-ex-accent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+        <div className="ml-1.5 flex h-7 overflow-hidden rounded-md bg-ex-accent text-ex-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
           <button type="button" onClick={onNew} className="px-2.5 text-label font-semibold hover:bg-white/10">
             New
           </button>

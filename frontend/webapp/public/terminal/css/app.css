@@ -1,12 +1,21 @@
 :root {
   --frame: #2a2a2a; --bg: #0f0f0f; --bg2: #1e1e1e; --bg3: #2a2a2a; --bg4: #363a45; --border: #2a2e39; --text: #dbdbdb; --muted: #8a8a8a;
-  --accent: #2962ff; --accent2: #5b8cff; --up: #089981; --down: #f23645; --warn: #f59e0b; --info: #2962ff; --contrast: #ffffff; --contrast-text: #000;
+  --accent: #2962ff; --accent2: #5b8cff; --up: #089981; --down: #f23645; --warn: #f59e0b; --info: #2962ff; --contrast: #ffffff; --contrast-text: #000; --on-accent: #fff; --buy: #2962ff;
   --shadow: 0 4px 24px rgba(0,0,0,.55); --r: 6px; --top: 38px; --left: 52px; --strip: 45px;
   font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif; font-size: 14px; color-scheme: dark;
 }
 :root[data-theme="light"] {
   --frame: #e0e3eb; --bg: #ffffff; --bg2: #ffffff; --bg3: #f0f3fa; --bg4: #e0e3eb; --border: #e0e3eb; --text: #131722; --muted: #6a6d78;
   --accent: #2962ff; --accent2: #1e53e5; --contrast: #131722; --contrast-text: #fff; --shadow: 0 4px 24px rgba(19,23,34,.18); color-scheme: light;
+}
+/* Mono style (the app's Themes dialog): neutral greys, the text colour as the accent; buy stays blue. */
+:root[data-style="mono"][data-theme="dark"] {
+  --frame: #262626; --bg: #0a0a0a; --bg2: #171717; --bg3: #262626; --bg4: #333336; --border: #222224; --text: #fafafa; --muted: #8a8a8a;
+  --accent: #fafafa; --accent2: #d4d4d8; --info: #3b82f6; --on-accent: #0a0a0a;
+}
+:root[data-style="mono"][data-theme="light"] {
+  --frame: #e5e5e5; --bg: #ffffff; --bg2: #ffffff; --bg3: #f4f4f5; --bg4: #e5e5e5; --border: #e5e5e5; --text: #09090b; --muted: #67676f;
+  --accent: #09090b; --accent2: #3f3f46; --info: #3b82f6; --on-accent: #fff;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
@@ -19,7 +28,7 @@ svg { flex-shrink: 0; }
 .wrap { flex-wrap: wrap; }
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--border); background: var(--bg3); cursor: pointer; white-space: nowrap; }
 .btn:hover { background: var(--bg4); } .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; } .btn.primary:hover { background: var(--accent2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } .btn.primary:hover { background: var(--accent2); }
 .btn.danger { background: transparent; border-color: var(--down); color: var(--down); } .btn.sm { height: 24px; padding: 0 8px; font-size: 12px; }
 .btn.buy { background: var(--up); border-color: var(--up); color: #fff; } .btn.sell { background: var(--down); border-color: var(--down); color: #fff; }
 .input, .select, textarea.input { height: 30px; padding: 0 9px; border-radius: var(--r); border: 1px solid var(--border); background: var(--bg); outline: none; min-width: 0; }
@@ -180,7 +189,7 @@ input[type=color].swatch { background: none; } input[type=color]::-webkit-color-
 #status { display: none !important; }
 .btn { height: 34px; border-radius: 6px; padding: 0 16px; font-size: 14px; background: transparent; border: 1px solid var(--border); }
 .btn:hover { background: var(--bg3); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; } .btn.primary:hover { background: var(--accent2); border-color: var(--accent2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } .btn.primary:hover { background: var(--accent2); border-color: var(--accent2); }
 .btn.contrast { background: var(--contrast); border-color: var(--contrast); color: var(--contrast-text); }
 .btn.sm { height: 28px; padding: 0 10px; font-size: 13px; }
 .btn.buy { background: var(--up); border-color: var(--up); } .btn.sell { background: var(--down); border-color: var(--down); }
@@ -389,9 +398,9 @@ select.ss-pill { appearance: auto; }
 .chart-nav button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: color-mix(in srgb, var(--bg3) 85%, transparent); color: var(--text); cursor: pointer; font-size: 16px; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .chart-nav button:hover { background: var(--bg4); }
 .chart-plus { position: absolute; display: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg2); color: var(--text); font-size: 14px; line-height: 1; cursor: pointer; z-index: 5; padding: 0; }
-.chart-plus:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.chart-plus:hover { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .chart-rt { position: absolute; right: 78px; bottom: 40px; width: 26px; height: 26px; place-items: center; border-radius: 6px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg2) 92%, transparent); color: var(--text); cursor: pointer; z-index: 5; padding: 0; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
-.chart-rt:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.chart-rt:hover { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .pane-btns { position: absolute; display: none; gap: 2px; z-index: 3; } .chart-root:hover .pane-btns { display: flex; }
 .pane-btns button { width: 22px; height: 22px; border: 0; border-radius: 4px; background: var(--bg3); color: var(--text); cursor: pointer; font-size: 12px; } .pane-btns button:hover { background: var(--bg4); }
 .chart-badges .pane-legend, .chart-badges .pane-btns { pointer-events: auto; }

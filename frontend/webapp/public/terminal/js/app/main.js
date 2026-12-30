@@ -59,6 +59,12 @@ class App extends Emitter {
     this.drawingTools = TOOLS;   // for the web app's Objects panel (drawing names)
     this.embedded = EMBEDDED; this.liquidity = EMBEDDED ? new Liquidity(this) : null;   // inside the web app's Chart page (app/embed.js)
     document.documentElement.dataset.theme = this.theme;
+    // The app's style (Graphite or Mono) can change while this frame is open.
+    addEventListener('storage', e => {
+      if (e.key !== 'terminal.style') return;
+      document.documentElement.dataset.style = e.newValue || 'graphite';
+      for (const c of this.cells) c.chart.invalidate();
+    });
     this.applyBrand();
   }
     applyBrand() {

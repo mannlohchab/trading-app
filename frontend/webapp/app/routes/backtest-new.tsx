@@ -212,7 +212,7 @@ export default function NewBacktestPage() {
           <Link to="/backtests" className="flex h-10 items-center rounded-full border border-ex-border bg-ex-panel px-4 text-body text-ex-text hover:bg-ex-panel-2">
             Cancel
           </Link>
-          <button type="submit" disabled={saving} className="flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60">
+          <button type="submit" disabled={saving} className="flex h-10 items-center rounded-full bg-ex-accent px-5 text-body font-medium text-ex-on-accent hover:bg-ex-accent-hover disabled:opacity-60">
             {saving ? "Creating…" : "Create session"}
           </button>
         </div>

@@ -5,7 +5,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { readLandingTheme } from "../auth/landing-theme";
-import { currentTheme, onThemeChange } from "../../lib/theme";
+import { currentTheme, onThemeChange, useStyle } from "../../lib/theme";
 import { ParticleField, type FieldColors, type FieldScene } from "./ParticleField";
 import "./bg.css";
 
@@ -33,12 +33,13 @@ function useResolvedTheme() {
 export function AppBackground() {
   const { pathname } = useLocation();
   const theme = useResolvedTheme();
+  const style = useStyle();
   const path = pathname.replace(/\/+$/, "");
   // A journal page (/journals/:id) keeps the list's field.
   const page = PAGES[path] ?? PAGES[`/${path.split("/")[1]}`] ?? FALLBACK;
   const colors = useMemo<FieldColors>(() => (theme === "light" ? LIGHT_COLORS : readLandingTheme()), [theme]);
-  // /home and /portfolio draw their own backgrounds instead of the particle field.
-  if (path === "/home" || path === "/portfolio" || path === "/portfolio/analytics") return null;
+  // /home and /portfolio draw their own backgrounds instead of the particle field. Mono is flat.
+  if (style === "mono" || path === "/home" || path === "/portfolio" || path === "/portfolio/analytics") return null;
 
   return (
     <>

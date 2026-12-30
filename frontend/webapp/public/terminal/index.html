@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TradingGurukul</title>
 <script>/* the saved theme before first paint, so a light screen does not flash dark */
-try { document.documentElement.dataset.theme = localStorage.getItem('terminal.theme') || 'dark'; } catch (_) {}</script>
+try {
+  document.documentElement.dataset.theme = localStorage.getItem('terminal.theme') || 'dark';
+  document.documentElement.dataset.style = localStorage.getItem('terminal.style') || 'graphite';
+} catch (_) {}</script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/panels-market.css">

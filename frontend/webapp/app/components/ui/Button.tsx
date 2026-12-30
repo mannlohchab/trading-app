@@ -5,7 +5,7 @@ const VARIANTS = {
   /* Lit from above: a top highlight, a soft blue glow on hover and a light sweep. White on the
      base accent keeps 4.8:1; the gradient only lightens the top edge. */
   primary:
-    "sheen bg-ex-accent bg-gradient-to-b from-white/[0.12] to-transparent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_color-mix(in_srgb,var(--color-ex-shade)_45%,transparent)] hover:bg-ex-accent-hover hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_8px_24px_-8px_rgba(0,113,227,0.75)]",
+    "sheen bg-ex-accent bg-gradient-to-b from-white/[0.12] to-transparent text-ex-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_color-mix(in_srgb,var(--color-ex-shade)_45%,transparent)] hover:bg-ex-accent-hover hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_8px_24px_-8px_rgba(0,113,227,0.75)] mono:bg-none mono:shadow-none mono:hover:shadow-none",
   outline:
     "border border-ex-border-strong bg-fg/[0.02] text-ex-text shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-ex-field hover:bg-ex-panel-2",
   ghost: "text-ex-text hover:bg-ex-panel-2",

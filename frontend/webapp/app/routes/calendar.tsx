@@ -19,7 +19,7 @@ const IMPACTS: { id: Impact; label: string; dot: string }[] = [
 const dot = (impact: Impact | null) => IMPACTS.find((i) => i.id === impact)?.dot ?? "bg-ex-muted";
 const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
 const chip = (on: boolean) =>
-  `h-8 rounded-full border px-3 text-body ${on ? "border-ex-accent bg-ex-accent text-white" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
+  `h-8 rounded-full border px-3 text-body ${on ? "border-ex-accent bg-ex-accent text-ex-on-accent" : "border-ex-border bg-ex-panel text-ex-text hover:bg-ex-panel-2"}`;
 const glassOn = (on: boolean) =>
   on
     ? "cal-glass lg-rim relative text-ex-text"
@@ -286,7 +286,7 @@ export default function CalendarPage() {
 
       <h2 className="mt-5 text-control font-semibold text-ex-text">
         {fmt(selected, { weekday: "long", day: "numeric", month: "long" })}
-        {selected === today && <span className="ml-2 rounded-full bg-ex-accent px-2 py-0.5 text-micro font-medium text-white">Today</span>}
+        {selected === today && <span className="ml-2 rounded-full bg-ex-accent px-2 py-0.5 text-micro font-medium text-ex-on-accent">Today</span>}
       </h2>
 
       <div className="mt-2">

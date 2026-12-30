@@ -120,7 +120,7 @@ function TradeEditor({ sessionId, trade, currency, playbooks, onSaved }: { sessi
         </fieldset>
       )}
       <div className="mt-4 flex items-center gap-3">
-        <button type="button" onClick={save} disabled={state === "saving"} className="h-9 rounded-full bg-ex-accent px-5 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-60">
+        <button type="button" onClick={save} disabled={state === "saving"} className="h-9 rounded-full bg-ex-accent px-5 text-body font-medium text-ex-on-accent hover:bg-ex-accent-hover disabled:opacity-60">
           {state === "saving" ? "Saving…" : "Save"}
         </button>
         {state === "saved" && <span className="text-label text-ex-up">Saved</span>}

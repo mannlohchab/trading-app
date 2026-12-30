@@ -26,14 +26,16 @@ function readTheme() {
   // up/down text colours.
   const up = token("candle-up", "#2ebd85");
   const down = token("candle-down", "#f6465d");
-  const accent = token("accent", "#2962ff");
+  const mono = typeof document !== "undefined" && document.documentElement.dataset.style === "mono";
+  // Drawings and lines on the chart stay blue in Mono, where the app accent is black or white.
+  const accent = mono ? "#3b82f6" : token("accent", "#2962ff");
   const muted = token("muted", "#8c8f9a");
   const bg = token("chart-bg", "#0b0b0d");
   return {
     light,
     bg,
     /** Top of the canvas's vertical gradient: a breath lighter (dark) or the same white (light). */
-    bgTop: light ? bg : "#101114",
+    bgTop: light || mono ? bg : "#101114",
     grid: token("grid", "#1e222d"),
     /** Vertical grid lines are fainter than horizontal ones, so price levels read first. */
     gridVert: withAlpha(token("grid", "#1e222d"), light ? 0.7 : 0.6),

@@ -104,7 +104,7 @@
 .tvp .btn { height: 34px; padding: 0 14px; border-radius: 6px; font-size: 13px; font-weight: 500; }
 .tvp .btn:not(.primary):not(.buy):not(.sell):not(.danger) { background: transparent; border: 1px solid var(--border); color: var(--text); }
 .tvp .btn:not(.primary):not(.buy):not(.sell):not(.danger):hover { background: var(--bg3); }
-.tvp .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tvp .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .tvp .btn.primary:hover { background: color-mix(in srgb, var(--accent) 86%, #000); }
 .tvp .btn.sm, .tvp-head .btn { height: 28px; padding: 0 10px; font-size: 13px; }
 .tvp .btn.danger { background: transparent; border: 1px solid var(--down); color: var(--down); }
@@ -190,7 +190,7 @@
 .options .tbl td { position: relative; height: 32px; padding: 0 10px; }
 .options .tbl td.options-itm { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .options .tbl tr.options-atm td { border-top: 1px solid var(--accent); border-bottom: 1px solid var(--accent); }
-.options .tbl tr.options-atm td.options-strike { background: var(--accent); color: #fff; }
+.options .tbl tr.options-atm td.options-strike { background: var(--accent); color: var(--on-accent); }
 .options-oibar { position: absolute; top: 6px; bottom: 6px; opacity: 0.2; pointer-events: none; border-radius: 2px; }
 .options-oibar-ce { right: 0; background: var(--down); }
 .options-oibar-pe { left: 0; background: var(--up); }
@@ -286,7 +286,7 @@
 .journal-tags { gap: 6px !important; }
 .journal-tags .chip { cursor: pointer; height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
 .journal-tags .chip:hover { background: var(--bg4); }
-.journal-tags .chip.active { background: var(--accent); color: #fff; }
+.journal-tags .chip.active { background: var(--accent); color: var(--on-accent); }
 
 /* ---------- paper trading */
 .paper-chip { margin-left: 4px; color: var(--muted); }

@@ -6,7 +6,7 @@ import { displayName, useAuth } from "../../lib/auth";
 import { Logo } from "../Logo";
 import { useDismiss } from "../ui/dismiss";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
-import { ThemeSwitcher } from "../ui/ThemeSwitcher";
+import { AppearanceDialog } from "../ui/AppearanceDialog";
 
 const COLLAPSED_KEY = "app.sidebarCollapsed";
 
@@ -183,7 +183,7 @@ export function Sidebar() {
             style={{ transform: `translateY(${activeIndex * ROW_STRIDE}px)` }}
           >
             {/* .aurora-ring sets position: relative, so it can't sit on the absolute wrapper itself. */}
-            <span className="lg aurora-ring block size-full rounded-[10px]" />
+            <span className="nav-pill lg aurora-ring block size-full rounded-[10px] mono:rounded-md" />
           </span>
         )}
         {NAV.map((item, i) => (
@@ -193,7 +193,7 @@ export function Sidebar() {
               aria-current={i === activeIndex ? "page" : undefined}
               viewTransition
               title={collapsed ? item.label : item.hint}
-              className={`press press--soft icon-nudge group relative flex h-9 items-center gap-3 rounded-[10px] text-[13.5px] ${collapsed ? "justify-center" : "px-2.5"} ${
+              className={`press press--soft icon-nudge group relative flex h-9 items-center gap-3 rounded-[10px] text-[13.5px] mono:rounded-md ${collapsed ? "justify-center" : "px-2.5"} ${
                 i === activeIndex ? "font-medium text-ex-text [&>svg]:text-ex-glow" : "text-ex-text-2 hover:bg-fg/[0.05] hover:text-ex-text"
               }`}
             >
@@ -217,6 +217,7 @@ function Account({ collapsed }: { collapsed: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), [ref]);
+  const [appearance, setAppearance] = useState(false);
   if (!user) return null;
   const name = displayName(user);
 
@@ -229,7 +230,7 @@ function Account({ collapsed }: { collapsed: boolean }) {
         onClick={() => setOpen((o) => !o)}
         className={`press press--soft group flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left hover:bg-fg/[0.05] ${collapsed ? "justify-center" : ""}`}
       >
-        <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-ex-raised to-ex-panel-2 text-label font-semibold text-ex-text ring-1 ring-fg/10 transition-shadow duration-300 group-hover:shadow-[0_0_0_2px_rgba(255,138,61,0.35),0_0_16px_rgba(232,54,79,0.35)]">
+        <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-ex-raised to-ex-panel-2 text-label font-semibold text-ex-text ring-1 ring-fg/10 transition-shadow duration-300 group-hover:shadow-[0_0_0_2px_rgba(255,138,61,0.35),0_0_16px_rgba(232,54,79,0.35)] mono:bg-none mono:bg-ex-hover mono:group-hover:shadow-none">
           {name.slice(0, 1).toUpperCase()}
         </span>
         {!collapsed && (
@@ -245,10 +246,13 @@ function Account({ collapsed }: { collapsed: boolean }) {
             <div className="truncate text-label text-ex-muted">{user.email}</div>
           </div>
           <MenuSeparator />
-          <div className="px-2 pb-1.5 pt-1" role="presentation">
-            <div className="px-1 pb-1.5 text-micro font-medium uppercase tracking-wider text-ex-muted">Appearance</div>
-            <ThemeSwitcher inMenu />
-          </div>
+          <MenuItem
+            label="Appearance…"
+            onSelect={() => {
+              setOpen(false);
+              setAppearance(true);
+            }}
+          />
           <MenuSeparator />
           <MenuItem
             label="Log out"
@@ -262,6 +266,7 @@ function Account({ collapsed }: { collapsed: boolean }) {
           />
         </Menu>
       )}
+      <AppearanceDialog open={appearance} onClose={() => setAppearance(false)} />
     </div>
   );
 }

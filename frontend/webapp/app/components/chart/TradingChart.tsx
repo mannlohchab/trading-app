@@ -826,7 +826,7 @@ export function TradingChart({
                     <button
                       type="button"
                       onClick={() => setHistoryAttempt((n) => n + 1)}
-                      className="mt-3 h-7 rounded bg-ex-accent px-3 text-label font-medium text-white hover:bg-ex-accent-hover"
+                      className="mt-3 h-7 rounded bg-ex-accent px-3 text-label font-medium text-ex-on-accent hover:bg-ex-accent-hover"
                     >
                       Try again
                     </button>

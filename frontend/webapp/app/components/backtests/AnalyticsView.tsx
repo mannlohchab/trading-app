@@ -133,7 +133,7 @@ function Breakdowns({ analytics: a, currency, playbookNames, timezone }: { analy
       <h2 className="text-control font-semibold text-ex-text">Breakdown</h2>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {available.map(([k, name]) => (
-          <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={active === k} className={`h-7 rounded-full px-3 text-label ${active === k ? "bg-ex-accent text-white" : "border border-ex-border text-ex-muted hover:text-ex-text"}`}>
+          <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={active === k} className={`h-7 rounded-full px-3 text-label ${active === k ? "bg-ex-accent text-ex-on-accent" : "border border-ex-border text-ex-muted hover:text-ex-text"}`}>
             {k === "hour" ? `Hour (${timezone || "UTC"})` : name}
           </button>
         ))}

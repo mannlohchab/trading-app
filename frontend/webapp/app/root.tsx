@@ -85,7 +85,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="h-8 rounded bg-ex-accent px-3 text-body font-medium text-white hover:bg-ex-accent-hover"
+            className="h-8 rounded bg-ex-accent px-3 text-body font-medium text-ex-on-accent hover:bg-ex-accent-hover"
           >
             Reload
           </button>

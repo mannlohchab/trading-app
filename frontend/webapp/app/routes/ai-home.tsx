@@ -187,7 +187,7 @@ export default function AiHome() {
                 onClick={() => void send(s.prompt)}
                 className="lift lg lg--strong spotlight spotlight--aurora group flex items-start gap-3 rounded-2xl px-3.5 py-3 text-left"
               >
-                <span className={`icon-pop grid size-8 shrink-0 place-items-center rounded-[10px] ring-1 ring-fg/[0.06] ${s.tint}`}>{s.icon}</span>
+                <span className={`icon-pop grid size-8 shrink-0 place-items-center rounded-[10px] ring-1 ring-fg/[0.06] ${s.tint} mono:bg-fg/[0.06]! mono:text-ex-text!`}>{s.icon}</span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1 text-body font-medium text-ex-text">
                     {s.title}
@@ -216,7 +216,7 @@ export default function AiHome() {
         aria-label="Background animation"
         aria-pressed={animated}
         title={animated ? "Turn off background animation" : "Turn on background animation"}
-        className="press lg lg-hover absolute bottom-2 right-3 z-20 flex size-8 items-center justify-center rounded-full text-ex-text-2 hover:text-ex-text"
+        className="press lg lg-hover absolute bottom-2 right-3 z-20 mono:hidden! flex size-8 items-center justify-center rounded-full text-ex-text-2 hover:text-ex-text"
       >
         {glyph(animated ? <path d="M8 5v14M16 5v14" /> : <path d="M7 5v14l11-7Z" />)}
       </button>

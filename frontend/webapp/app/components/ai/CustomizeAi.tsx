@@ -179,7 +179,7 @@ export function CustomizeAiDialog({ open, onClose, initialTab = "instructions" }
             >
               {label}
               {id === "noticed" && newInsights > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-ex-accent px-1 font-mono text-[9px] font-bold leading-none text-white">
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-ex-accent px-1 font-mono text-[9px] font-bold leading-none text-ex-on-accent">
                   {newInsights}
                 </span>
               )}

@@ -52,6 +52,8 @@
   /* Accent as text or an icon on dark grey (links, the AI mark). */
   --color-ex-accent-soft: #2997ff;
   --color-ex-buy: #0071e3;
+  /* Text on an accent fill. */
+  --color-ex-on-accent: #ffffff;
   /* Starred pairs. */
   --color-ex-star: #ffd60a;
 
@@ -127,6 +129,7 @@
 
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant mono (&:where([data-style="mono"], [data-style="mono"] *));
 
 :root {
   color-scheme: dark;
@@ -1592,4 +1595,178 @@ html[data-nav="ai"]::view-transition-new(root) {
   .replay-trades td:nth-child(6)::before { content: "Chart  "; }
   .replay-trades td:nth-child(9)::before { content: "Entry  "; }
   .replay-trades td::before { color: var(--color-ex-muted); }
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Mono style (<html data-style="mono">): neutral greys, the text colour as the accent, flat
+ * surfaces (no gradient, glass or glow) and pages in an inset frame. Works in light and dark.
+ * Profit/loss, candle and buy colours stay as in Graphite. Kept last so it wins.
+ * ---------------------------------------------------------------------------------------------- */
+:root[data-style="mono"][data-theme="dark"] {
+  --color-ex-bg: #0a0a0a;
+  --color-ex-panel: #171717;
+  --color-ex-panel-2: #1f1f22;
+  --color-ex-hover: #262626;
+  --color-ex-border: #222224;
+  --color-ex-border-strong: #333336;
+  --color-ex-field: #6b6b70;
+  --color-ex-text: #fafafa;
+  --color-ex-text-2: #a3a3a3;
+  --color-ex-muted: #8a8a8a;
+  --color-ex-faint: #52525b;
+  --color-ex-accent: #fafafa;
+  --color-ex-accent-hover: #d4d4d8;
+  --color-ex-accent-soft: #fafafa;
+  --color-ex-on-accent: #0a0a0a;
+  --color-ex-grid: #1a1a1a;
+  --color-ex-card: #171717;
+  --color-ex-raised: #2c2c2e;
+  --color-ex-well: #111112;
+  --color-ex-glow: #fafafa;
+  --color-ex-sidebar: #0f0f10;
+  --color-ex-sidebar-2: #0f0f10;
+  --color-ex-chart-bg: #0a0a0a;
+  --mono-active: #1f1f22;
+  --color-aurora-green: #fafafa;
+  --color-aurora-teal: #e5e5e5;
+  --color-aurora-blue: #d4d4d8;
+  --color-aurora-violet: #a3a3a3;
+  --color-aurora-pink: #8a8a8a;
+}
+:root[data-style="mono"][data-theme="light"] {
+  --color-ex-bg: #ffffff;
+  --color-ex-panel: #ffffff;
+  --color-ex-panel-2: #f4f4f5;
+  --color-ex-hover: #f0f0f1;
+  --color-ex-border: #e5e5e5;
+  --color-ex-border-strong: #d4d4d8;
+  --color-ex-field: #8e8e93;
+  --color-ex-text: #09090b;
+  --color-ex-text-2: #52525b;
+  --color-ex-muted: #67676f;
+  --color-ex-faint: #a1a1aa;
+  --color-ex-accent: #09090b;
+  --color-ex-accent-hover: #3f3f46;
+  --color-ex-accent-soft: #09090b;
+  --color-ex-on-accent: #ffffff;
+  --color-ex-grid: #efeff1;
+  --color-ex-card: #ffffff;
+  --color-ex-glow: #09090b;
+  --color-ex-sidebar: #fafafa;
+  --color-ex-sidebar-2: #fafafa;
+  --mono-active: #f0f0f1;
+  --color-aurora-green: #09090b;
+  --color-aurora-teal: #27272a;
+  --color-aurora-blue: #3f3f46;
+  --color-aurora-violet: #52525b;
+  --color-aurora-pink: #71717a;
+}
+/* The backtest space has its own orange accent; Mono keeps to the neutral one. */
+:root[data-style="mono"][data-theme] .backtests {
+  --color-ex-accent: var(--color-ex-text);
+  --color-ex-accent-hover: var(--color-ex-text-2);
+  --color-ex-accent-soft: var(--color-ex-text);
+  --color-ex-muted: var(--color-ex-text-2);
+}
+
+/* Flat: no gradient strength, no cursor glow, plain bordered surfaces instead of glass. */
+:root[data-style="mono"][data-theme] {
+  --aurora-strength: 0;
+  --spot-strength: 0;
+  --surface-hi: transparent;
+  --surface-inset: transparent;
+  --surface-edge: var(--color-ex-border);
+  --shine-from: var(--color-ex-text);
+  --shine-to: var(--color-ex-text);
+  --lg-tint: var(--color-ex-card);
+  --lg-tint-strong: var(--color-ex-card);
+  --lg-sheen: transparent;
+  --lg-edge: var(--color-ex-border);
+  --lg-hi: transparent;
+  --lg-lo: transparent;
+  --lg-glow: transparent;
+  --lg-drop: rgb(0 0 0 / 0.16);
+  --lg-rim-a: transparent;
+  --lg-rim-b: transparent;
+}
+:root[data-style="mono"] {
+  .text-aurora {
+    background: none;
+    color: var(--color-ex-text);
+    animation: none;
+  }
+  .aurora,
+  .chat-chart::after,
+  .sheen::after,
+  .orb-halo,
+  .ai-cue__sweep,
+  .ai-cue__frame,
+  .spotlight--aurora::before,
+  .spotlight--aurora::after {
+    display: none;
+  }
+  .aurora-ring::before,
+  .chat-chart::before {
+    background: var(--color-ex-border-strong);
+    animation: none;
+    opacity: 1;
+  }
+  .orb-button,
+  .orb-button:hover,
+  .ai-cue__pill {
+    box-shadow: 0 6px 20px -6px rgb(0 0 0 / 0.25);
+  }
+  .track-pulse {
+    animation: none;
+  }
+  .surface {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  }
+  .lg-hover:hover {
+    --lg-tint: var(--color-ex-hover);
+    --lg-hi: transparent;
+  }
+  .cal-glass {
+    background: var(--mono-active);
+    border-color: var(--color-ex-border-strong);
+    box-shadow: none;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-ex-text) 18%, transparent);
+  }
+  :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline-color: var(--color-ex-text-2);
+    animation: none;
+  }
+
+  /* Sidebar: no divider or gradient, a flat grey pill on the active page. */
+  .sidebar {
+    background: var(--color-ex-sidebar);
+  }
+  .nav-pill {
+    border: 0;
+    background: var(--mono-active);
+    box-shadow: none;
+  }
+  .nav-pill::before {
+    display: none;
+  }
+
+  /* The frame: every page but the chart sits on the window colour as an inset card. Phones keep
+     the edge-to-edge layout. */
+  @media (min-width: 768px) {
+    .app-shell[data-framed] {
+      background: var(--color-ex-sidebar);
+    }
+    .app-shell[data-framed] > .sidebar {
+      border-right-width: 0;
+    }
+    .app-shell[data-framed] > main {
+      margin: 8px 8px 8px 0;
+      border: 1px solid var(--color-ex-border);
+      border-radius: 8px;
+      background: var(--color-ex-bg);
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+    }
+  }
 }

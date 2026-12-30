@@ -10,7 +10,7 @@ export function FocusStrip({ note, href, className = "" }: { note: string; href?
         <button
           type="button"
           onClick={openAiBubble}
-          className="flex items-center gap-1.5 rounded-full bg-ex-accent px-3 py-1 text-label font-medium text-white hover:bg-ex-accent-hover"
+          className="flex items-center gap-1.5 rounded-full bg-ex-accent px-3 py-1 text-label font-medium text-ex-on-accent hover:bg-ex-accent-hover"
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
             <path d="M8 2c.4 3.2 2.1 4.9 5.3 5.3C10.1 7.7 8.4 9.4 8 12.6 7.6 9.4 5.9 7.7 2.7 7.3 5.9 6.9 7.6 5.2 8 2Z" />

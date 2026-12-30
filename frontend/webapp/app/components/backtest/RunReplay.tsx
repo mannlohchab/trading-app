@@ -434,7 +434,7 @@ export function RunReplay({ run, analysis, onAsk }: { run: BacktestRun; analysis
           aria-label={playing ? "Pause replay" : atEnd ? "Replay again from the start" : "Play replay"}
           title={playing ? "Pause (Space)" : atEnd ? "Replay again from the start" : "Play (Space)"}
           onClick={toggle}
-          className="press sheen grid size-9 place-items-center rounded-full bg-ex-accent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-ex-accent-hover"
+          className="press sheen grid size-9 place-items-center rounded-full bg-ex-accent text-ex-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-ex-accent-hover"
         >
           <Icon size={16} strokeWidth={2}>{playing ? <path d="M9 5v14M15 5v14" /> : <path d="M8 5l11 7-11 7V5z" fill="currentColor" />}</Icon>
         </button>

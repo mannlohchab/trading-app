@@ -94,7 +94,7 @@ export function Tabs<T extends string>({
       {rect && rect.width > inset * 2 && (
         <span
           aria-hidden
-          className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-px origin-left rounded-full bg-ex-accent shadow-[0_0_10px_rgba(41,151,255,0.6)]"
+          className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-px origin-left rounded-full bg-ex-accent shadow-[0_0_10px_rgba(41,151,255,0.6)] mono:shadow-none"
           style={{
             transform: `translateX(${rect.left + inset}px) scaleX(${rect.width - inset * 2})`,
             transition: ready ? "transform 420ms var(--ease-spring-soft)" : "none",

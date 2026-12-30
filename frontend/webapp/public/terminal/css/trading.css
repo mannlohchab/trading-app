@@ -6,7 +6,7 @@
 .tk-side { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; font-variant-numeric: tabular-nums; }
 .tk-side:first-child { border-radius: 6px 0 0 6px; } .tk-side:last-child { border-radius: 0 6px 6px 0; align-items: flex-end; }
 .tk-side small { font-size: 11px; color: var(--muted); letter-spacing: .3px; } .tk-side span { font-size: 16px; }
-.tk-side.sell.on { background: var(--down); border-color: var(--down); color: #fff; } .tk-side.buy.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tk-side.sell.on { background: var(--down); border-color: var(--down); color: #fff; } .tk-side.buy.on { background: var(--buy); border-color: var(--buy); color: #fff; }
 .tk-side.on small { color: rgba(255,255,255,.85); }
 .tk-spread { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 10px; background: var(--bg2); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; color: var(--muted); }
 .tk-tabs { display: flex; border-bottom: 1px solid var(--border); }
@@ -23,7 +23,7 @@
 .tk-info div { display: flex; justify-content: space-between; gap: 8px; } .tk-info div span:first-child { color: var(--muted); }
 .tk-info details summary { cursor: pointer; color: var(--muted); font-size: 12px; } .tk-info details div { font-size: 12px; padding-left: 8px; }
 .tk-err { color: var(--down); font-size: 12px; min-height: 14px; }
-.tk-go { height: 40px; border: 0; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; } .tk-go.buy { background: var(--accent); } .tk-go.sell { background: var(--down); } .tk-go:disabled { opacity: .5; cursor: not-allowed; }
+.tk-go { height: 40px; border: 0; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; } .tk-go.buy { background: var(--buy); } .tk-go.sell { background: var(--down); } .tk-go:disabled { opacity: .5; cursor: not-allowed; }
 .tk-note { font-size: 11px; color: var(--muted); margin: 0; }
 .up { color: var(--up); } .down { color: var(--down); }
 /* account manager */

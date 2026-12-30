@@ -6,14 +6,35 @@ import { useSyncExternalStore } from "react";
 
 export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
+/** The look, chosen apart from light/dark: <html data-style="…">. */
+export type UiStyle = "graphite" | "mono";
 
 export const THEME_KEY = "app.theme";
 /** The standalone terminal (public/terminal, where replay sessions run) reads this key; it is kept in step. */
 const TERMINAL_THEME_KEY = "terminal.theme";
-const META_COLOR: Record<ResolvedTheme, string> = { dark: "#0b0b0d", light: "#f5f5f7" };
+export const STYLE_KEY = "app.style";
+/** Kept in step for the standalone terminal, like the theme. */
+const TERMINAL_STYLE_KEY = "terminal.style";
+const META_COLOR: Record<UiStyle, Record<ResolvedTheme, string>> = {
+  graphite: { dark: "#0b0b0d", light: "#f5f5f7" },
+  mono: { dark: "#0f0f10", light: "#fafafa" },
+};
 
 const listeners = new Set<() => void>();
 const themeListeners = new Set<(theme: ResolvedTheme) => void>();
+
+export function getStyle(): UiStyle {
+  if (typeof window === "undefined") return "graphite";
+  try {
+    return window.localStorage.getItem(STYLE_KEY) === "mono" ? "mono" : "graphite";
+  } catch {}
+  return "graphite";
+}
+
+export function currentStyle(): UiStyle {
+  if (typeof document === "undefined") return "graphite";
+  return document.documentElement.dataset.style === "mono" ? "mono" : "graphite";
+}
 
 function systemTheme(): ResolvedTheme {
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
@@ -44,12 +65,15 @@ export function currentTheme(): ResolvedTheme {
 function apply(theme: ResolvedTheme) {
   try {
     window.localStorage.setItem(TERMINAL_THEME_KEY, theme);
+    window.localStorage.setItem(TERMINAL_STYLE_KEY, getStyle());
   } catch {}
   const root = document.documentElement;
-  if (root.dataset.theme === theme) return;
+  const style = getStyle();
+  if (root.dataset.theme === theme && currentStyle() === style) return;
   root.dataset.theme = theme;
+  root.dataset.style = style;
   root.style.colorScheme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", META_COLOR[theme]);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", META_COLOR[style][theme]);
   themeListeners.forEach((fn) => fn(theme));
 }
 
@@ -81,6 +105,27 @@ export function setPreference(pref: ThemePreference, origin?: { x: number; y: nu
   transition.finished.finally(() => {
     if (root.dataset.nav === "theme") delete root.dataset.nav;
   });
+}
+
+/** Switch between Graphite and Mono; light/dark stays as it is. */
+export function setStyle(style: UiStyle) {
+  try {
+    window.localStorage.setItem(STYLE_KEY, style);
+  } catch {}
+  apply(resolveTheme());
+  listeners.forEach((fn) => fn());
+}
+
+/** The saved style, re-rendering when it changes. */
+export function useStyle(): UiStyle {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    getStyle,
+    () => "graphite",
+  );
 }
 
 /** Called once at start-up: keeps "system" in step with the OS setting. */
@@ -116,7 +161,7 @@ export function useThemePreference(): ThemePreference {
  * Runs in <head> before the page paints (stringified into root.tsx), so the first frame already
  * has the right theme. Keep in sync with getPreference/resolveTheme above.
  */
-export const THEME_BOOT_SCRIPT = `(function(){try{var p=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(p!=="light"&&p!=="dark"&&p!=="system")p=localStorage.getItem(${JSON.stringify(TERMINAL_THEME_KEY)});if(p!=="light"&&p!=="dark"&&p!=="system")p="dark";var t=p==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):p;var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"${META_COLOR.light}":"${META_COLOR.dark}")}catch(e){document.documentElement.dataset.theme="dark"}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){try{var p=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(p!=="light"&&p!=="dark"&&p!=="system")p=localStorage.getItem(${JSON.stringify(TERMINAL_THEME_KEY)});if(p!=="light"&&p!=="dark"&&p!=="system")p="dark";var t=p==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):p;var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var s=localStorage.getItem(${JSON.stringify(STYLE_KEY)})==="mono"?"mono":"graphite";r.dataset.style=s;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",${JSON.stringify(META_COLOR)}[s][t])}catch(e){document.documentElement.dataset.theme="dark"}})();`;
 
 /** The theme actually showing ("system" resolved), re-rendering when it changes. */
 export function useResolvedTheme(): ResolvedTheme {

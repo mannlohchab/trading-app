@@ -7,7 +7,7 @@ import { Caret } from "../ui/Icon";
 
 export const card = "lg lg-rim relative rounded-2xl";
 export const field = "w-full rounded-xl border border-ex-border bg-ex-panel-2 px-3 py-2 text-body text-ex-text outline-none focus:border-ex-accent";
-export const primary = "press inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-ex-accent px-4 text-body font-medium text-white hover:bg-ex-accent-hover disabled:opacity-50";
+export const primary = "press inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-ex-accent px-4 text-body font-medium text-ex-on-accent hover:bg-ex-accent-hover disabled:opacity-50";
 export const glassButton = "press lg lg-hover lg-rim relative inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-body text-ex-text disabled:pointer-events-none disabled:opacity-50";
 export const roundButton = "press lg lg-hover relative inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ex-muted hover:text-ex-text disabled:opacity-50";
 

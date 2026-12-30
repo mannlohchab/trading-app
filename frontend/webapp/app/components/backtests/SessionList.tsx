@@ -125,7 +125,7 @@ function SessionRow({ session: s, onChanged }: { session: ReplaySession; onChang
   return (
     <article className={`${card} p-4`}>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <button type="button" disabled={busy} onClick={() => run(() => playSession(s))} aria-label={`${PHASE[s.phase].action} ${s.name}`} title={PHASE[s.phase].action} className="press flex size-9 shrink-0 items-center justify-center rounded-full bg-ex-accent text-white hover:bg-ex-accent-hover disabled:opacity-50">
+        <button type="button" disabled={busy} onClick={() => run(() => playSession(s))} aria-label={`${PHASE[s.phase].action} ${s.name}`} title={PHASE[s.phase].action} className="press flex size-9 shrink-0 items-center justify-center rounded-full bg-ex-accent text-ex-on-accent hover:bg-ex-accent-hover disabled:opacity-50">
           <Glyph name="play" />
         </button>
         <div className="min-w-0 flex-1">

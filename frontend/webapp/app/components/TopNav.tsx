@@ -45,7 +45,7 @@ export function ToolbarSession({
         aria-pressed={orderOpen}
         onClick={onToggleOrder}
         title="Trade (Shift+T)"
-        className={`h-7 rounded-full px-3.5 text-body font-semibold text-white ${
+        className={`h-7 rounded-full px-3.5 text-body font-semibold text-ex-on-accent ${
           orderOpen ? "bg-ex-accent-hover ring-1 ring-ex-accent-soft/50" : "bg-ex-accent hover:bg-ex-accent-hover"
         }`}
       >

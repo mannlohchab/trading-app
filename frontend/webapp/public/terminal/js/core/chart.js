@@ -36,6 +36,8 @@ export const THEMES = {
     volUp: 'rgba(8,153,129,0.3)', volDown: 'rgba(242,54,69,0.3)', cross: '#9598a1', crossLabel: '#131722',
     accent: '#2962ff', line: '#2962ff', watermark: 'rgba(19,23,34,0.05)', session: 'rgba(41,98,255,0.3)', bid: '#2962ff', ask: '#ff9800', mark: '#000000', markText: '#ffffff' },
 };
+/** The app's Mono style: its own neutral background and axis lines on the chart canvas. */
+const MONO = { dark: { bg: '#0a0a0a', axisBg: '#0a0a0a', border: '#222224' }, light: { border: '#e5e5e5' } };
 export const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
 
 const SV = d => `<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -96,7 +98,8 @@ export class Chart extends Emitter {
 
   get theme() {
     const base = THEMES[this.settings.theme] || THEMES.dark;
-    const t = Object.assign({}, base, this.settings.colors);
+    const mono = typeof document !== 'undefined' && document.documentElement?.dataset?.style === 'mono';
+    const t = Object.assign({}, base, mono ? MONO[this.settings.theme] || MONO.dark : null, this.settings.colors);
     // A text or crosshair colour picked in one theme (black in light mode) stays in the saved
     // settings when the theme changes; one that can't be read on this background is skipped.
     if (!readableOn(t.text, t.axisBg)) { t.text = base.text; t.textStrong = base.textStrong; }

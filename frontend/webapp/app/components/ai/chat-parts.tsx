@@ -16,7 +16,7 @@ import { BorderBeam } from "../ui/border-beam";
 import { IconButton } from "../ui/IconButton";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
-import { useResolvedTheme } from "../../lib/theme";
+import { useResolvedTheme, useStyle } from "../../lib/theme";
 
 export function Sparkle({ className = "size-4" }: { className?: string }) {
   return (
@@ -311,7 +311,7 @@ function UserMessage({ m, last, busy }: { m: ChatMessage; last: boolean; busy: b
   return (
     <div className="msg-in-right group/msg flex flex-col items-end gap-0.5">
       {m.attachments?.length ? <SentAttachments files={m.attachments} /> : null}
-      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-ex-accent bg-gradient-to-b from-white/[0.1] to-transparent px-4 py-2 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_-8px_rgba(0,113,227,0.6)] [overflow-wrap:anywhere]">
+      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-ex-accent bg-gradient-to-b from-white/[0.1] to-transparent px-4 py-2 text-ex-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_-8px_rgba(0,113,227,0.6)] mono:bg-none mono:bg-ex-panel-2 mono:text-ex-text mono:shadow-none [overflow-wrap:anywhere]">
         {m.content}
       </div>
       <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100">
@@ -486,6 +486,7 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const hero = variant === "hero";
   const theme = useResolvedTheme();
+  const style = useStyle();
   const draft = useDraftFiles();
   const [dragging, setDragging] = useState(false);
   const canSend = (!!input.trim() || draft.ready.length > 0) && !draft.uploading;
@@ -620,7 +621,8 @@ export function Composer({
     </form>
   );
 
-  if (!hero) return box;
+  // Mono has no gradient, so no glow around the composer either.
+  if (!hero || style === "mono") return box;
   return (
     <BorderBeam size="md" colorVariant="sunset" theme={theme} className="w-full">
       {box}

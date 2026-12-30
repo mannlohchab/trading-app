@@ -1,6 +1,6 @@
 // The AI home background: React Bits Threads in the app's sunset colours, quieter once a chat starts.
 import { useSyncExternalStore } from "react";
-import { currentTheme, onThemeChange } from "../../lib/theme";
+import { currentTheme, onThemeChange, useStyle } from "../../lib/theme";
 import Threads from "./Threads";
 
 function useResolvedTheme() {
@@ -10,6 +10,7 @@ function useResolvedTheme() {
 export function HomeThreads({ soft = false }: { soft?: boolean }) {
   const theme = useResolvedTheme();
   const light = theme === "light";
+  if (useStyle() === "mono") return null;
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 z-0">
       <Threads

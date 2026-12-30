@@ -1,6 +1,5 @@
 // Light / System / Dark picker: a glass segmented control whose thumb slides to the choice. Picking
-// one spreads the new theme from the click (lib/theme.ts). Works inside a Menu (menuitemradio rows,
-// so the menu's arrow keys reach it) or on its own.
+// one spreads the new theme from the click (lib/theme.ts). Used in the Themes dialog.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { setPreference, useThemePreference, type ThemePreference } from "../../lib/theme";
 import { useSelectedRect } from "./Tabs";
@@ -39,7 +38,7 @@ const OPTIONS: { id: ThemePreference; label: string; icon: ReactNode }[] = [
   },
 ];
 
-export function ThemeSwitcher({ inMenu = false, className = "" }: { inMenu?: boolean; className?: string }) {
+export function ThemeSwitcher({ className = "" }: { className?: string }) {
   const pref = useThemePreference();
   const ref = useRef<HTMLDivElement>(null);
   const rect = useSelectedRect(ref, '[aria-checked="true"]', pref);
@@ -51,7 +50,7 @@ export function ThemeSwitcher({ inMenu = false, className = "" }: { inMenu?: boo
   return (
     <div
       ref={ref}
-      role={inMenu ? "group" : "radiogroup"}
+      role="radiogroup"
       aria-label="Appearance"
       className={`relative grid grid-cols-3 rounded-[11px] bg-fg/[0.06] p-[3px] shadow-[inset_0_1px_2px_color-mix(in_srgb,var(--color-ex-shade)_30%,transparent)] ${className}`}
     >
@@ -75,9 +74,9 @@ export function ThemeSwitcher({ inMenu = false, className = "" }: { inMenu?: boo
           <button
             key={o.id}
             type="button"
-            role={inMenu ? "menuitemradio" : "radio"}
+            role="radio"
             aria-checked={selected}
-            tabIndex={inMenu ? -1 : selected ? 0 : -1}
+            data-autofocus={selected || undefined}
             title={o.id === "system" ? "Match your device" : `${o.label} appearance`}
             onClick={(e) => {
               // Keyboard activation has no pointer position: spread from the button's centre.

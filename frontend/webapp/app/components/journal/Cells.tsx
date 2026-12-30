@@ -99,7 +99,7 @@ export function Checkbox({ checked, onChange }: { checked: boolean; onChange: (c
         onChange(!checked);
       }}
       className={`flex size-4 items-center justify-center rounded-[3px] transition-colors ${
-        checked ? "bg-ex-accent text-white" : "ring-1 ring-inset ring-ex-field hover:bg-fg/[0.06]"
+        checked ? "bg-ex-accent text-ex-on-accent" : "ring-1 ring-inset ring-ex-field hover:bg-fg/[0.06]"
       }`}
     >
       {checked && (
