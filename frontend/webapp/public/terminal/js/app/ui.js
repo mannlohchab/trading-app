@@ -69,9 +69,11 @@ export const ICON = {
   keyboard: S('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>'),
 };
 
-export function toast(msg, kind = 'info', ms = 4200) {
+/** `link`: { href, label }, opened in a new tab. */
+export function toast(msg, kind = 'info', ms = 4200, link = null) {
   const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
   document.getElementById('toasts').append(t);
+  if (link) { const a = document.createElement('a'); a.className = 'toast-link'; a.href = link.href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = link.label; t.append(a); }
   setTimeout(() => t.remove(), ms);
 }
 

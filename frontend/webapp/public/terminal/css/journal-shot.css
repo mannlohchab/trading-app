@@ -1,0 +1,31 @@
+/* Camera button > Save to journal */
+.modal.js-modal { width: min(720px, 100%); }
+.js-body { display: flex; flex-direction: column; gap: 10px; }
+.js-lab { font-size: 13px; font-weight: 600; } .js-lab .muted { font-weight: 400; margin-left: 6px; }
+.js-seg { display: inline-flex; align-self: flex-start; padding: 3px; gap: 2px; border-radius: 8px; background: var(--bg3); }
+.js-seg button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.js-seg button:hover { color: var(--text); } .js-seg button.on { background: var(--bg); color: var(--text); font-weight: 600; }
+.js-tfs { display: flex; flex-direction: column; gap: 8px; }
+.js-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.js-chips button { min-width: 48px; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: none; cursor: pointer; }
+.js-chips button:hover { background: var(--bg3); } .js-chips button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.js-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 46%), 1fr)); gap: 10px; }
+.js-shots.one { grid-template-columns: 1fr; }
+.js-shots figure { margin: 0; min-width: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.js-shots canvas { display: block; width: 100%; height: 120px; object-fit: contain; background: var(--bg); } .js-shots.one canvas { height: 220px; }
+.js-shots .ph { height: 120px; padding: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; font-size: 12px; background: var(--bg3); overflow: auto; }
+.js-shots figcaption { padding: 5px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
+.js-list { display: flex; flex-direction: column; max-height: 176px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; flex-shrink: 0; }
+.js-list button[role=radio] { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 12px; border: 0; background: none; text-align: left; cursor: pointer; flex-shrink: 0; }
+.js-list button[role=radio]:hover { background: var(--bg3); }
+.js-list button.on { background: var(--bg3); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.js-list .ic { width: 20px; display: grid; place-items: center; } .js-list .ic svg { width: 18px; height: 18px; }
+.js-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .js-list .muted { font-weight: 400; font-size: 12px; }
+.js-note { display: flex; align-items: center; gap: 10px; padding: 12px; font-size: 13px; }
+.js-new, .js-row { display: flex; flex-direction: column; gap: 6px; } .js-row .select, .js-new .input { width: 100%; }
+.js-err { font-size: 13px; } .js-err:empty { display: none; }
+.js-body button:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+.js-spin { width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--text); border-radius: 50%; animation: jsspin .8s linear infinite; }
+@keyframes jsspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .js-spin { animation-duration: 2.4s; } }
+.toast-link { display: block; margin-top: 4px; font-weight: 600; }

@@ -57,7 +57,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     title: "Journal",
-    body: "Write down your trades with screenshots and lessons, so you can learn from each one.",
+    body: "Write down your trades with screenshots and lessons, so you can learn from each one. The camera button on the chart saves screenshots here.",
     page: "/journals",
     target: nav("/journals"),
   },

@@ -75,7 +75,8 @@ export class TerminalMarketService {
     // The window this request is really about: without `start`, the page the provider would return.
     const windowEnd = endTime ?? this.clock.now().getTime();
     const step = STEP_MS[timeframe];
-    const windowStart = startMs ?? windowEnd - step * CANDLES_PER_CALL + 1;
+    // A page of monthly bars reaches back past 1970, which the store refuses.
+    const windowStart = startMs ?? Math.max(0, windowEnd - step * CANDLES_PER_CALL + 1);
 
     const byTime = new Map<number, ReturnType<typeof toTerminalBar>>();
     let source: 'exchange' | 'store' = 'exchange';

@@ -28,6 +28,7 @@ import { sessionClock } from './replay-session.js';
 import { renderLeftBar, renderFavBarEl, setHidden } from './lefttoolbar.js';
 import { toolIcon } from '../drawings/icons.js';
 import { scrollArrows } from './scroll-arrows.js';
+import { journalShot, rememberedTfs } from './journal-shot.js';
 import { Liquidity } from './liquidity.js';
 import { EMBEDDED, HOST_PANELS, HIDDEN_BOTTOM, RIGHT_DOCK_TOOLS, setupEmbed } from './embed.js';
 const FS_EXIT = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
@@ -177,7 +178,7 @@ class App extends Emitter {
       <button class="tb-btn" data-a="palette" title="Quick search (Ctrl+K)">${ICON.search}</button>
       <button class="tb-btn" data-a="settings" title="Settings">${ICON.settings}</button>
       <button class="tb-btn${fs ? ' on' : ''}" data-a="full" title="${fs ? 'Exit fullscreen mode (Esc)' : 'Fullscreen mode (Shift+F)'}">${fs ? FS_EXIT : ICON.full}</button>
-      <button class="tb-btn" data-a="snap" title="Take a snapshot">${ICON.camera}</button>
+      <button class="tb-btn" data-a="snap" title="Take a screenshot: save it to your journal, download or copy it">${ICON.camera}</button>
       ${this.embedded ? '' : `<button class="tb-btn" data-a="theme" title="Dark / light theme">${ICON.theme}</button>`}</div>`;
     tb.onclick = e => {
       const b = e.target.closest('button,[data-a]'); if (!b || b.disabled || !b.dataset) return;
@@ -664,7 +665,7 @@ class App extends Emitter {
       { label: (ch.hiddenDrawings ? 'Show' : 'Hide') + ' drawings', icon: ch.hiddenDrawings ? 'eye' : 'eyeoff', action: () => { setHidden(this, 'drawings', !ch.hiddenDrawings); } },
       { label: (ch.hiddenIndicators ? 'Show' : 'Hide') + ' indicators', icon: ch.hiddenIndicators ? 'eye' : 'eyeoff', action: () => { setHidden(this, 'indicators', !ch.hiddenIndicators); } },
       { label: (this.tradingHidden(cell) ? 'Show' : 'Hide') + ' trading on chart', icon: this.tradingHidden(cell) ? 'eye' : 'eyeoff', action: () => this.setTradingHidden(!this.tradingHidden(cell)) },
-      { sep: 1 }, { label: 'Snapshot', icon: 'camera', action: () => this.snapshotAction('download') }, { label: 'Export chart data…', icon: 'save', action: () => this.exportCSV(cell) },
+      { sep: 1 }, { label: 'Snapshot', icon: 'save', action: () => this.snapshotAction('download') }, { label: 'Screenshot to journal…', icon: 'camera', action: () => journalShot(this) }, { label: 'Export chart data…', icon: 'save', action: () => this.exportCSV(cell) },
       { sep: 1 }, { label: 'Settings…', icon: 'settings', action: () => this.dialogs.chartSettings(cell) }]);
   }
 
@@ -858,12 +859,14 @@ class App extends Emitter {
     for (const c of this.cells) { c.chart.settings.theme = t; c.chart.invalidate(); }
     this.emit('theme', t);
   }
-  /** TradingView-style snapshot menu: download / copy / open in a new tab; the image is every chart of the layout with legends + watermark */
+  /** The camera button: screenshots to the journal (one, or one per timeframe), and TradingView-style download / copy / open in a new tab; the image is every chart of the layout with legends + watermark */
   snapshot(anchor) {
     anchor = anchor || document.querySelector('#topbar [data-a="snap"]');
     if (!anchor) return this.snapshotAction('download');
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-    menu(anchor, [{ head: 'Chart snapshot' }, { label: 'Download image', icon: 'save', key: mac ? '⌥ S' : 'Alt+S', action: () => this.snapshotAction('download') },
+    menu(anchor, [{ head: 'Save to journal' }, { label: 'Screenshot to journal…', icon: 'camera', action: () => journalShot(this) },
+      { label: 'Multi-timeframe screenshot…', icon: 'layout', key: rememberedTfs(this), title: 'One screenshot per timeframe, saved together', action: () => journalShot(this, { multi: true }) },
+      { sep: 1 }, { head: 'Chart snapshot' }, { label: 'Download image', icon: 'save', key: mac ? '⌥ S' : 'Alt+S', action: () => this.snapshotAction('download') },
       { label: 'Copy image', icon: 'templates', key: mac ? '⇧ ⌘ S' : 'Ctrl+Shift+S', action: () => this.snapshotAction('copy') },
       { label: 'Open in new tab', icon: 'full', action: () => this.snapshotAction('open') }]);
   }
@@ -952,6 +955,7 @@ class App extends Emitter {
       { group: 'Chart', label: 'Toggle log scale', key: 'Alt L', run: () => { c.chart.settings.scaleMode = c.chart.settings.scaleMode === 'log' ? 'normal' : 'log'; c.chart.invalidate(); } },
       { group: 'Chart', label: 'Toggle dark / light theme', run: () => this.setTheme(this.theme === 'dark' ? 'light' : 'dark') }, { group: 'Chart', label: 'Bar replay', run: () => this.toggleReplay() },
       ...(this.canAlert() ? [{ group: 'Chart', label: 'Create alert', key: 'Alt A', run: () => D.alert(c) }] : []), { group: 'Chart', label: 'Go to date', run: () => D.goToDate(c) }, { group: 'Chart', label: 'Download chart image', key: 'Alt S', run: () => this.snapshotAction('download') },
+      { group: 'Chart', label: 'Screenshot to journal', run: () => journalShot(this) }, { group: 'Chart', label: 'Multi-timeframe screenshot to journal', run: () => journalShot(this, { multi: true }) },
       { group: 'Chart', label: 'Copy chart image', run: () => this.snapshotAction('copy') }, { group: 'Chart', label: 'Fullscreen mode', key: 'Shift F', run: () => this.toggleFullscreen() }, { group: 'Chart', label: 'Hide / show trading on chart', run: () => this.setTradingHidden(!this.tradingHidden()) },
       { group: 'Chart', label: 'Compare symbol', run: () => D.compare(c) }, { group: 'Workspace', label: 'Save workspace', key: 'Ctrl S', run: () => { this._dirty = true; this.saveNow(); } },
       { group: 'Help', label: 'Keyboard shortcuts', run: () => D.shortcuts() }, { group: 'Help', label: 'Guided tour', run: () => this.tour() }, { group: 'Account', label: 'Account & broker', run: () => D.account() });

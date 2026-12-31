@@ -130,6 +130,8 @@ describe('market data', () => {
     const older = await c.get(`${M}/history?key=BINANCE:BTCUSDT&tf=1H&start=${base / 1000 + 1}&end=${base / 1000 + 7200}`);
     expect(older.body.bars.map((b: number[]) => b[0])).toEqual([base / 1000 + 3600]);
 
+    // A page of months reaches back past 1970.
+    expect((await c.get(`${M}/history?key=BINANCE:BTCUSDT&tf=1M`)).status).toBe(200);
     expect(await c.get(`${M}/history?key=BINANCE:BTCUSDT&tf=3m`)).toMatchObject({ status: 400, body: { code: 'UNSUPPORTED_TIMEFRAME' } });
     expect((await c.get(`${M}/history?key=BINANCE:NOPE&tf=1D`)).status).toBe(404);
   });
