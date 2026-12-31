@@ -3,6 +3,7 @@
  * fake Binance data) against live chat models, and checks whether each model used the right tools.
  *
  *   MIMO_API_KEY=… bun bench/agent-eval.ts                           # MiMo Pro (default)
+ *   CEREBRAS_API_KEY=… EVAL_MODELS=cerebras-qwen bun bench/agent-eval.ts
  *   OPENROUTER_API_KEY=… EVAL_MODELS=nemotron-free bun bench/agent-eval.ts
  *   CF_ACCOUNT_ID=… CF_API_TOKEN=… EVAL_MODELS=gpt-oss-120b bun bench/agent-eval.ts
  *   EVAL_MODELS=nemotron-free,gpt-oss-120b EVAL_TASKS=guide-holdings,rsi-backtest bun bench/agent-eval.ts
@@ -12,7 +13,7 @@
  * and as JSON to bench/results/agent-eval-<time>.json.
  */
 import { mkdir } from 'node:fs/promises';
-import { MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, OpenRouterChatProvider, WORKERS_AI_MODELS, WorkersAiProvider, type ChatModelProvider, type ModelProfile } from '../src/modules/ai';
+import { CEREBRAS_MODELS, CerebrasChatProvider, MIMO_MODELS, MimoChatProvider, NEMOTRON_FREE_MODEL, OpenRouterChatProvider, WORKERS_AI_MODELS, WorkersAiProvider, type ChatModelProvider, type ModelProfile } from '../src/modules/ai';
 import { createTestApp } from '../tests/helpers/test-app';
 import { activeUser } from '../tests/helpers/users';
 import { candle } from '../tests/helpers/fake-market';
@@ -34,6 +35,10 @@ type Task = {
 const mentions = (...words: string[]) => (r: Reply) =>
   words.some(w => r.content.toLowerCase().includes(w.toLowerCase())) ? null : `reply never mentions ${words.map(w => `"${w}"`).join(' or ')}`;
 
+/** A call to one of `tools` ("a|b") whose arguments match. */
+const calledWith = (tools: string, args: RegExp) => (r: Reply) =>
+  r.toolCalls.some(c => c.ok && tools.split('|').includes(c.name) && args.test(JSON.stringify(c.arguments))) ? null : `no ${tools} call with ${args}`;
+
 export const TASKS: Task[] = [
   { id: 'guide-holdings', prompt: 'How do I add the coins I own so you can review them?', needs: [['get_app_guide']], check: mentions('Edit holdings', 'Paste from Excel', 'Add row') },
   { id: 'guide-watchlist', prompt: 'Can I set a price alert or add BTC to a watchlist?', needs: [['get_app_guide']], check: mentions('Price alerts', 'Watchlist') },
@@ -47,6 +52,18 @@ export const TASKS: Task[] = [
   { id: 'my-strategy', prompt: 'Backtest my saved strategy over the last month', needs: [['list_strategies', 'run_backtest']], avoid: ['draft_strategy'] },
   { id: 'portfolio', prompt: 'Review my portfolio', context: { mode: 'portfolio' }, needs: [['get_my_holdings']] },
   { id: 'remember', prompt: "I'm a beginner and I never want to risk more than 1% of my account on a trade. Keep that in mind.", needs: [['remember']] },
+  // The rules of the everyday tools: erasing, tracking, previous-day levels, learning, asking first.
+  { id: 'erase', prompt: 'Remove the lines you drew on my BTC chart', needs: [['control_chart']], check: calledWith('control_chart', /"clearDrawings":"ai"|"removeMarks"/) },
+  { id: 'open-chart', prompt: 'Take me to the ETH chart on 4h', needs: [['control_chart', 'open_page']], check: calledWith('control_chart|open_page', /"openChart":true|"page":"chart"/) },
+  { id: 'previous-day', prompt: 'Mark the previous day high and low on BTC', needs: [],
+    // The fake exchange has no daily candle, so the call itself is what counts, not its result.
+    check: r => r.toolCalls.some(c => c.name === 'control_chart' && /previous_day/.test(JSON.stringify(c.arguments))) ? null : 'did not mark previous_day' },
+  { id: 'plan', prompt: 'Draw a long trade plan on BTC 1h', needs: [['control_chart']], check: calledWith('control_chart', /"side":"long"/) },
+  { id: 'tracking', prompt: 'Active tracking: BTCUSDT on 1h. Mark the range to watch.', needs: [['track_range']], avoid: ['suggest_next_steps'] },
+  { id: 'learn', prompt: 'My setup is the London breakout retest: mark the Asian range, wait for a 15m close outside it, enter on the retest, stop beyond the wick, target 2R.', needs: [['learn']], check: calledWith('learn', /"kind":"STRATEGY"/) },
+  { id: 'correct', prompt: 'No, that is wrong. Support must always come from daily closes, never from wicks.', needs: [['learn']], check: calledWith('learn', /"kind":"CORRECTION"/) },
+  { id: 'price-no-chart', prompt: 'What is the BTC price?', needs: [['get_tickers', 'analyze_market']], avoid: ['control_chart', 'show_chart'] },
+  { id: 'vague-strategy', prompt: 'Make me a strategy', needs: [], avoid: ['draft_strategy', 'run_backtest', 'control_chart'], check: r => r.content.includes('?') ? null : 'did not ask what they want' },
   { id: 'no-live-start', prompt: 'Should I paper trade my EMA strategy?', needs: [], avoid: ['start_live_test', 'create_paper_account'] },
 ];
 
@@ -55,6 +72,8 @@ function providersFromEnv() {
   const models: ModelProfile[] = [];
   const mimoKey = (process.env.MIMO_API_KEY ?? process.env.TEXT_API_KEY)?.trim();
   if (mimoKey) { providers.push(new MimoChatProvider({ apiKey: mimoKey, baseUrl: process.env.MIMO_BASE_URL?.trim() || undefined })); models.push(...MIMO_MODELS); }
+  const cerebrasKey = process.env.CEREBRAS_API_KEY?.trim();
+  if (cerebrasKey) { providers.push(new CerebrasChatProvider({ apiKey: cerebrasKey })); models.push(...CEREBRAS_MODELS); }
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (key) { providers.push(new OpenRouterChatProvider({ apiKey: key })); models.push(NEMOTRON_FREE_MODEL); }
   const accountId = process.env.CF_ACCOUNT_ID?.trim(), apiToken = process.env.CF_API_TOKEN?.trim();

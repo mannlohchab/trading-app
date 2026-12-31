@@ -42,13 +42,13 @@ const INDICATOR_LABEL: Record<(typeof CHART_INDICATORS)[number], string> = {
 };
 const PARAM_HINT = 'MA/EMA/RSI: [length]; BOLL: [length, std dev]; MACD: [fast, slow, signal]; VOL: [average length]. Omit for the defaults (MA 20, EMA 50, BOLL 20/2, RSI 14, MACD 12/26/9).';
 
-const symbol = z.string().min(2).max(30).describe('Symbol, base + quote with no separator: BTCUSDT (crypto), EURUSD or USDINR (spot forex)');
-const exchange = z.enum(AI_EXCHANGES).optional().describe('BINANCE for crypto, FOREX for spot forex. Omit to infer from the symbol.');
+const symbol = z.string().min(2).max(30).describe('e.g. BTCUSDT, EURUSD');
+const exchange = z.enum(AI_EXCHANGES).optional().describe('Omit to infer from the symbol');
 
 const controlChartArgs = z.strictObject({
   symbol,
   exchange,
-  timeframe: z.enum(CHART_TIMEFRAMES).optional().describe('Candle size to show. Required when marking levels or trendlines (they are computed on it); defaults to 1h then.'),
+  timeframe: z.enum(CHART_TIMEFRAMES).optional().describe('Candle size to show; marks are computed on it (default 1h)'),
   chartType: z.enum(CHART_STYLES).optional().describe('Chart style; omit to keep the user\'s'),
   addIndicators: z
     .array(z.strictObject({ id: z.enum(CHART_INDICATORS), params: z.array(z.number()).max(3).optional().describe(PARAM_HINT) }))
@@ -61,22 +61,22 @@ const controlChartArgs = z.strictObject({
     .array(z.enum(['support_resistance', 'trendlines', 'fibonacci', 'previous_day', 'asian_session', 'bos', 'choch']))
     .max(7)
     .optional()
-    .describe('Marks computed from the real candles: nearest support/resistance levels, the current rising-lows / falling-highs trendlines, and a Fibonacci retracement of the latest swing (its high and low are found for you). previous_day draws the previous trading day\'s high and low (PDH / PDL) from the daily candle: always use it for those, never levels. Forex and gold only: asian_session (latest Asian high and low), bos and choch (the latest one)'),
+    .describe('Computed for you from real candles: nearest support/resistance, current trendlines, Fibonacci of the latest swing. previous_day = the previous day\'s high and low (PDH / PDL): always use it for those, never levels. Forex and gold only: asian_session (its high and low), bos, choch (the latest one)'),
   position: z
     .strictObject({
       side: z.enum(['long', 'short']),
       entry: z.number().positive().optional().describe('Omit for the latest close'),
-      stop: z.number().positive().optional().describe('Omit to have it placed just beyond the nearest support (long) or resistance (short), computed from the candles'),
-      target: z.number().positive().optional().describe('Omit to have it placed at the nearest level in the trade\'s direction that pays at least the risk'),
-      alerts: z.boolean().optional().describe('true to also set price alerts at the stop and at the target'),
+      stop: z.number().positive().optional().describe('Omit for just beyond the nearest support (long) or resistance (short)'),
+      target: z.number().positive().optional().describe('Omit for the nearest level that pays at least the risk'),
+      alerts: z.boolean().optional().describe('Also set price alerts at stop and target'),
     })
     .optional()
-    .describe('Draw a trade plan with the chart\'s Long/Short position tool: a box from the entry to the target (reward) and to the stop (risk). Give only the side and the stop and target are derived from the real support and resistance, and the result says which level each comes from; give a price yourself only when it comes from this turn\'s analysis or the user. This only draws the plan (and sets alerts when asked); it places no order.'),
+    .describe('Draw a trade plan (Long/Short position box); it places no order. Give only the side and the stop and target come from real support and resistance; give a price only when it is from this turn\'s analysis or the user.'),
   draw: z
     .array(z.strictObject({
-      tool: z.enum(DRAWING_KINDS.filter(k => k !== 'long' && k !== 'short') as [string, ...string[]]).describe('trend (line between two points), ray (from point 1 through point 2 onward), extended (line through both, both ways), arrow, hline, hray (horizontal from a point to the right), vline (a moment in time), fib (retracement from swing start to swing end), channel (trend line through points 1 and 2, width set by point 3), rect (zone between two corners), text, callout (point to label, then where the note sits), measure (price and time between two points)'),
+      tool: z.enum(DRAWING_KINDS.filter(k => k !== 'long' && k !== 'short') as [string, ...string[]]).describe('ray: from point 1 through 2 onward; extended: both ways; hray: from a point to the right; fib: swing start to end; channel: line through 1 and 2, width at 3; rect: two corners; callout: point to label, then where the note sits'),
       points: z.array(z.strictObject({
-        time: z.string().max(40).optional().describe('ISO date-time (UTC) of a candle, from a tool result in this turn. Omit for the latest candle.'),
+        time: z.string().max(40).optional().describe('ISO date-time (UTC) of a candle. Omit for the latest.'),
         price: z.number().positive(),
       })).min(1).max(3),
       text: z.string().min(1).max(60).optional().describe('For text and callout'),
@@ -84,26 +84,26 @@ const controlChartArgs = z.strictObject({
     }))
     .max(8)
     .optional()
-    .describe('Place any of the chart\'s drawing tools at exact points. Points per tool: hline, hray, vline, text 1; trend, ray, extended, arrow, fib, rect, callout, measure 2; channel 3. Use prices and candle times you read from a tool in this turn, never guessed ones. Prefer mark for support/resistance, trendlines and Fibonacci (computed for you).'),
+    .describe('Drawing tools at exact points: hline, hray, vline, text take 1; channel 3; the rest 2. Only prices and times from a tool in this turn, never guessed. Prefer mark where it can do it.'),
   levels: z
     .array(z.strictObject({ price: z.number().positive(), kind: z.enum(['support', 'resistance', 'level']).default('level') }))
     .max(8)
     .optional()
-    .describe('Extra horizontal lines at prices taken from tool results in this turn (never guessed). Not for keeping existing lines: erasing only removes what you name'),
+    .describe('Extra horizontal lines, at prices from tool results in this turn (never guessed)'),
   note: z.string().min(1).max(40).optional().describe('A short label placed at the latest candle'),
   clearDrawings: z
     .enum(['ai', 'all'])
     .optional()
-    .describe("Erase drawings on this pair first: 'ai' = everything you (TradingGurukul AI) drew, for \"remove what you drew\" / \"clear your lines\"; 'all' = every drawing including the user's own, only when they ask to clear the whole chart"),
+    .describe("Erase on this pair first: 'ai' = everything you drew; 'all' = the user's own drawings too, only when they ask to clear the whole chart"),
   removeMarks: z
     .array(z.enum(['support_resistance', 'trendlines', 'levels', 'notes', 'range', 'fibonacci', 'position', 'drawings']))
     .max(8)
     .optional()
-    .describe("Erase only these kinds of your marks, e.g. ['trendlines'] for \"remove the trendline\", ['range'] for the active-tracking range, ['position'] for a trade plan box, ['drawings'] for what you placed with draw; implies clearDrawings 'ai'"),
+    .describe("Erase only these kinds of your marks. range = the active-tracking range, position = a trade plan, drawings = what you placed with draw"),
   openChart: z
     .boolean()
     .optional()
-    .describe('true to also take the user to the full Chart page: when they ask to open, go to or switch to the chart. Omit to show the chart inside the chat (with an Open chart button), e.g. for an analysis or "show me".'),
+    .describe('true to also take the user to the Chart page. Omit to show the chart inside the chat.'),
 });
 
 const MARK_OF: Record<'support_resistance' | 'trendlines' | 'levels' | 'notes' | 'range' | 'fibonacci' | 'position' | 'drawings', MarkTag> = {
@@ -136,7 +136,7 @@ export function createAppControlTools(market: MarketGateway): AssistantTool[] {
   return [
     defineTool(
       'control_chart',
-      'Change the user\'s chart in the app: open a pair and timeframe, add, re-configure or remove indicators (Volume, MA, EMA, Bollinger Bands, RSI, MACD), switch the chart style, mark it with support/resistance levels and trendlines computed from real candles or with specific prices, and erase drawings (clearDrawings / removeMarks). The app applies everything to the user\'s chart immediately (they can undo) and shows the result as a live chart inside the chat with an Open chart button; set openChart to also take them to the Chart page. Use it whenever the user asks to open, show, mark, draw, remove, erase or clear something on a chart, or add/remove an indicator, and when marking levels or a trendline makes your explanation clearer. Returns exactly what was applied, with the computed prices, so you can explain it.',
+      'Change the user\'s chart: open a pair and timeframe, add or remove indicators, switch the style, mark levels, trendlines and trade plans, draw, and erase. Applied immediately (they can undo) and shown live in the chat. Returns what was applied, with the computed prices.',
       controlChartArgs,
       async args => {
         if (chartCommands >= MAX_CHART_COMMANDS_PER_TURN) throw new ToolInputError(`At most ${MAX_CHART_COMMANDS_PER_TURN} chart changes per answer; combine the changes into one call.`);
@@ -335,7 +335,7 @@ export function createAppControlTools(market: MarketGateway): AssistantTool[] {
     ),
     defineTool(
       'track_range',
-      'Active tracking: set (or re-set) the price range the app watches on the user\'s chart. Computes the nearest tested support and resistance around the latest close from real candles, erases your previous tracking range, draws the new one on their chart (a band with both edges), and tells the app to watch it: when price leaves the range the app messages you again so you can re-mark it. Call it when a message starts with "Active tracking:", or when the user asks you to track, watch or monitor a pair or its range. Returns the range and where price sits in it, so you can say what to do next.',
+      'Active tracking: compute the range around the latest price from real support and resistance, draw it in place of your previous one, and have the app watch it and message you when price leaves it.',
       z.strictObject({
         symbol,
         exchange,
@@ -377,7 +377,7 @@ export function createAppControlTools(market: MarketGateway): AssistantTool[] {
             support: { price: range.low, strength: edge(range.lowTouches) },
             resistance: { price: range.high, strength: edge(range.highTouches) },
             positionInRangePercent: range.positionPercent,
-            note: 'The range is drawn on the user\'s chart and the app is watching it; it will message you when price leaves it. Tell the user, in two or three short sentences, where price sits in the range and what to do or watch for at each edge. Do not repeat every number.',
+            note: 'The range is drawn on the user\'s chart and the app is watching it; it will message you when price leaves it. Tell the user, in two or three short sentences, what just happened (the first range, or which edge broke and by how much), where price sits in the new range, and what to do or watch next (wait for a retest, the level that would confirm or cancel the move). Do not repeat every number.',
           },
           blocks: [block],
         };
@@ -415,13 +415,13 @@ export function createAppControlTools(market: MarketGateway): AssistantTool[] {
     ),
     defineTool(
       'open_page',
-      'Take the user to a page of the app: home (this AI chat), market (forex and crypto price lists), chart (the trading terminal; pass symbol to open that pair), backtest (strategy builder, historical backtests and their full analysis; pass backtestId to show one run), portfolio (paper positions, orders and trade journal), news, calendar (economic events) or community. Use when the user asks to go somewhere or to see something that lives on a page. To show a chart with indicators or marks, use control_chart instead.',
+      'Take the user to a page when they ask to go there: home (this chat), market (price lists), chart (the terminal), backtest (strategy builder and results), portfolio (paper positions, orders, journal), news, calendar or community. For a chart with indicators or marks use control_chart.',
       z.strictObject({
         page: z.enum(APP_PAGES),
         symbol: symbol.optional(),
         exchange,
         timeframe: z.enum(CHART_TIMEFRAMES).optional(),
-        backtestId: z.uuid().optional().describe('page backtest only: a saved backtest id returned by a tool in this conversation, to open its analysis'),
+        backtestId: z.uuid().optional().describe('page backtest only: the run to show'),
       }),
       async ({ page, symbol: raw, exchange: ex, timeframe, backtestId }) => {
         const pair = raw ? normalizeSymbol(raw) : undefined;

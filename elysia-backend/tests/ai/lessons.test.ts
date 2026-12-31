@@ -171,6 +171,24 @@ describe('assistant lessons', () => {
     expect((await u.c.delete(`/api/v1/ai/lessons/${created.body.id}`)).status).toBe(404);
   });
 
+  test('saving the same lesson over and over ends the answer instead of running to the cap', async () => {
+    const other = await activeUser(t);
+    const learn = (content: string) => [text('Got it. Which wick does the stop go beyond?'), call('learn', { kind: 'STRATEGY', title: 'London retest', content }), done(100, 10, 'tool_calls')];
+    t.model.script(learn('Enter on the retest.'), learn('Enter on the retest, target 2R.'), learn('again'), learn('again'));
+    const res = await ask('My setup is the London retest', other.c);
+    expect(res.status).toBe(201);
+    expect(t.model.requests).toHaveLength(2);
+    // The better wording still wins, and the user sees one note.
+    expect((await other.c.get('/api/v1/ai/lessons')).body.lessons).toMatchObject([{ title: 'London retest', content: 'Enter on the retest, target 2R.' }]);
+    expect(res.body.assistantMessage.metadata.blocks.filter((b: any) => b.type === 'lesson')).toHaveLength(1);
+
+    // Repeated before anything was written: the answer still comes, from a step without tools.
+    const silent = [call('learn', { kind: 'STRATEGY', title: 'Tokyo fade', content: 'Fade the open.' }), done(100, 10, 'tool_calls')];
+    t.model.script(silent, silent, [text('Got it.'), done()]);
+    expect((await ask('My other setup is the Tokyo fade', other.c)).body.assistantMessage.content).toBe('Got it.');
+    expect(t.model.requests.map(r => !!r.tools?.length)).toEqual([true, true, false]);
+  });
+
   test('get_lesson reads several lessons in one call, whole, and only the user\'s own', async () => {
     const mine = await activeUser(t);
     const ids: string[] = [];

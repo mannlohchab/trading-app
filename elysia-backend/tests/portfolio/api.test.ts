@@ -108,6 +108,6 @@ describe('AI assistant', () => {
     t.model.script([call('get_my_holdings', {}), done()], [text('Add your holdings first.'), done()]);
     await ravi.c.post(`/api/v1/ai/conversations/${conversation.id}/messages`, { content: 'Review my portfolio', stream: false });
     const toolMessage = t.model.requests[1]!.messages.find(m => m.role === 'tool')!;
-    expect(readToolResult(toolMessage.content as string)).toMatchObject({ holdings: 0, note: expect.stringContaining('Portfolio table') });
+    expect(readToolResult(toolMessage.content as string)).toMatchObject({ holdings: 0, note: expect.stringContaining('holdings table') });
   });
 });

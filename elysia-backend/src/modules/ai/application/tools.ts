@@ -72,8 +72,8 @@ export interface BacktestGateway {
   }>;
 }
 
-const symbol = z.string().min(2).max(30).describe('Symbol, base + quote with no separator: BTCUSDT (crypto), EURUSD or USDINR (spot forex)');
-const exchangeArg = z.enum(AI_EXCHANGES).optional().describe('BINANCE for crypto, FOREX for spot forex. Omit to infer from the symbol.');
+const symbol = z.string().min(2).max(30).describe('e.g. BTCUSDT, EURUSD');
+const exchangeArg = z.enum(AI_EXCHANGES).optional().describe('Omit to infer from the symbol');
 
 // ---- Compact strategy schema for models -----------------------------------------------------------
 // Models get a compact flat indicator schema; arguments are then normalized and checked
@@ -382,11 +382,11 @@ export function createTools(
     )] : []),
     ...(portfolio ? [defineTool(
       'get_my_holdings',
-      'The holdings this user entered in their Portfolio table (asset, quantity, buy date, buy price), merged per asset and valued by the server at current prices: value, cost, profit/loss, share of the portfolio, days held and concentration. Use for any question about their portfolio, holdings or investments.',
+      'The holdings this user entered in their Portfolio table, valued at current prices: value, cost, profit/loss, share, days held and concentration.',
       z.strictObject({}),
       async () => {
         const v = await portfolio.gateway.valuation(portfolio.userId);
-        if (!v.lots) return { result: { holdings: 0, note: 'The user has not entered any holdings yet. Ask them to add rows in the Portfolio table (AI tab, Portfolio mode, "Edit holdings").' } };
+        if (!v.lots) return { result: { holdings: 0, note: 'The user has not entered any holdings yet. Ask them to add rows in the holdings table (Insights tab, "Portfolio" mode, "Edit holdings"), or offer the button with suggest_next_steps (screen holdings).' } };
         const shown = v.positions.slice(0, MAX_POSITIONS_IN_TOOL);
         const rest = v.positions.slice(MAX_POSITIONS_IN_TOOL);
         return {
@@ -397,8 +397,10 @@ export function createTools(
             ...(rest.length && { otherPositions: { count: rest.length, value: Math.round(rest.reduce((s, p) => s + (p.value ?? 0), 0) * 100) / 100 } }),
             notes: [
               `Values, cost and P/L are in ${v.currency} and already computed: quote them, do not recompute.`,
-              'buyPriceSource CLOSE_ON_BUY_DATE means the user gave no buy price, so the daily close on the buy date was used (an estimate).',
-              'Unpriced assets are not listed on the exchange; only their quantity, dates and any entered buy price are known.',
+              'buyPriceSource CLOSE_ON_BUY_DATE means the user gave no buy price, so the daily close on the buy date was used: say it is an estimate.',
+              'Unpriced assets are not listed on the exchange; only their quantity, dates and any entered buy price are known; say so.',
+              'Show per-position results as one compact table (Asset, Value, P/L, P/L %), largest position first.',
+              'A full review, when they ask for one, covers: overall value and profit/loss; allocation and concentration (largest position, top-3 share); winners and losers; how long positions have been held; diversification; and the main risks (volatility, single-asset concentration, assets that move together). analyze_market can give a closer look at a large position.',
             ],
           },
         };

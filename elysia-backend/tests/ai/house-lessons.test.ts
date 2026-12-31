@@ -42,7 +42,7 @@ describe('the prompt', () => {
     expect(groups('what do you think?', { symbol: 'BTCUSDT', exchange: 'BINANCE' })).toBe(false);
     const without = buildSystemPrompt(persona, { lessons: [], groups: new Set() });
     expect(without).not.toContain('## House method');
-    expect(without).toContain('forex (the house method');
+    expect(without).toMatch(/Not loaded: [^.]*\bforex\b/);
     expect(groupGuidance('forex', persona)).toContain(HOUSE_LESSONS[0]!.content);
   });
   test('shared lessons contain no contact details or source links', () => {

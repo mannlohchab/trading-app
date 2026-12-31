@@ -87,7 +87,7 @@ describe('the prompt follows the loaded groups', () => {
     const chart = buildSystemPrompt(persona, { groups: new Set<ToolGroup>(['terminal']) });
     expect(chart).toContain('## The trading terminal');
     expect(chart).not.toContain('## Strategies');
-    expect(chart).toContain('Not loaded: strategy (');
+    expect(chart).toContain('Not loaded: strategy, research');
   });
 
   test('with every group loaded the prompt is the full one, with no loading note', () => {

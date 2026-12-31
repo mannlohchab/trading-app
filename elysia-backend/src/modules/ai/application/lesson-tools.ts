@@ -13,14 +13,25 @@ const note = (l: Pick<Lesson, 'id' | 'kind' | 'title'>, action: LessonBlock['dat
 /** Lessons named under one answer; more than this is noise. */
 const CITED_MAX = 3;
 
+/** After a save. Models sometimes go on saving the same lesson, each time a full request (see `repeat`). */
+const SAVED = 'Done: do not call learn again for this lesson in this answer. The user sees it under your answer and can edit it in Customize AI.';
+
 export function createLessonTools(lessons: LessonRepository, userId: string): AssistantTool[] {
   let writes = 0;
+  /** Lessons saved in this answer. */
+  const saved = new Set<string>();
+  const save = (l: Lesson, action: 'learned' | 'updated') => {
+    writes++;
+    const repeat = saved.has(l.id);
+    saved.add(l.id);
+    return { result: { saved: true, ...(action === 'updated' && { updated: true }), id: l.id, note: SAVED }, blocks: repeat ? [] : [note(l, action)], ...(repeat && { repeat }) };
+  };
   let cited = false;
   return [
     defineTool(
       'cite_lessons',
-      'Show under your answer which of the user\'s lessons it followed ("Used: London breakout retest"), so they see their teaching at work. Call it in the same response as your answer text, only when the answer really applied a lesson from "What this trader taught you" (a setup you checked the chart against, a correction you obeyed, a term of theirs you used). Not for STYLE lessons, and not when you only mention that a lesson exists.',
-      z.strictObject({ ids: z.array(z.string().min(1).max(64)).min(1).max(CITED_MAX).describe('Ids of the lessons this answer followed, from "What this trader taught you"') }),
+      'Show under your answer which of the user\'s lessons it followed, so they see their teaching at work. Call it in the same response as your answer text, only when the answer really applied one (a setup you checked, a correction you obeyed, a term you used), never for STYLE lessons.',
+      z.strictObject({ ids: z.array(z.string().min(1).max(64)).min(1).max(CITED_MAX) }),
       async ({ ids }) => {
         if (cited) throw new ToolInputError('Lessons were already shown under this answer.');
         const all = await lessons.list(userId);
@@ -40,14 +51,12 @@ export function createLessonTools(lessons: LessonRepository, userId: string): As
         'STYLE = how they want answers (language, length, format, what to always include or leave out);',
         'TERM = a word or method of theirs and what it means to them.',
         'Write the content in the second person as an instruction to yourself, complete enough to apply without this conversation, keeping their numbers and words.',
-        'To refine a lesson that already exists (same setup, a changed rule), pass its id as replaces instead of saving a second one.',
-        'Only what the user taught or confirmed; never market data or where a level is today, your own ideas, or a one-off request for this answer.',
       ].join(' '),
       z.strictObject({
         kind: z.enum(LESSON_KINDS),
         title: z.string().min(2).max(LESSON_LIMITS.titleMax).describe('Short name, e.g. "London breakout retest" or "Levels from daily closes"'),
         content: z.string().min(3).max(LESSON_LIMITS.contentMax).describe('The rule or setup in full, as instructions to yourself. Line breaks are kept.'),
-        replaces: z.string().min(1).max(64).optional().describe('Id of the lesson this one updates, from "What this trader taught you"'),
+        replaces: z.string().min(1).max(64).optional().describe('Id of the lesson this one updates, instead of saving a second one'),
       }),
       async ({ kind, title, content, replaces }) => {
         if (writes >= LESSON_LIMITS.writesPerTurn) throw new ToolInputError(`At most ${LESSON_LIMITS.writesPerTurn} lessons per answer.`);
@@ -57,23 +66,19 @@ export function createLessonTools(lessons: LessonRepository, userId: string): As
         if (replaces) {
           const updated = await lessons.update(userId, replaces, lesson);
           if (!updated) throw new ToolInputError('No lesson with that id. Use an id from "What this trader taught you", or leave replaces out to save a new one.');
-          writes++;
-          return { result: { saved: true, updated: true, id: updated.id }, blocks: [note(updated, 'updated')] };
+          return save(updated, 'updated');
         }
         const existing = await lessons.list(userId);
         const same = existing.find(l => sameLesson(l, lesson));
         if (same) {
           // Taught again under the same name: the newer version wins.
           const updated = await lessons.update(userId, same.id, lesson);
-          writes++;
-          return { result: { saved: true, updated: true, id: same.id }, blocks: [note(updated ?? same, 'updated')] };
+          return save(updated ?? same, 'updated');
         }
         if (existing.length >= LESSON_LIMITS.perUser) {
           throw new ToolInputError(`They already taught you ${LESSON_LIMITS.perUser} lessons, the most kept. Update a related one with replaces, or ask them which to delete (Customize AI → What I've learned).`);
         }
-        writes++;
-        const saved = await lessons.add(userId, lesson, 'AI');
-        return { result: { saved: true, id: saved.id, note: 'The user sees it under your answer and can edit it in Customize AI.' }, blocks: [note(saved, 'learned')] };
+        return save(await lessons.add(userId, lesson, 'AI'), 'learned');
       },
     ),
     defineTool(

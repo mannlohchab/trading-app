@@ -395,10 +395,11 @@ export class AssistantService {
       let finishReason = 'other';
       let model = chain[0]!;
       let rounds = 0;
+      let answerOnly = false;
 
       for (; rounds <= CONVERSATION_LIMITS.maxToolRounds; rounds++) {
         yield { type: 'status', stage: 'thinking' };
-        const allowTools = model.supportsTools && rounds < CONVERSATION_LIMITS.maxToolRounds;
+        const allowTools = model.supportsTools && rounds < CONVERSATION_LIMITS.maxToolRounds && !answerOnly;
         const round = { text: '', calls: [] as ToolCall[], reasoning: undefined as string | undefined, reasoningDetails: undefined as unknown[] | undefined };
         // Tool-call markup written as text is taken out first (and run when tools are allowed);
         // then raw strategy definitions and code (see domain/tool-markup, domain/code-filter).
@@ -514,6 +515,7 @@ export class AssistantService {
           ...(round.reasoningDetails && { reasoningDetails: round.reasoningDetails }),
         });
         const opened: string[] = [];
+        let repeats = 0;
         // Neighbouring calls that only read run together; anything that changes something runs on its
         // own, in the order asked. Results go back in that order either way.
         const together = (call: ToolCall) => !!tools.find(t => t.spec.name === call.name)?.parallel;
@@ -536,6 +538,7 @@ export class AssistantService {
             for (const block of outcome.blocks) { blocks.push(block); yield { type: 'block', block }; }
             turn.push({ role: 'tool', toolCallId: call.id, content: outcome.content });
             if (outcome.images?.length) opened.push(...outcome.images);
+            if (outcome.repeat) repeats++;
           }
         }
         for (const call of round.calls.slice(CONVERSATION_LIMITS.maxToolCallsPerRound)) {
@@ -543,6 +546,12 @@ export class AssistantService {
         }
         // Tool results are text; pictures a tool opened follow them as one message from the app.
         if (opened.length) turn.push({ role: 'user', content: TOOL_PICTURES_NOTE, images: opened });
+        // This step only did again what an earlier one had done, and left to itself the model goes on
+        // until the cap: the answer ends here, or the next step can only write it.
+        if (repeats === round.calls.length) {
+          if (text.trim()) { finishReason = 'stop'; break; }
+          answerOnly = true;
+        }
         // Answer written and only UI-only tools called (e.g. next-step buttons): another model round
         // would just repeat the answer, so the turn ends here.
         if (round.text.trim() && round.calls.every(c => tools.find(t => t.spec.name === c.name)?.terminal)) {
@@ -662,7 +671,7 @@ export class AssistantService {
       : m);
   }
 
-  private async runTool(tools: AssistantTool[], call: ToolCall): Promise<{ ok: boolean; args: unknown; content: string; blocks: ResponseBlock[]; images?: string[]; error?: string }> {
+  private async runTool(tools: AssistantTool[], call: ToolCall): Promise<{ ok: boolean; args: unknown; content: string; blocks: ResponseBlock[]; images?: string[]; repeat?: boolean; error?: string }> {
     let args: unknown = call.arguments;
     try {
       args = call.arguments.trim() ? JSON.parse(call.arguments) : {};
@@ -674,7 +683,7 @@ export class AssistantService {
     if (!tool) return { ok: false, args, content: JSON.stringify({ error: `Unknown tool "${call.name}".` }), blocks: [], error: 'Unknown tool' };
     try {
       const outcome = await tool.run(args);
-      return { ok: true, args, content: toolResultContent(outcome.result, undefined, { encoding: this.deps.encoding, tool: call.name }), blocks: outcome.blocks ?? [], ...(outcome.images?.length && { images: outcome.images }) };
+      return { ok: true, args, content: toolResultContent(outcome.result, undefined, { encoding: this.deps.encoding, tool: call.name }), blocks: outcome.blocks ?? [], ...(outcome.repeat && { repeat: true }), ...(outcome.images?.length && { images: outcome.images }) };
     } catch (error) {
       const expected = error instanceof ToolInputError || (error instanceof Error && error.name === 'MarketError');
       if (!expected) this.deps.log?.(`Tool ${call.name} failed`, error);
