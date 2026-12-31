@@ -8,6 +8,7 @@ import { useDismiss } from "../ui/dismiss";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { AppearanceDialog } from "../ui/AppearanceDialog";
 import { useStyle } from "../../lib/theme";
+import { startTour } from "../../lib/tour";
 import { MonoSidebar } from "./MonoSidebar";
 
 const COLLAPSED_KEY = "app.sidebarCollapsed";
@@ -227,7 +228,7 @@ function Account({ collapsed }: { collapsed: boolean }) {
   const name = displayName(user);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} data-tour="account" className="relative">
       <button
         type="button"
         aria-haspopup="menu"
@@ -260,6 +261,13 @@ function Account({ collapsed }: { collapsed: boolean }) {
               }}
             />
           )}
+          <MenuItem
+            label="Product tour"
+            onSelect={() => {
+              setOpen(false);
+              startTour();
+            }}
+          />
           <MenuItem
             label="Appearance…"
             onSelect={() => {

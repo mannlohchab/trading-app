@@ -260,6 +260,13 @@
       "when": 1798658710471,
       "tag": "0036_admin_panel",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798693883293,
+      "tag": "0037_product_tour",
+      "breakpoints": true
     }
   ]
 }

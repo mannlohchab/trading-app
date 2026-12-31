@@ -20,7 +20,7 @@ const profilePatch = z
 const preferencesPatch = z
   .strictObject({
     general: z
-      .strictObject({ language: z.string(), timezone: z.string(), currency: z.string(), theme: z.enum(THEMES), notificationsEnabled: z.boolean() })
+      .strictObject({ language: z.string(), timezone: z.string(), currency: z.string(), theme: z.enum(THEMES), notificationsEnabled: z.boolean(), productTourSeen: z.boolean() })
       .partial(),
     trading: z
       .strictObject({

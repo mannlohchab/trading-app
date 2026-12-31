@@ -31,6 +31,8 @@ export const userPreferences = pgTable(
     defaultCurrency: varchar({ length: 10 }).notNull().default('USDT'),
     theme: varchar({ length: 20, enum: THEMES }).notNull().default('SYSTEM'),
     notificationsEnabled: boolean().notNull().default(true),
+    /** The web app's product tour was finished or skipped; false starts it on the next visit. */
+    productTourSeen: boolean().notNull().default(false),
     // Trading
     defaultExchangeId: uuid(),
     defaultMarketType: assetType().notNull().default('SPOT'),

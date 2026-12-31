@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { exchanges, tradingSymbols, userPreferences, users } from '../../src/db/schema';
 import { DEFAULT_PREFERENCES } from '../../src/modules/profiles/domain/preferences';
 import { toPreferences } from '../../src/modules/profiles/infrastructure/preferences-mapper';
@@ -109,6 +109,23 @@ describe('preferences', () => {
     const saved = (await c.get('/api/v1/me/preferences')).body;
     expect(saved.general).toMatchObject({ theme: 'DARK', notificationsEnabled: false });
     expect(saved.trading).toEqual(DEFAULT_PREFERENCES.trading);
+  });
+
+  test('the product tour is new for a new user, and seen once it is saved or for users from before it', async () => {
+    const { c, user } = await activeUser(t);
+    expect((await c.get('/api/v1/me/preferences')).body.general.productTourSeen).toBe(false);
+    const saved = await c.patch('/api/v1/me/preferences', { general: { productTourSeen: true } });
+    expect(saved.body.general).toEqual({ ...DEFAULT_PREFERENCES.general, productTourSeen: true });
+
+    // The migration's backfill, run again over a user with no preferences row, one with a row, and one not verified yet.
+    const earlier = await activeUser(t);
+    await t.db.update(userPreferences).set({ productTourSeen: false, theme: 'DARK' }).where(eq(userPreferences.userId, user.id));
+    const [pending] = await t.db.insert(users).values({ email: 'pending-tour@example.com' }).returning();
+    const migration = await Bun.file(new URL('../../drizzle/0037_product_tour.sql', import.meta.url)).text();
+    await t.db.execute(sql.raw(migration.split('--> statement-breakpoint')[1]!));
+    expect((await c.get('/api/v1/me/preferences')).body.general).toMatchObject({ productTourSeen: true, theme: 'DARK' });
+    expect((await earlier.c.get('/api/v1/me/preferences')).body.general.productTourSeen).toBe(true);
+    expect(await t.db.select().from(userPreferences).where(eq(userPreferences.userId, pending!.id))).toEqual([]);
   });
 
   test('trading defaults: exchange, pair, market type, timeframe and chart', async () => {

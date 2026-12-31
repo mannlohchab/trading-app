@@ -7,6 +7,7 @@ import { AuthLoading } from "../components/AuthShell";
 import { AppBackground } from "../components/bg/AppBackground";
 import { AiActionCue } from "../components/shell/AiActionCue";
 import { AiBubble } from "../components/shell/AiBubble";
+import { ProductTour } from "../components/shell/ProductTour";
 import { Sidebar } from "../components/shell/Sidebar";
 import { ToastProvider } from "../components/ui/Toast";
 import { AiChatProvider } from "../lib/ai-chat";
@@ -35,6 +36,7 @@ export default function AppLayout() {
           </div>
           <AiBubble />
           <AiActionCue />
+          <ProductTour />
         </AiChatProvider>
       </TradingStoreProvider>
     </ToastProvider>

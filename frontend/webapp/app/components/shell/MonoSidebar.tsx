@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { displayName, useAuth } from "../../lib/auth";
+import { startTour } from "../../lib/tour";
 import { useTradingStore } from "../../lib/trading-store";
 import { Logo } from "../Logo";
 import { MarketPicker } from "../MarketPicker";
@@ -182,7 +183,7 @@ function Account({ collapsed }: { collapsed: boolean }) {
   const name = displayName(user);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} data-tour="account" className="relative">
       <button
         type="button"
         aria-haspopup="menu"
@@ -218,6 +219,13 @@ function Account({ collapsed }: { collapsed: boolean }) {
               }}
             />
           )}
+          <MenuItem
+            label="Product tour"
+            onSelect={() => {
+              setOpen(false);
+              startTour();
+            }}
+          />
           <MenuItem
             label="Log out"
             onSelect={async () => {

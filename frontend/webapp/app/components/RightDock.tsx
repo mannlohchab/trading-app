@@ -104,6 +104,7 @@ export function RightDock({
   return (
     <nav
       aria-label="Panels"
+      data-tour="chart-tools"
       className="mono-ui relative flex w-14 shrink-0 flex-col items-center gap-1 mono:gap-0.5 overflow-y-auto overflow-x-hidden border-l border-ex-border bg-ex-panel py-2 no-scrollbar"
     >
       {onToggleTrade && (

@@ -187,7 +187,7 @@ export default function AiHome() {
               <p className="text-label text-ex-muted">Ask about any market. I answer from 68 forex books.</p>
             </div>
             <div className="flex w-full flex-col items-center gap-6">
-              <div className="w-full">
+              <div data-tour="ask" className="w-full">
                 <Composer variant="hero" contextLabel={symbol} placeholder="Ask anything, or tell me what to do on the chart…" examples={EXAMPLES} onCustomize={() => setCustomizeOpen(true)} autoFocus initialInput={initialInput} />
               </div>
               <div className="flex flex-wrap justify-center gap-2">
@@ -219,7 +219,7 @@ export default function AiHome() {
           <p className="reveal mt-2 text-control text-ex-text-2" style={{ "--reveal-delay": "260ms" } as CSSProperties}>
             Ask about any market. I can open charts, add indicators and mark levels for you, and I answer from 68 forex books.
           </p>
-          <div className="reveal mt-8" style={{ "--reveal-delay": "360ms" } as CSSProperties}>
+          <div data-tour="ask" className="reveal mt-8" style={{ "--reveal-delay": "360ms" } as CSSProperties}>
             <Composer variant="hero" contextLabel={symbol} placeholder="Ask anything, or tell me what to do on the chart…" autoFocus initialInput={initialInput} />
           </div>
           <div className="stagger mt-5 grid grid-cols-2 gap-2.5 max-sm:grid-cols-1" style={{ "--reveal-delay": "460ms" } as CSSProperties}>

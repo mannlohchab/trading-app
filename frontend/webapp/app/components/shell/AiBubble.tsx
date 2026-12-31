@@ -117,6 +117,7 @@ function OrbButton({ open, onClick, className, orb }: { open: boolean; onClick: 
     <button
       type="button"
       onClick={onClick}
+      data-tour="ai"
       aria-label={open ? "Close TradingGurukul AI" : "Ask TradingGurukul AI"}
       aria-expanded={open}
       title="Ask TradingGurukul AI"

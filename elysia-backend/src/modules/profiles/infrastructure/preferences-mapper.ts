@@ -12,6 +12,7 @@ export function toPreferences(row: Row, exchangeCode: string | null, symbol: str
       currency: row.defaultCurrency,
       theme: row.theme,
       notificationsEnabled: row.notificationsEnabled,
+      productTourSeen: row.productTourSeen,
     },
     trading: {
       exchange: exchangeCode,
@@ -31,6 +32,7 @@ export function toRow(p: Preferences, refs: { exchangeId: string | null; symbolI
     defaultCurrency: p.general.currency,
     theme: p.general.theme,
     notificationsEnabled: p.general.notificationsEnabled,
+    productTourSeen: p.general.productTourSeen,
     defaultExchangeId: refs.exchangeId,
     defaultMarketType: p.trading.marketType,
     defaultTradingSymbolId: refs.symbolId,
