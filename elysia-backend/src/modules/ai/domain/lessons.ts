@@ -13,6 +13,8 @@ export const LESSON_LIMITS = {
   titleMax: 80,
   contentMax: 1200,
   writesPerTurn: 3,
+  /** Lessons one get_lesson call returns: all of them at full length still fit in a tool result. */
+  readsPerCall: 15,
   /** Characters of lesson text in one prompt; past it, the rest are listed by title for get_lesson. */
   promptBudget: 9000,
 } as const;
@@ -67,10 +69,13 @@ export const sameLesson = (a: Pick<Lesson, 'kind' | 'title'>, b: Pick<Lesson, 'k
 /** Corrections first: they are the ones a model is most likely to get wrong again. */
 const ORDER: LessonKind[] = ['CORRECTION', 'STRATEGY', 'TERM', 'STYLE'];
 
+/** Marks a lesson listed without its text; the prompt says once what to do about it. */
+export const TITLE_ONLY = '(title only)';
+
 /**
  * The lessons as prompt lines, grouped by kind. Text is user data: each lesson is fenced and its
  * lines indented so a row can never pose as prompt structure. Over the budget, the newest lessons
- * keep their text and the rest are listed by title (get_lesson reads one).
+ * keep their text and the rest are listed by title (get_lesson reads them).
  */
 export function renderLessons(lessons: Lesson[], budget: number = LESSON_LIMITS.promptBudget): string[] {
   if (!lessons.length) return [];
@@ -93,7 +98,7 @@ export function renderLessons(lessons: Lesson[], budget: number = LESSON_LIMITS.
         lines.push(`- [${l.id}] ${title}`);
         for (const line of l.content.split('\n')) lines.push(`    ${line.replace(/^#+\s*/, '').replace(/[<>]{3,}/g, '')}`);
       } else {
-        lines.push(`- [${l.id}] ${title} (text not shown here: read it with get_lesson when it applies)`);
+        lines.push(`- [${l.id}] ${title} ${TITLE_ONLY}`);
       }
     }
   }

@@ -58,6 +58,12 @@ describe('which tool groups a turn starts with', () => {
     expect(groups({ message: 'is this a good entry, or should I exit?' })).toEqual([]);
     expect(groups({ message: 'mark the previous day high and compare it with today' })).toEqual([]);
     expect(groups({ message: 'backtest this' })).toEqual(['strategy']);
+    // A liquidity sweep is not a parameter sweep, and "important" is not an import.
+    expect(groups({ message: 'wait for the sweep of the low, then the close back inside' })).not.toContain('research');
+    expect(groups({ message: 'a sweep over the Asian high is important' })).not.toContain('research');
+    expect(groups({ message: 'mark the important levels' })).not.toContain('strategy');
+    expect(groups({ message: 'sweep the RSI length from 10 to 20' })).toEqual(['forex', 'research', 'strategy']);
+    expect(groups({ message: 'I imported my own candles' })).toEqual(['research', 'strategy']);
   });
 
   test('files load with attached files, with files earlier in the chat, and when the words call for them', () => {
