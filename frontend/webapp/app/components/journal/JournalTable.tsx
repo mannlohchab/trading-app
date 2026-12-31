@@ -141,12 +141,6 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
     setEditing({ entryId: entry.id, columnId: column.id, anchor: el });
   };
 
-  const removeRow = (entry: Entry) => {
-    const filled = Object.keys(entry.values).length > 0;
-    if (filled && !window.confirm("Delete this row and everything in it?")) return;
-    actions.deleteRow(entry.id);
-  };
-
   return (
     <div>
       <div className="jr-content jr-content--bar">
@@ -370,7 +364,7 @@ export function JournalTable({ journal, entries, actions }: { journal: Journal; 
           <PopItem icon={I.down} label="Insert below" onClick={() => { setRowMenu(null); insertNear(menuEntry.id, true); }} />
           <PopItem icon={I.duplicate} label="Duplicate" onClick={() => { setRowMenu(null); void actions.duplicateRow(menuEntry.id); }} />
           <PopSeparator />
-          <PopItem icon={I.trash} label="Delete" danger onClick={() => { setRowMenu(null); removeRow(menuEntry); }} />
+          <PopItem icon={I.trash} label="Delete" danger onClick={() => { setRowMenu(null); actions.deleteRow(menuEntry.id); }} />
         </Popover>
       )}
 

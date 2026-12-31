@@ -39,6 +39,7 @@ export const I = {
   more: svg(<><circle cx="3.5" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="12.5" cy="8" r="1" fill="currentColor" stroke="none" /></>),
   wrap: svg(<><path d="M2.5 4h11M2.5 8h9a2 2 0 0 1 0 4H9" /><path d="m10.5 10.5-1.5 1.5 1.5 1.5M2.5 12h4" /></>),
   table: svg(<><rect x="2.5" y="3" width="11" height="10" rx="1.8" /><path d="M2.5 6.5h11M6.5 6.5V13" /></>),
+  grid: svg(<><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="9" width="4.5" height="4.5" rx="1.2" /></>),
   smile: svg(<><circle cx="8" cy="8" r="5.5" /><path d="M5.8 9.6c.6.8 1.3 1.1 2.2 1.1s1.6-.3 2.2-1.1" /><circle cx="6.2" cy="6.6" r=".7" fill="currentColor" stroke="none" /><circle cx="9.8" cy="6.6" r=".7" fill="currentColor" stroke="none" /></>),
   info: svg(<><circle cx="8" cy="8" r="5.5" /><path d="M8 7.3v3.4M8 5.2v.1" /></>),
   picture: svg(<><rect x="2.5" y="3" width="11" height="10" rx="1.8" /><path d="m2.8 11 3-3 2.4 2.4 1.6-1.6L13.2 12" /><circle cx="10.5" cy="6" r="1" /></>),

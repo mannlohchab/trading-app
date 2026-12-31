@@ -138,7 +138,7 @@ function dialog(app, cell, startMulti) {
   const at = moment(app, cell), history = historyLoader(), prefs = shotPrefs(app.prefs.shot);
   const cells = app.cells.filter(c => c.chart.W && c.el.isConnected), chartTf = cell.tf, symbol = cell.ins.display;
   const shot = { symbol, date: isoDate(at.T ?? Date.now() / 1000) };
-  const S = { multi: startMulti, tfs: new Set(prefs.tfs), journals: null, listError: null, journal: prefs.journal, row: '', saving: false };
+  const S = { multi: startMulti, tfs: new Set(prefs.tfs), journals: null, listError: null, journal: null, row: '', saving: false };
   const shots = new Map();                                                 // 'screen' or a timeframe -> { canvas } | { error } | {}
   let queue = Promise.resolve(), closed = false, m = null;
 
@@ -165,7 +165,7 @@ function dialog(app, cell, startMulti) {
     <div class="js-tfs no-enter"><div class="js-lab">Timeframes <span class="muted">Your choice is remembered for next time</span></div><div class="js-chips"></div></div>
     <div class="js-shots no-enter" aria-live="polite"></div>
     <div class="js-lab">Save to</div><div class="js-list no-enter" role="radiogroup" aria-label="Journal"></div>
-    <label class="js-new"><span class="js-lab">Name of the new journal</span><input class="input" maxlength="120" placeholder="Live Journal"></label>
+    <label class="js-new"><span class="js-lab">Name of the new journal</span><input class="input" maxlength="120" placeholder="For example: Swing trades"></label>
     <label class="js-row"><span class="js-lab">Add to</span><select class="select"></select></label>
     <div class="js-err down" role="alert"></div></div>`;
   const $ = s => m.querySelector(s);
@@ -202,7 +202,7 @@ function dialog(app, cell, startMulti) {
     if (S.listError) { box.innerHTML = `<div class="js-note"><span>${esc(S.listError)}</span><button class="btn sm">Try again</button></div>`; box.querySelector('button').onclick = loadJournals; }
     else if (!S.journals) box.innerHTML = '<div class="js-note"><i class="js-spin"></i><span>Loading your journals…</span></div>';
     else {
-      box.innerHTML = S.journals.map(j => `<button role="radio" data-id="${esc(j.id)}"><span class="ic">${esc(j.icon || '📓')}</span><span class="nm">${esc(j.title)}</span><span class="muted">${j.entryCount} row${j.entryCount === 1 ? '' : 's'}</span></button>`).join('')
+      box.innerHTML = S.journals.map(j => `<button role="radio" data-id="${esc(j.id)}"><span class="ic">${esc(j.icon || '📓')}</span><span class="nm">${esc(j.title)}${j.isMain ? ' <i>Main</i>' : ''}</span><span class="muted">${j.entryCount} row${j.entryCount === 1 ? '' : 's'}</span></button>`).join('')
         + `<button role="radio" data-id="new"><span class="ic">${ICON.plus}</span><span class="nm">New journal</span></button>`;
       for (const b of box.children) { const on = b.dataset.id === S.journal; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.onclick = () => pick(b.dataset.id); if (on) box.scrollTop = b.offsetTop - box.offsetTop - 60; }   // the list only: the dialog stays where it is
     }
@@ -212,12 +212,12 @@ function dialog(app, cell, startMulti) {
   }
   async function loadJournals() {
     S.listError = null; S.journals = null; drawJournals();
-    try { S.journals = (await call('GET', '')).journals; } catch (e) { S.listError = e.message; }
+    try {
+      await call('POST', '/main').catch(() => { });                       // the main journal, made if there is none yet
+      S.journals = (await call('GET', '')).journals.sort((a, b) => !!b.isMain - !!a.isMain);
+    } catch (e) { S.listError = e.message; }
     if (closed) return;
-    if (S.journals) {
-      const known = S.journals.some(j => j.id === S.journal);
-      return pick(known ? S.journal : S.journals[0]?.id ?? 'new');
-    }
+    if (S.journals) return pick(S.journals[0]?.id ?? 'new');             // the main journal comes first
     drawJournals();
   }
   async function pick(id) {
@@ -234,17 +234,17 @@ function dialog(app, cell, startMulti) {
   }
   async function save() {
     if (S.saving) return false;
+    if (S.journal === 'new' && !$('.js-new input').value.trim()) { $('.js-err').textContent = 'Give the new journal a name.'; $('.js-new input').focus(); return false; }
     S.saving = true; $('.js-err').textContent = ''; drawButton();
     try {
       const keys = ready(), images = keys.map(k => encode(shots.get(k).canvas));
       if (S.journal === 'new') {
-        const { journal } = await call('POST', '', { template: 'live', title: $('.js-new input').value.trim() || undefined });
+        const { journal } = await call('POST', '', { template: 'live', title: $('.js-new input').value.trim() });
         S.journals.unshift({ ...journal, entryCount: 0 }); S.journal = journal.id; S.row = '';      // a second try must not make a second journal
         if (!closed) drawJournals();
       }
       const id = S.journal;
       const { journal } = await saveShots(call, { journalId: id, row: S.row || null, images, shot: { ...shot, tfs: S.multi ? keys : [...new Set(cells.map(c => c.tf))] } });
-      remember({ journal: id });
       toast(`${images.length > 1 ? `${images.length} screenshots` : 'Screenshot'} saved to ${journal.title}`, 'ok', 8000, { href: '/journals/' + id, label: 'Open journal' });
       return true;
     } catch (e) {

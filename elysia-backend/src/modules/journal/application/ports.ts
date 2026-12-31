@@ -9,20 +9,31 @@ export type Journal = {
   cover: Cover | null;
   columns: Column[];
   view: View;
+  /** The journal the Journal page opens; at most one per user. */
+  isMain: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
 
-export type JournalSummary = Pick<Journal, 'id' | 'title' | 'icon' | 'cover' | 'updatedAt'> & { entryCount: number };
+export type JournalSummary = Pick<Journal, 'id' | 'title' | 'icon' | 'cover' | 'isMain' | 'updatedAt'> & { entryCount: number };
 
 export type Entry = { id: string; position: number; values: Values; createdAt: Date; updatedAt: Date };
 
+/** A deleted row that can still be brought back. */
+export type DeletedEntry = Entry & { deletedAt: Date };
+
 export type JournalFields = Partial<Pick<Journal, 'title' | 'icon' | 'description' | 'cover' | 'view'>>;
+
+export type NewJournal = Omit<Journal, 'id' | 'isMain' | 'createdAt' | 'updatedAt'>;
 
 export interface JournalRepository {
   list(userId: string): Promise<JournalSummary[]>;
   count(userId: string): Promise<number>;
-  create(userId: string, journal: Omit<Journal, 'id' | 'createdAt' | 'updatedAt'>): Promise<Journal>;
+  create(userId: string, journal: NewJournal): Promise<Journal>;
+  /** The user's main journal: the one marked, else the fullest one, else `first`, which is then created. Marks it. */
+  openMain(userId: string, first: NewJournal): Promise<Journal>;
+  /** Marks another journal as the main one. */
+  setMain(userId: string, journalId: string): Promise<Journal | null>;
   /** Null when it doesn't exist or isn't this user's. */
   get(userId: string, journalId: string): Promise<Journal | null>;
   update(userId: string, journalId: string, fields: JournalFields): Promise<Journal | null>;
@@ -47,7 +58,13 @@ export interface JournalRepository {
   getEntry(journalId: string, entryId: string): Promise<Entry | null>;
   /** Merges the cells (null clears) under a row lock, so two quick edits of one row don't lose either. */
   updateEntry(journalId: string, entryId: string, change: { values?: Values; position?: number }): Promise<{ before: Entry; after: Entry } | null>;
+  /** Hides the row; `restoreEntry` brings it back. */
   removeEntry(journalId: string, entryId: string): Promise<boolean>;
+  restoreEntry(journalId: string, entryId: string): Promise<Entry | null>;
+  /** Deleted rows that can be brought back, latest first. */
+  deletedEntries(journalId: string): Promise<DeletedEntry[]>;
+  /** Removes rows deleted before `before` for good, pictures included. */
+  purgeDeleted(journalId: string, before: Date): Promise<void>;
 
   imageCount(userId: string): Promise<number>;
   saveImage(image: { userId: string; journalId: string; entryId: string | null; contentType: string; bytes: Uint8Array }): Promise<string>;

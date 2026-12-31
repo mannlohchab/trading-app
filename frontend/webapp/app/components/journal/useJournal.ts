@@ -7,6 +7,8 @@ import {
   deleteEntry,
   duplicateEntry,
   getJournal,
+  makeMainJournal,
+  restoreEntry,
   updateEntry,
   updateJournal,
   uploadImage,
@@ -148,13 +150,49 @@ export function useJournal(id: string) {
     [id, patchLocal, failed],
   );
 
-  const deleteRow = useCallback(
-    (entryId: string) => {
-      patchLocal((_, entries) => ({ entries: entries.filter((e) => e.id !== entryId) }));
-      deleteEntry(id, entryId).catch((err) => failed(err, "Couldn't delete the row"));
+  const restoreRow = useCallback(
+    async (entryId: string) => {
+      try {
+        const entry = await restoreEntry(id, entryId);
+        patchLocal((_, entries) => ({ entries: [...entries.filter((e) => e.id !== entryId), entry].sort((a, b) => a.position - b.position) }));
+        return true;
+      } catch (err) {
+        failed(err, "Couldn't bring the row back");
+        return false;
+      }
     },
     [id, patchLocal, failed],
   );
+
+  /** The row goes at once; the notice offers to undo it, and the journal menu keeps it for 30 days. */
+  const deleteRow = useCallback(
+    (entryId: string) => {
+      patchLocal((_, entries) => ({ entries: entries.filter((e) => e.id !== entryId) }));
+      const deleted = deleteEntry(id, entryId).then(
+        () => true,
+        (err) => {
+          failed(err, "Couldn't delete the row");
+          return false;
+        },
+      );
+      push({
+        title: "Row deleted",
+        duration: 10_000,
+        action: { label: "Undo", onClick: () => void deleted.then((ok) => ok && restoreRow(entryId)) },
+      });
+    },
+    [id, patchLocal, failed, push, restoreRow],
+  );
+
+  const makeMain = useCallback(async () => {
+    try {
+      const journal = await makeMainJournal(id);
+      patchLocal((j) => ({ journal: { ...j, isMain: journal.isMain } }));
+      push({ tone: "success", title: "This is now your main journal", description: "The Journal page opens it, and chart screenshots go to it." });
+    } catch (err) {
+      failed(err);
+    }
+  }, [id, patchLocal, failed, push]);
 
   const moveRow = useCallback(
     (entryId: string, position: number) => {
@@ -199,7 +237,7 @@ export function useJournal(id: string) {
     [id, push, setPage],
   );
 
-  return { state, reload: load, setPage, setColumns, setView, setCell, addRow, duplicateRow, deleteRow, moveRow, addImages, uploadCover };
+  return { state, reload: load, setPage, setColumns, setView, setCell, addRow, duplicateRow, deleteRow, restoreRow, makeMain, moveRow, addImages, uploadCover };
 }
 
 export type JournalActions = Omit<ReturnType<typeof useJournal>, "state" | "reload">;

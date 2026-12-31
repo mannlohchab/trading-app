@@ -6,7 +6,7 @@ import type { Route } from "./+types/journal";
 import { JournalHeader } from "../components/journal/JournalHeader";
 import { JournalTable } from "../components/journal/JournalTable";
 import { I } from "../components/journal/icons";
-import { Popover, PopItem } from "../components/journal/Popover";
+import { JournalMenu } from "../components/journal/JournalMenu";
 import { useJournal } from "../components/journal/useJournal";
 import { MonoFrame } from "../components/shell/MonoFrame";
 import { Button } from "../components/ui/Button";
@@ -27,6 +27,8 @@ export default function JournalPage() {
   const { toast } = useToast();
   const mono = useStyle() === "mono";
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+
+  const isMain = state.status === "ready" && state.journal.isMain;
 
   const remove = async () => {
     if (state.status !== "ready") return;
@@ -61,7 +63,7 @@ export default function JournalPage() {
           <div className="flex gap-2">
             <Button onClick={() => void reload()}>Try again</Button>
             <Button variant="ghost" onClick={() => navigate("/journals")}>
-              All journals
+              Open my main journal
             </Button>
           </div>
         </div>
@@ -76,13 +78,8 @@ export default function JournalPage() {
         </div>
       )}
 
-      {menu && state.status === "ready" && (
-        <Popover anchor={menu} onClose={() => setMenu(null)} width={230} align="end" className="p-1" label="Journal menu">
-          <div className="px-2 pb-1 pt-1 text-micro text-ex-muted">
-            {state.entries.length} {state.entries.length === 1 ? "row" : "rows"} · edited {new Date(state.journal.updatedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
-          </div>
-          <PopItem icon={I.trash} label="Delete journal" danger onClick={() => void remove()} />
-        </Popover>
+      {state.status === "ready" && (
+        <JournalMenu anchor={menu} onClose={() => setMenu(null)} journal={state.journal} entries={state.entries} onMakeMain={actions.makeMain} onRestore={actions.restoreRow} onDelete={() => void remove()} />
       )}
     </>
   );
@@ -94,10 +91,14 @@ export default function JournalPage() {
         className="jr h-full"
         title={
           <span className="flex min-w-0 items-center gap-1.5">
-            <Link to="/journals" className="text-ex-muted hover:text-ex-text">
-              Journal
-            </Link>
-            {state.status === "ready" && (
+            {isMain ? (
+              "Journal"
+            ) : (
+              <Link to="/journals" className="text-ex-muted hover:text-ex-text">
+                Journal
+              </Link>
+            )}
+            {state.status === "ready" && !isMain && (
               <>
                 <span aria-hidden className="text-ex-faint">/</span>
                 <span className="truncate">{state.journal.title}</span>
@@ -121,18 +122,22 @@ export default function JournalPage() {
   return (
     <div className="jr relative h-full overflow-y-auto bg-ex-bg/70">
       <div className="absolute left-0 right-0 top-0 z-20 flex items-center gap-1 px-4 py-2.5">
-        <Link
-          to="/journals"
-          className="flex items-center gap-1.5 rounded-md bg-ex-panel/60 px-2 py-1 text-label text-ex-muted backdrop-blur-md hover:bg-ex-panel hover:text-ex-text"
-        >
-          {I.left} Journals
-        </Link>
+        {state.status !== "loading" && !isMain && (
+          <Link
+            to="/journals"
+            className="flex items-center gap-1.5 rounded-md bg-ex-panel/60 px-2 py-1 text-label text-ex-muted backdrop-blur-md hover:bg-ex-panel hover:text-ex-text"
+          >
+            {I.left} Main journal
+          </Link>
+        )}
         {state.status === "ready" && (
           <>
-            <span className="truncate px-1 text-label text-ex-muted max-md:hidden">
-              {state.journal.icon ? `${state.journal.icon} ` : ""}
-              {state.journal.title}
-            </span>
+            {!isMain && (
+              <span className="truncate rounded-md bg-ex-panel/60 px-2 py-1 text-label text-ex-muted backdrop-blur-md max-md:hidden">
+                {state.journal.icon ? `${state.journal.icon} ` : ""}
+                {state.journal.title}
+              </span>
+            )}
             <button
               type="button"
               aria-label="Journal menu"

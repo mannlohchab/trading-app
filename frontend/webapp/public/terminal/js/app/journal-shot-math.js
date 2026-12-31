@@ -10,10 +10,10 @@ export const DEFAULT_SHOT_TFS = ['15m', '1H', '1D'];
 export const IMAGES_PER_CELL = 12;
 const TITLE_MAX = 300;
 
-/** The remembered choices, whatever was stored: { tfs, journal }. */
+/** The remembered timeframes, whatever was stored: { tfs }. */
 export function shotPrefs(raw) {
   const tfs = Array.isArray(raw?.tfs) ? SHOT_TFS.filter(tf => raw.tfs.includes(tf)) : [];
-  return { tfs: tfs.length ? tfs : [...DEFAULT_SHOT_TFS], journal: typeof raw?.journal === 'string' ? raw.journal : null };
+  return { tfs: tfs.length ? tfs : [...DEFAULT_SHOT_TFS] };
 }
 
 /** The timeframes on offer: the server's, and the chart's own (its picture is taken from the screen). */

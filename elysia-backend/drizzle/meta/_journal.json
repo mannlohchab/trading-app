@@ -267,6 +267,13 @@
       "when": 1798693883293,
       "tag": "0037_product_tour",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798706858030,
+      "tag": "0038_main_journal",
+      "breakpoints": true
     }
   ]
 }

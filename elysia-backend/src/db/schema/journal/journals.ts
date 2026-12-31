@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, customType, doublePrecision, index, integer, jsonb, pgTable, text, uuid, varchar } from 'drizzle-orm/pg-core';
+import { boolean, check, customType, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 import { createdAt, id, updatedAt } from '../columns';
 import { users } from '../identity/users';
 
@@ -25,10 +25,15 @@ export const journals = pgTable(
     /** Sorts, filters and hidden columns of the table view. */
     view: jsonb().notNull().default({}),
     position: integer().notNull().default(0),
+    /** The journal the Journal page opens and screenshots go to; at most one per user. */
+    isMain: boolean().notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  t => [index('journals_user_position_idx').on(t.userId, t.position)],
+  t => [
+    index('journals_user_position_idx').on(t.userId, t.position),
+    uniqueIndex('journals_user_main_idx').on(t.userId).where(sql`${t.isMain}`),
+  ],
 );
 
 /** One row of a journal: `values` maps column id to the cell value. `position` orders rows (fractional, so a row can go between two). */
@@ -40,6 +45,8 @@ export const journalEntries = pgTable(
     userId: uuid().notNull().references(() => users.id, { onDelete: 'cascade' }),
     position: doublePrecision().notNull(),
     values: jsonb().notNull().default({}),
+    /** Set when the row is deleted; it can be brought back until it is purged. */
+    deletedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

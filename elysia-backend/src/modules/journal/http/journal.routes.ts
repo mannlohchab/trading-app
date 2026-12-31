@@ -60,6 +60,12 @@ export function journalRoutes(deps: { service: JournalService; requireActiveUser
     return await service.create(c.user.id, body.data);
   }, { parse: 'none' });
 
+  /** The user's main journal, created the first time only. */
+  routes.post('/main', async c => await service.openMain(c.user.id));
+
+  /** Makes this the main journal. */
+  routes.post('/:id/main', async c => await service.setMain(c.user.id, c.params.id));
+
   /** The journal with all its rows. */
   routes.get('/:id', async c => await service.get(c.user.id, c.params.id));
 
@@ -100,6 +106,10 @@ export function journalRoutes(deps: { service: JournalService; requireActiveUser
     c.set.status = 204;
     return null;
   });
+
+  /** Rows deleted in the last 30 days, and bringing one back. */
+  routes.get('/:id/deleted', async c => ({ entries: await service.deletedEntries(c.user.id, c.params.id) }));
+  routes.post('/:id/entries/:entryId/restore', async c => ({ entry: await service.restoreEntry(c.user.id, c.params.id, c.params.entryId) }));
 
   /** A trade screenshot for a row (`entryId`) or a cover picture (no `entryId`), as a base64 data URL. */
   routes.post('/:id/images', async c => {

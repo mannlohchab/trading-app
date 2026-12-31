@@ -30,8 +30,9 @@ export default [
     route("portfolio/analytics", "routes/portfolio-analytics.tsx"),
     route("news", "routes/news.tsx"),
     route("calendar", "routes/calendar.tsx"),
-    // Notion-style trading journals.
+    // Notion-style trading journals: the main one, all of them as cards, and one by its id.
     route("journals", "routes/journals.tsx"),
+    route("journals/all", "routes/journals-all.tsx"),
     route("journals/:id", "routes/journal.tsx"),
     // User management, for administrators only.
     route("admin", "routes/admin.tsx"),

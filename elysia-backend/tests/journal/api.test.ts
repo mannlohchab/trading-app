@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { journalImages } from '../../src/db/schema';
+import { eq } from 'drizzle-orm';
+import { journalEntries, journalImages } from '../../src/db/schema';
 import { client, createTestApp } from '../helpers/test-app';
 import { activeUser, pendingUser } from '../helpers/users';
 
@@ -52,6 +53,35 @@ describe('journals', () => {
   });
 });
 
+describe('the main journal', () => {
+  test('is created once, however often and from however many tabs it is opened', async () => {
+    const { c } = await activeUser(t, 'Meera');
+    const opened = await Promise.all(Array.from({ length: 5 }, () => c.post(`${BASE}/main`)));
+    expect(new Set(opened.map(r => r.body.journal.id)).size).toBe(1);
+    expect((await c.post(`${BASE}/main`)).body.journal).toMatchObject({ id: opened[0]!.body.journal.id, title: 'Live Journal', isMain: true });
+    expect((await c.get(BASE)).body.journals).toHaveLength(1);
+  });
+
+  test('is the fullest journal for someone who has several, until they choose another', async () => {
+    const { c } = await activeUser(t, 'Kabir');
+    const [empty, used] = [(await c.post(BASE)).body.journal, (await c.post(BASE)).body.journal];
+    await c.post(BASE);
+    await c.post(`${BASE}/${used.id}/entries`, { values: { sr: '1' } });
+    expect((await c.post(`${BASE}/main`)).body.journal.id).toBe(used.id);
+
+    expect((await ravi.c.post(`${BASE}/${empty.id}/main`)).status).toBe(404);
+    expect((await c.post(`${BASE}/${empty.id}/main`)).body.journal.isMain).toBe(true);
+    expect((await c.post(`${BASE}/main`)).body.journal.id).toBe(empty.id);
+    const { journals } = (await c.get(BASE)).body;
+    expect(journals.filter((j: { isMain: boolean }) => j.isMain).map((j: { id: string }) => j.id)).toEqual([empty.id]);
+
+    // With the main one deleted, another takes its place instead of a new one appearing.
+    await c.delete(`${BASE}/${empty.id}`);
+    expect((await c.post(`${BASE}/main`)).body.journal.id).toBe(used.id);
+    expect((await c.get(BASE)).body.journals).toHaveLength(2);
+  });
+});
+
 describe('rows', () => {
   test('add, edit cells, reorder, duplicate and delete', async () => {
     const { journal } = (await asha.c.post(BASE, { title: 'Rows' })).body;
@@ -77,6 +107,44 @@ describe('rows', () => {
     expect((await ravi.c.patch(`${url}/${first.id}`, { values: { sr: 'x' } })).status).toBe(404);
     expect((await asha.c.delete(`${url}/${first.id}`)).status).toBe(204);
     expect((await asha.c.get(`${BASE}/${journal.id}`)).body.entries).toHaveLength(2);
+  });
+
+  test('a deleted row leaves every list and can be brought back as it was, still fitting changed columns', async () => {
+    const { journal } = (await asha.c.post(BASE, { title: 'Undo' })).body;
+    const url = `${BASE}/${journal.id}`;
+    const entry = (await asha.c.post(`${url}/entries`, { values: { sr: '1', result: 'tp' } })).body.entry;
+    const image = (await asha.c.post(`${url}/images`, { image: PNG, entryId: entry.id })).body.id;
+    await asha.c.patch(`${url}/entries/${entry.id}`, { values: { trade: [image] } });
+    await asha.c.delete(`${url}/entries/${entry.id}`);
+
+    expect((await asha.c.get(url)).body.entries).toEqual([]);
+    expect((await asha.c.get(BASE)).body.journals.find((j: { id: string }) => j.id === journal.id).entryCount).toBe(0);
+    expect((await asha.c.patch(`${url}/entries/${entry.id}`, { values: { sr: '2' } })).status).toBe(404);
+    expect((await asha.c.delete(`${url}/entries/${entry.id}`)).status).toBe(404);
+    expect(await t.journal.service.searchRows(asha.user.id, { journalId: journal.id, limit: 5 })).toEqual([]);
+
+    const columns = journal.columns.map((c: { id: string }) => (c.id === 'result' ? { ...c, type: 'text', options: undefined } : c));
+    expect((await asha.c.patch(url, { columns })).body.entries).toEqual([]);
+
+    expect((await ravi.c.get(`${url}/deleted`)).status).toBe(404);
+    expect((await ravi.c.post(`${url}/entries/${entry.id}/restore`)).status).toBe(404);
+    expect((await asha.c.get(`${url}/deleted`)).body.entries.map((e: { id: string }) => e.id)).toEqual([entry.id]);
+    const back = await asha.c.post(`${url}/entries/${entry.id}/restore`);
+    expect(back.body.entry).toMatchObject({ id: entry.id, position: entry.position, values: { sr: '1', result: 'TP', trade: [image] } });
+    expect((await asha.c.get(`${BASE}/images/${image}`)).status).toBe(200);
+    expect((await asha.c.get(`${url}/deleted`)).body.entries).toEqual([]);
+    expect((await asha.c.post(`${url}/entries/${entry.id}/restore`)).status).toBe(404);
+  });
+
+  test('a row deleted over 30 days ago is gone for good', async () => {
+    const { journal } = (await asha.c.post(BASE, { title: 'Purge' })).body;
+    const url = `${BASE}/${journal.id}`;
+    const [old, recent] = [(await asha.c.post(`${url}/entries`)).body.entry, (await asha.c.post(`${url}/entries`)).body.entry];
+    await asha.c.delete(`${url}/entries/${old.id}`);
+    await t.db.update(journalEntries).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(journalEntries.id, old.id));
+    expect((await asha.c.get(`${url}/deleted`)).body.entries).toEqual([]);
+    await asha.c.delete(`${url}/entries/${recent.id}`);
+    expect((await t.db.select({ id: journalEntries.id }).from(journalEntries).where(eq(journalEntries.journalId, journal.id))).map(r => r.id)).toEqual([recent.id]);
   });
 
   test('changing a column type converts every row', async () => {

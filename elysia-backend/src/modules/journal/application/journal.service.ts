@@ -20,6 +20,18 @@ const invalid = (fields: Record<string, string>) => new JournalError('VALIDATION
 /** An upload stays this long before a save must reference it (the row is saved after the upload). */
 const UPLOAD_GRACE_MS = 60 * 60 * 1000;
 
+/** A deleted row can be brought back for this long. */
+const KEEP_DELETED_MS = 30 * 24 * 60 * 60 * 1000;
+
+const fromTemplate = (template: (typeof TEMPLATES)[TemplateId], title?: string) => ({
+  title: title?.trim().slice(0, 120) || template.title,
+  icon: template.icon,
+  description: null,
+  cover: template.cover,
+  columns: structuredClone(template.columns) as Column[],
+  view: {},
+});
+
 export type JournalPatch = {
   title?: string;
   icon?: string | null;
@@ -42,16 +54,19 @@ export class JournalService {
     if ((await this.repo.count(userId)) >= JOURNAL_LIMITS.journalsPerUser) {
       throw new JournalError('LIMIT_REACHED', `You can keep up to ${JOURNAL_LIMITS.journalsPerUser} journals.`);
     }
-    const template = TEMPLATES[input.template ?? 'live'];
-    const journal = await this.repo.create(userId, {
-      title: input.title?.trim().slice(0, 120) || template.title,
-      icon: template.icon,
-      description: null,
-      cover: template.cover,
-      columns: structuredClone(template.columns) as Column[],
-      view: {},
-    });
+    const journal = await this.repo.create(userId, fromTemplate(TEMPLATES[input.template ?? 'live'], input.title));
     return { journal, entries: [] as Entry[] };
+  }
+
+  /** The user's main journal; created from the Live Journal layout the first time, never again after that. */
+  async openMain(userId: string) {
+    return { journal: await this.repo.openMain(userId, fromTemplate(TEMPLATES.live)) };
+  }
+
+  async setMain(userId: string, journalId: string) {
+    const journal = await this.repo.setMain(userId, journalId);
+    if (!journal) throw notFound();
+    return { journal };
   }
 
   async get(userId: string, journalId: string) {
@@ -175,9 +190,27 @@ export class JournalService {
     return result?.after ?? copy;
   }
 
+  /** The row is hidden and kept for 30 days, so a delete can be undone. */
   async removeEntry(userId: string, journalId: string, entryId: string) {
     const journal = await this.journalOf(userId, journalId);
     if (!(await this.repo.removeEntry(journal.id, entryId))) throw notFound('Row');
+    await this.repo.purgeDeleted(journal.id, new Date(Date.now() - KEEP_DELETED_MS));
+  }
+
+  async deletedEntries(userId: string, journalId: string) {
+    const journal = await this.journalOf(userId, journalId);
+    const cutoff = Date.now() - KEEP_DELETED_MS;
+    return (await this.repo.deletedEntries(journal.id)).filter(e => e.deletedAt.getTime() > cutoff);
+  }
+
+  async restoreEntry(userId: string, journalId: string, entryId: string) {
+    const journal = await this.journalOf(userId, journalId);
+    if ((await this.repo.entryCount(journal.id)) >= JOURNAL_LIMITS.entries) {
+      throw new JournalError('LIMIT_REACHED', `A journal holds up to ${JOURNAL_LIMITS.entries} rows.`);
+    }
+    const entry = await this.repo.restoreEntry(journal.id, entryId);
+    if (!entry) throw notFound('Row');
+    return entry;
   }
 
   /** Stores a picture for a row (entryId) or for the cover (no entryId). Returns its id. */

@@ -106,7 +106,7 @@ export const APP_GUIDE = {
       '"Paper trading" panel tabs: "Positions" (with "Close"), "Open orders" and "Stop orders" (with "Cancel"), "Fills", "Order history", "Screener"; "This pair only" filters them.',
       'Price alerts panel: "Alert me when <pair> crosses" Above / Below a price → "Create alert". A fired alert shows a notice and lands in the bell.',
       'Watchlist: star a pair in the symbol search or with the button in the Watchlist panel.',
-      'Screenshots to the journal: camera button at the top right of the chart → "Screenshot to journal…" (the chart as it is) or "Multi-timeframe screenshot…" (tick timeframes such as 15m, 1h and D; one picture each, and the choice is remembered). Then pick the journal under "Save to" (or "New journal"), a new or existing row, and press "Save". The same menu downloads or copies the picture. It works in replay sessions too, and never shows candles after the replay moment.',
+      'Screenshots to the journal: camera button at the top right of the chart → "Screenshot to journal…" (the chart as it is) or "Multi-timeframe screenshot…" (tick timeframes such as 15m, 1h and D; one picture each, and the choice is remembered). Under "Save to" the main journal is already picked (choose another, or "New journal", if wanted); then a new or existing row, and press "Save". The same menu downloads or copies the picture. It works in replay sessions too, and never shows candles after the replay moment.',
       'Layout menu (top bar): one, two, four, six or eight charts; "Save layout as…" and saved layouts by name.',
       'The assistant can do all of this for the user: every drawing tool except the freehand Brush and Path (including a Fibonacci retracement of the latest swing and a long/short plan box whose stop and target come from real support and resistance), indicators and chart style, open or close any panel and tab, set and remove price alerts, add and remove watchlist pairs, change the chart grid and save or load layouts, switch the theme, and on the paper account read it, place market, limit and stop orders, cancel orders and close positions. It sees what is on the terminal: open panels, the price, positions and orders, alerts, the watchlist, saved layouts and the drawings (the user\'s and its own).',
     ],
@@ -116,6 +116,17 @@ export const APP_GUIDE = {
       'The assistant places, cancels or closes only when asked to, at most three such actions per answer.',
       'Alerts, the watchlist, layouts and drawings are saved in the browser, not on the account: another browser starts without them.',
     ],
+  },
+  journal: {
+    title: 'Trading journal',
+    where: ['Web app: sidebar "Journal". It opens the user\'s main journal, always the same one. It is created once, on the first visit; opening the page never makes another.'],
+    actions: [
+      'The table has one row per trade. "New" adds a row; click a cell to fill it. Pictures can be pasted or dropped into the "Trade" cell, or sent from the chart\'s camera button. Every change is saved as it is made.',
+      'Click a row\'s handle for "Insert above", "Insert below", "Duplicate" and "Delete". A deleted row can be brought back with "Undo", or for 30 days from the ⋯ menu → "Deleted rows…" → "Restore".',
+      'The ▾ button after the title switches journals: it lists them all, with "All journals" (a page with a card for each) and "New journal…" (it asks for a name first).',
+      '⋯ menu at the top right, for the open journal: "Make this my main journal" (when it is not the main one), "Deleted rows…", "Delete journal".',
+    ],
+    notes: ['Deleting a whole journal is permanent, with its rows and pictures.'],
   },
   active_tracking: {
     title: 'Active tracking (web chart)',

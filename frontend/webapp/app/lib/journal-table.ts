@@ -222,3 +222,6 @@ export function columnsChangeValues(before: Column[], after: Column[]): boolean 
     return (b.options ?? []).some((o) => !(a.options ?? []).some((x) => x.id === o.id));
   });
 }
+
+/** "1 row", "12 rows". */
+export const rowCount = (n: number) => `${n} ${n === 1 ? "row" : "rows"}`;

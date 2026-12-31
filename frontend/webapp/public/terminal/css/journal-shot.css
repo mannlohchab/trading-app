@@ -21,6 +21,7 @@
 .js-list button.on { background: var(--bg3); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
 .js-list .ic { width: 20px; display: grid; place-items: center; } .js-list .ic svg { width: 18px; height: 18px; }
 .js-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .js-list .muted { font-weight: 400; font-size: 12px; }
+.js-list .nm i { margin-left: 6px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); font-style: normal; font-weight: 400; font-size: 11px; color: var(--muted); }
 .js-note { display: flex; align-items: center; gap: 10px; padding: 12px; font-size: 13px; }
 .js-new, .js-row { display: flex; flex-direction: column; gap: 6px; } .js-row .select, .js-new .input { width: 100%; }
 .js-err { font-size: 13px; } .js-err:empty { display: none; }

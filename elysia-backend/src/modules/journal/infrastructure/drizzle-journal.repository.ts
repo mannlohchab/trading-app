@@ -1,7 +1,7 @@
-import { and, asc, count, eq, inArray, isNull, lt, max, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, max, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { journalEntries, journalImages, journals, type JournalEntryRow, type JournalRow } from '../../../db/schema';
 import type { AppDatabase } from '../../../db/types';
-import type { Entry, Journal, JournalFields, JournalRepository } from '../application/ports';
+import type { Entry, Journal, JournalFields, JournalRepository, NewJournal } from '../application/ports';
 import { mergeValues, type Column, type Cover, type Values, type View } from '../domain/journal';
 
 const J = journals;
@@ -16,6 +16,7 @@ const toJournal = (r: JournalRow): Journal => ({
   cover: (r.cover as Cover | null) ?? null,
   columns: r.columns as Column[],
   view: (r.view as View) ?? {},
+  isMain: r.isMain,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
 });
@@ -29,9 +30,9 @@ export class DrizzleJournalRepository implements JournalRepository {
 
   async list(userId: string) {
     const rows = await this.db
-      .select({ id: J.id, title: J.title, icon: J.icon, cover: J.cover, updatedAt: J.updatedAt, entryCount: count(E.id) })
+      .select({ id: J.id, title: J.title, icon: J.icon, cover: J.cover, isMain: J.isMain, updatedAt: J.updatedAt, entryCount: count(E.id) })
       .from(J)
-      .leftJoin(E, eq(E.journalId, J.id))
+      .leftJoin(E, and(eq(E.journalId, J.id), isNull(E.deletedAt)))
       .where(eq(J.userId, userId))
       .groupBy(J.id)
       .orderBy(asc(J.position), asc(J.createdAt));
@@ -43,10 +44,46 @@ export class DrizzleJournalRepository implements JournalRepository {
     return Number(row?.n ?? 0);
   }
 
-  async create(userId: string, journal: Omit<Journal, 'id' | 'createdAt' | 'updatedAt'>) {
+  async create(userId: string, journal: NewJournal) {
     const [last] = await this.db.select({ p: max(J.position) }).from(J).where(eq(J.userId, userId));
     const [row] = await this.db.insert(J).values({ userId, ...journal, position: (last?.p ?? -1) + 1 }).returning();
     return toJournal(row!);
+  }
+
+  async openMain(userId: string, first: NewJournal) {
+    const marked = async () => {
+      const [row] = await this.db.select().from(J).where(and(eq(J.userId, userId), eq(J.isMain, true)));
+      return row && toJournal(row);
+    };
+    const current = await marked();
+    if (current) return current;
+    // Two tabs may get here together: the unique index lets one of them win and the other reads its result.
+    const [fullest] = await this.db
+      .select({ id: J.id })
+      .from(J)
+      .leftJoin(E, and(eq(E.journalId, J.id), isNull(E.deletedAt)))
+      .where(eq(J.userId, userId))
+      .groupBy(J.id)
+      .orderBy(desc(count(E.id)), desc(J.updatedAt))
+      .limit(1);
+    if (fullest) {
+      const set = await this.setMain(userId, fullest.id);
+      if (set) return set;
+    }
+    const [row] = await this.db.insert(J).values({ userId, ...first, isMain: true }).onConflictDoNothing().returning();
+    return row ? toJournal(row) : (await marked())!;
+  }
+
+  async setMain(userId: string, journalId: string) {
+    if (!UUID.test(journalId)) return null;
+    return this.db.transaction(async tx => {
+      // Locks the user's journals, so two changes at once can't both mark one.
+      const own = await tx.select({ id: J.id }).from(J).where(eq(J.userId, userId)).orderBy(asc(J.id)).for('update');
+      if (!own.some(j => j.id === journalId)) return null;
+      await tx.update(J).set({ isMain: false }).where(and(eq(J.userId, userId), eq(J.isMain, true)));
+      const [row] = await tx.update(J).set({ isMain: true }).where(eq(J.id, journalId)).returning();
+      return toJournal(row!);
+    });
   }
 
   async get(userId: string, journalId: string) {
@@ -80,12 +117,12 @@ export class DrizzleJournalRepository implements JournalRepository {
         const current = (row.values as Values) ?? {};
         const next = migrate(before, current);
         dropped.push(...next.droppedImages);
+        let stored = row;
         if (JSON.stringify(next.values) !== JSON.stringify(current)) {
-          const [updated] = await tx.update(E).set({ values: next.values }).where(eq(E.id, row.id)).returning();
-          entries.push(toEntry(updated!));
-        } else {
-          entries.push(toEntry(row));
+          [stored = row] = await tx.update(E).set({ values: next.values }).where(eq(E.id, row.id)).returning();
         }
+        // Deleted rows are converted too, so they still fit when brought back.
+        if (!row.deletedAt) entries.push(toEntry(stored));
       }
       const [updated] = await tx.update(J).set({ columns, view }).where(eq(J.id, journalId)).returning();
       if (dropped.length) await tx.delete(I).where(and(eq(I.journalId, journalId), inArray(I.id, dropped)));
@@ -100,12 +137,12 @@ export class DrizzleJournalRepository implements JournalRepository {
   }
 
   async entries(journalId: string) {
-    const rows = await this.db.select().from(E).where(eq(E.journalId, journalId)).orderBy(asc(E.position), asc(E.createdAt));
+    const rows = await this.db.select().from(E).where(and(eq(E.journalId, journalId), isNull(E.deletedAt))).orderBy(asc(E.position), asc(E.createdAt));
     return rows.map(toEntry);
   }
 
   async entryCount(journalId: string) {
-    const [row] = await this.db.select({ n: count() }).from(E).where(eq(E.journalId, journalId));
+    const [row] = await this.db.select({ n: count() }).from(E).where(and(eq(E.journalId, journalId), isNull(E.deletedAt)));
     return Number(row?.n ?? 0);
   }
 
@@ -123,14 +160,14 @@ export class DrizzleJournalRepository implements JournalRepository {
 
   async getEntry(journalId: string, entryId: string) {
     if (!UUID.test(entryId)) return null;
-    const [row] = await this.db.select().from(E).where(and(eq(E.id, entryId), eq(E.journalId, journalId)));
+    const [row] = await this.db.select().from(E).where(and(eq(E.id, entryId), eq(E.journalId, journalId), isNull(E.deletedAt)));
     return row ? toEntry(row) : null;
   }
 
   async updateEntry(journalId: string, entryId: string, change: { values?: Values; position?: number }) {
     if (!UUID.test(entryId)) return null;
     return this.db.transaction(async tx => {
-      const [row] = await tx.select().from(E).where(and(eq(E.id, entryId), eq(E.journalId, journalId))).for('update');
+      const [row] = await tx.select().from(E).where(and(eq(E.id, entryId), eq(E.journalId, journalId), isNull(E.deletedAt))).for('update');
       if (!row) return null;
       const before = toEntry(row);
       const set: Partial<typeof E.$inferInsert> = {};
@@ -145,8 +182,24 @@ export class DrizzleJournalRepository implements JournalRepository {
 
   async removeEntry(journalId: string, entryId: string) {
     if (!UUID.test(entryId)) return false;
-    const rows = await this.db.delete(E).where(and(eq(E.id, entryId), eq(E.journalId, journalId))).returning({ id: E.id });
+    const rows = await this.db.update(E).set({ deletedAt: new Date() })
+      .where(and(eq(E.id, entryId), eq(E.journalId, journalId), isNull(E.deletedAt))).returning({ id: E.id });
     return rows.length > 0;
+  }
+
+  async restoreEntry(journalId: string, entryId: string) {
+    if (!UUID.test(entryId)) return null;
+    const [row] = await this.db.update(E).set({ deletedAt: null }).where(and(eq(E.id, entryId), eq(E.journalId, journalId), isNotNull(E.deletedAt))).returning();
+    return row ? toEntry(row) : null;
+  }
+
+  async deletedEntries(journalId: string) {
+    const rows = await this.db.select().from(E).where(and(eq(E.journalId, journalId), isNotNull(E.deletedAt))).orderBy(desc(E.deletedAt));
+    return rows.map(r => ({ ...toEntry(r), deletedAt: r.deletedAt! }));
+  }
+
+  async purgeDeleted(journalId: string, before: Date) {
+    await this.db.delete(E).where(and(eq(E.journalId, journalId), lt(E.deletedAt, before)));
   }
 
   async imageCount(userId: string) {

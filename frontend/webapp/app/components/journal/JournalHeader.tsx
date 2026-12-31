@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { GRADIENTS, imageUrl, type Cover, type Journal } from "../../lib/api/journal";
 import { useStyle } from "../../lib/theme";
 import { I } from "./icons";
+import { JournalSwitcher } from "./JournalSwitcher";
 import { Popover, PopItem } from "./Popover";
 import type { PageFields } from "./useJournal";
 
@@ -85,7 +86,10 @@ export function JournalHeader({
           )}
         </div>
 
-        <TitleInput value={journal.title} onSave={(title) => onPage({ title })} />
+        <div className="flex items-start gap-1.5 mono:gap-1">
+          <TitleInput value={journal.title} onSave={(title) => onPage({ title })} />
+          <JournalSwitcher journal={journal} />
+        </div>
         {journal.description !== null && <DescriptionInput value={journal.description} onSave={(description) => onPage({ description })} />}
         </div>
       </div>
@@ -208,41 +212,41 @@ function EmojiPicker({ onPick, onRemove }: { onPick: (emoji: string) => void; on
 
 function TitleInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [text, setText] = useState(value);
-  const style = useStyle(); // The text size follows it, so the height is measured again.
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setText(value), [value]);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text, style]);
   const save = () => {
     const next = text.trim().slice(0, 120) || "Untitled";
     if (next !== value) onSave(next);
     else setText(value);
   };
+  // The field lies over a hidden copy of its text, so it is as wide and as tall as the text is and the
+  // switcher sits right after the last letter.
   return (
-    <textarea
-      ref={ref}
-      rows={1}
-      value={text}
-      aria-label="Journal title"
-      placeholder="Untitled"
-      onChange={(e) => setText(e.target.value.replace(/\n/g, ""))}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-        if (e.key === "Escape") {
-          setText(value);
-          requestAnimationFrame(() => ref.current?.blur());
-        }
-      }}
-      className="block w-full resize-none overflow-hidden bg-transparent font-display text-[40px] font-bold leading-[1.2] tracking-[-0.02em] text-ex-text outline-none placeholder:text-ex-faint max-md:text-[30px] mono:font-[family-name:inherit] mono:text-[24px] mono:font-[550] mono:leading-[1.3]"
-    />
+    <div className="relative min-w-0 font-display text-[40px] font-bold leading-[1.2] tracking-[-0.02em] max-md:text-[30px] mono:font-[family-name:inherit] mono:text-[24px] mono:font-[550] mono:leading-[1.3]">
+      <div aria-hidden className="invisible whitespace-pre-wrap pr-0.5 [overflow-wrap:anywhere]">
+        {text || "Untitled"}
+      </div>
+      <textarea
+        ref={ref}
+        rows={1}
+        value={text}
+        aria-label="Journal title"
+        placeholder="Untitled"
+        onChange={(e) => setText(e.target.value.replace(/\n/g, ""))}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+          if (e.key === "Escape") {
+            setText(value);
+            requestAnimationFrame(() => ref.current?.blur());
+          }
+        }}
+        className="absolute inset-0 size-full resize-none overflow-hidden bg-transparent text-ex-text outline-none [overflow-wrap:anywhere] placeholder:text-ex-faint"
+      />
+    </div>
   );
 }
 

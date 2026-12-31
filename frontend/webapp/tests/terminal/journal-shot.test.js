@@ -18,9 +18,9 @@ const roll = (rows, sec) => {
 
 describe("remembered timeframes", () => {
   test("start as 15 minutes, 1 hour and 1 day, and survive bad data", () => {
-    expect(shotPrefs(undefined)).toEqual({ tfs: ["15m", "1H", "1D"], journal: null });
-    expect(shotPrefs({ tfs: ["1D", "5m", "9x"], journal: "j1" })).toEqual({ tfs: ["5m", "1D"], journal: "j1" });
-    expect(shotPrefs({ tfs: "1D", journal: 4 })).toEqual({ tfs: ["15m", "1H", "1D"], journal: null });
+    expect(shotPrefs(undefined)).toEqual({ tfs: ["15m", "1H", "1D"] });
+    expect(shotPrefs({ tfs: ["1D", "5m", "9x"], journal: "old" })).toEqual({ tfs: ["5m", "1D"] });
+    expect(shotPrefs({ tfs: "1D" })).toEqual({ tfs: ["15m", "1H", "1D"] });
   });
   test("offer the chart's own timeframe too", () => {
     expect(shotChoices("15s")[0]).toBe("15s");
