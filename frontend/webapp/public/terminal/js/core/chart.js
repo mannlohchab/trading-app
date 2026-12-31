@@ -1089,7 +1089,9 @@ export class Chart extends Emitter {
     // Keep the 18px shortcut clear of trade controls, including when approaching from above or below.
     const nearTrade = !this.hiddenTrading && this.trading?.on &&
       this.trading.hits.some(b => b.act === 'x' && h.y + 9 >= b.y && h.y - 9 <= b.y + b.h);
-    if (h.pane?.id !== 'main' || h.area !== 'plot' || nearTrade) {
+    // Same for the X of an alert label, which sits in the same right-edge strip.
+    const nearAlert = (this._alertHit || []).some(({ x: [, y, , height] }) => h.y + 9 >= y && h.y - 9 <= y + height);
+    if (h.pane?.id !== 'main' || h.area !== 'plot' || nearTrade || nearAlert) {
       this.plus.style.display = 'none';
       return;
     }

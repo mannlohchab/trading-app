@@ -23,6 +23,13 @@ for (const kind of ['pos', 'order']) {
     else expect(actions.cancelOrder).toHaveBeenCalledWith(cell, order);
   });
 }
+test('the add button stays clear of an alert label so its X can be clicked', () => {
+  const chart = { plus: { style: {} }, plotX0: 0, plotW: 400, _alertHit: [{ a: {}, y: 100, label: [250, 90, 120, 20], x: [370, 90, 22, 20] }] };
+  for (const y of [70, 82, 100, 118, 130]) {
+    Chart.prototype._updatePlus.call(chart, { area: 'plot', pane: { id: 'main' }, x: 381, y });
+    expect(chart.plus.style.display).toBe(y === 70 || y === 130 ? 'grid' : 'none');
+  }
+});
 test('historical fills stay off the chart even with a saved executions preference', () => {
   const chart = { settings: { tradeExecutions: true }, n: 1, plotX0: 0, plotW: 400, invalidate() {} };
   const key = 'EURUSD';
